@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090d14">
+  <title>Новости мира — Market Pulse</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="news-page">
+  <header class="news-page-header"><a class="news-page-brand" href="/">✳ <strong>market</strong>pulse</a><a class="news-back" href="/">← Вернуться к скринеру</a></header>
+  <main class="news-page-content">
+    <section class="news-section" aria-label="Мировые новости">
+      <div class="news-heading"><div><div class="eyebrow"><span></span> WORLD BRIEFING</div><h1>Новости мира <span>↗</span></h1><p>Экономика, геополитика и международная торговля в одном месте</p></div><button class="news-refresh" id="newsRefresh" type="button">↻ <span>Обновить</span></button></div>
+      <div class="news-panel">
+        <div class="news-toolbar"><div class="news-tabs" role="group" aria-label="Темы новостей"><button class="news-tab active" data-news-category="Все">Все новости</button><button class="news-tab" data-news-category="Экономика">Экономика</button><button class="news-tab" data-news-category="Геополитика">Геополитика</button><button class="news-tab" data-news-category="Мировая торговля">Мировая торговля</button></div><div class="news-meta" id="newsUpdated">Загрузка…</div></div>
+        <div class="news-caption">CNBC · BBC · WTO &nbsp;—&nbsp; заголовки на языке источника; категории соответствуют новостным лентам.</div>
+        <div id="newsNotice" class="notice" hidden></div>
+        <div class="news-grid" id="newsGrid" aria-live="polite"><div class="news-empty">Загружаем новости…</div></div>
+        <div class="news-bottom"><span id="newsCount"></span><button id="newsMore" type="button" hidden>Показать ещё ↓</button></div>
+      </div>
+      <p class="news-footnote">Новости открываются на сайте источника в новой вкладке. Доступность статей зависит от издания.</p>
+      <noscript><p>Для загрузки новостей включите JavaScript в браузере.</p></noscript>
+    </section>
+  </main>
+  <script src="/news.js"></script>
+</body>
+</html>

@@ -1,6 +1,18 @@
 const $ = s => document.querySelector(s);
-const state = { rows: [], category: 'Все', favorites: new Set(JSON.parse(localStorage.getItem('mp-favorites') || '[]')), loading: true };
+function loadFavorites() {
+  try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
+  catch { return new Set(); }
+}
+const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true };
 const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
+const newsState = { items: [], category: 'Все', limit: 9, loading: true };
+document.addEventListener('error', e => {
+  if (!(e.target instanceof HTMLImageElement) || !e.target.closest('.logo-icon, .flag-icon, .pair-icon')) return;
+  if (e.target.dataset.coinId && !e.target.dataset.fallback) {
+    e.target.dataset.fallback = 'true';
+    e.target.src = `/api/icons/${encodeURIComponent(e.target.dataset.coinId)}`;
+  } else e.target.style.display = 'none';
+}, true);
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number = (value, digits = 2) => Number.isFinite(value) ? new Intl.NumberFormat('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits}).format(value) : '—';
 const price = value => !Number.isFinite(value) ? '—' : number(value, value >= 100 ? 2 : value >= 1 ? 4 : value >= 0.01 ? 4 : 6);
@@ -18,8 +30,24 @@ function spark(values, value) {
 function icon(row) {
   const colors = ['#f7931a','#7584dd','#29a580','#9271e9','#328bc8','#d5a744'];
   let hash = [...row.symbol].reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  const label = row.category === 'Индексы' ? '▥' : row.category === 'Forex' ? row.symbol.slice(0,2) : row.symbol.slice(0,1);
-  return `<span class="asset-icon" style="--asset:${colors[hash % colors.length]}">${escapeHTML(label)}</span>`;
+  const label = row.category === 'Индексы' ? 'US' : row.category === 'Forex' ? row.symbol.slice(0,2) : row.symbol.slice(0,1);
+  const fallback = `<span class="icon-fallback">${escapeHTML(label)}</span>`;
+  if (row.category === 'Криптовалюты' && typeof row.image === 'string') {
+    try {
+      const url = new URL(row.image);
+      if (url.protocol === 'https:' && ['coin-images.coingecko.com','assets.coingecko.com'].includes(url.hostname)) {
+        return `<span class="asset-icon logo-icon" style="--asset:${colors[hash % colors.length]}">${fallback}<img src="/logos/${encodeURIComponent(row.id)}.png" data-coin-id="${escapeHTML(row.id)}" alt="Логотип ${escapeHTML(row.name)}" loading="lazy"></span>`;
+      }
+    } catch { /* Fall back to the asset's initials. */ }
+  }
+  const currencyFlags = {USD:'us',EUR:'eu',GBP:'gb',JPY:'jp',CHF:'ch',AUD:'au',CAD:'ca',NZD:'nz'};
+  if (row.category === 'Forex') {
+    const pair = row.symbol.split('/');
+    const first = currencyFlags[pair[0]], second = currencyFlags[pair[1]];
+    if (first && second) return `<span class="pair-icon">${fallback}<img src="https://flagcdn.com/${first}.svg" alt="" loading="lazy"><img src="https://flagcdn.com/${second}.svg" alt="" loading="lazy"></span>`;
+  }
+  if (row.category === 'Индексы') return `<span class="asset-icon flag-icon">${fallback}<img src="https://flagcdn.com/us.svg" alt="" loading="lazy"></span>`;
+  return `<span class="asset-icon" style="--asset:${colors[hash % colors.length]}">${fallback}</span>`;
 }
 function summary() {
   const cards = [
@@ -30,7 +58,7 @@ function summary() {
   ];
   $('#summary').innerHTML = cards.map(c => {
     const row = state.rows.find(x => x.id === c.id);
-    return `<article class="summary-card"><div class="card-top"><span>${c.tag}</span><span>↗</span></div><div class="card-name"><span class="card-icon ${c.color}">${c.glyph}</span><div><strong>${c.label}</strong><small>${c.sub}</small></div></div><div class="card-bottom"><div><div class="card-price">${row ? price(row.price) : '—'}</div><div class="card-change ${cls(row?.change)}">${row ? change(row.change) : 'Нет данных'} <span>${row ? (row.period === '24ч' ? 'за 24ч' : 'к пред. закрытию') : ''}</span></div></div>${row ? spark(row.spark,row.change) : ''}</div></article>`;
+    return `<article class="summary-card"><div class="card-top"><span>${c.tag}</span><span>↗</span></div><div class="card-name">${row ? icon(row) : `<span class="card-icon ${c.color}">${c.glyph}</span>`}<div><strong>${c.label}</strong><small>${c.sub}</small></div></div><div class="card-bottom"><div><div class="card-price">${row ? price(row.price) : '—'}</div><div class="card-change ${cls(row?.change)}">${row ? change(row.change) : 'Нет данных'} <span>${row ? (row.period === '24ч' ? 'за 24ч' : 'к пред. закрытию') : ''}</span></div></div>${row ? spark(row.spark,row.change) : ''}</div></article>`;
   }).join('');
 }
 function render() {
@@ -41,13 +69,16 @@ function render() {
   if (sort === 'changeAsc') rows.sort((a,b) => (a.change ?? Infinity) - (b.change ?? Infinity));
   if (sort === 'volume') rows.sort((a,b) => (b.volume ?? -Infinity) - (a.volume ?? -Infinity));
   if (sort === 'name') rows.sort((a,b) => a.name.localeCompare(b.name));
+  state.filtered = rows;
+  $('#clearSearch').hidden = !q;
+  $('#export').disabled = !rows.length;
   $('#rows').innerHTML = rows.map(r => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
     <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
     <td><div class="asset">${icon(r)}<div><strong>${escapeHTML(r.symbol)}</strong><small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
     <td class="price">${price(r.price)}</td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
     <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>`).join('');
   $('#empty').hidden = rows.length > 0;
-  $('#empty').innerHTML = state.loading ? 'Загружаем рыночные данные...' : state.rows.length === 0 ? 'Не удалось загрузить данные. Проверьте подключение и попробуйте обновить страницу.' : 'Инструменты не найдены. Попробуйте изменить фильтры.';
+  $('#empty').textContent = state.loading ? 'Загружаем рыночные данные...' : state.rows.length === 0 ? 'Не удалось загрузить данные. Проверьте подключение и попробуйте обновить страницу.' : state.category === 'Избранное' && !state.favorites.size ? 'Здесь появятся ваши инструменты. Нажмите ☆ рядом с инструментом, чтобы добавить его.' : 'Инструменты не найдены. Попробуйте изменить фильтры.';
   $('#shown').textContent = `Показано ${rows.length} из ${state.rows.length} инструментов`;
   $('#totalCount').textContent = state.rows.length;
   $('#favCount').textContent = state.favorites.size;
@@ -92,7 +123,8 @@ $('#rows').addEventListener('click', e => {
   }
   const id = button.dataset.id;
   state.favorites.has(id) ? state.favorites.delete(id) : state.favorites.add(id);
-  localStorage.setItem('mp-favorites', JSON.stringify([...state.favorites])); render();
+  try { localStorage.setItem('mp-favorites', JSON.stringify([...state.favorites])); } catch { /* Storage may be disabled. */ }
+  render();
 });
 function openChart(pair = chartState.pair) {
   const clean = pair.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -125,7 +157,59 @@ document.querySelectorAll('.exchange').forEach(el => el.addEventListener('click'
 document.querySelectorAll('[data-pair]').forEach(el => el.addEventListener('click', () => openChart(el.dataset.pair)));
 $('#chartForm').addEventListener('submit', e => { e.preventDefault(); openChart($('#chartSymbol').value); });
 ['search','direction','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', render));
+$('#clearSearch').addEventListener('click', () => { $('#search').value = ''; $('#search').focus(); render(); });
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+    e.preventDefault(); $('#search').focus(); $('#search').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+  if (e.key === 'Escape' && document.activeElement === $('#search')) { $('#search').value = ''; render(); $('#search').blur(); }
+});
+document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => {
+  const target = button.dataset.sort;
+  $('#sort').value = target === 'changeDesc' && $('#sort').value === 'changeDesc' ? 'changeAsc' : target;
+  render();
+}));
+$('#export').addEventListener('click', () => {
+  const fields = ['symbol','name','category','price','change','low','high','volume','source','updated'];
+  const safe = value => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const csv = '\ufeff' + [fields.map(safe).join(','), ...state.filtered.map(row => fields.map(field => safe(row[field])).join(','))].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+  const a = document.createElement('a'); a.href = url; a.download = 'market-pulse.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 $('#reset').addEventListener('click', () => { $('#search').value = ''; $('#direction').value = 'all'; $('#sort').value = 'default'; setCategory('Все'); });
 $('#refresh').addEventListener('click', refresh);
+function renderNews() {
+  const filtered = newsState.items.filter(item => newsState.category === 'Все' || item.category === newsState.category);
+  const visible = filtered.slice(0, newsState.limit);
+  document.querySelectorAll('.news-tab').forEach(button => button.classList.toggle('active', button.dataset.newsCategory === newsState.category));
+  $('#newsGrid').innerHTML = visible.map(item => {
+    const date = item.published ? new Date(item.published).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : 'Дата не указана';
+    return `<a class="news-card" href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer"><div class="news-card-top"><span class="news-source">${escapeHTML(item.source)}</span><span class="news-category">${escapeHTML(item.category)}</span><span class="news-arrow">↗</span></div><h3>${escapeHTML(item.title)}</h3>${item.description ? `<p>${escapeHTML(item.description)}</p>` : ''}<div class="news-card-bottom"><span>◷ ${escapeHTML(date)}</span><span>Читать источник →</span></div></a>`;
+  }).join('') || `<div class="news-empty">${newsState.loading ? 'Загружаем новости…' : 'Новости недоступны. Попробуйте обновить ленту позже.'}</div>`;
+  $('#newsCount').textContent = `Показано ${visible.length} из ${filtered.length}`;
+  $('#newsMore').hidden = visible.length >= filtered.length;
+}
+async function refreshNews() {
+  const button = $('#newsRefresh'); button.disabled = true;
+  try {
+    const response = await fetch('/api/news', {cache:'no-store'});
+    if (!response.ok) throw new Error('Ошибка сервера');
+    const data = await response.json();
+    newsState.items = data.items;
+    $('#newsNotice').hidden = !data.errors.length;
+    $('#newsNotice').textContent = data.errors.length ? `Временно недоступны источники: ${data.errors.join(', ')}.` : '';
+    $('#newsUpdated').textContent = `Обновлено в ${new Date(data.fetchedAt).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
+  } catch {
+    $('#newsNotice').hidden = false;
+    $('#newsNotice').textContent = 'Не удалось обновить новости. Проверьте соединение и повторите попытку.';
+  } finally { newsState.loading = false; button.disabled = false; renderNews(); }
+}
+document.querySelectorAll('.news-tab').forEach(button => button.addEventListener('click', () => { newsState.category = button.dataset.newsCategory; newsState.limit = 9; renderNews(); }));
+$('#newsMore').addEventListener('click', () => { newsState.limit += 9; renderNews(); });
+$('#newsRefresh').addEventListener('click', refreshNews);
 $('#today').textContent = new Date().toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
-render(); openChart(); refresh(); setInterval(refresh, 60000);
+render(); renderNews(); openChart(); refresh(); refreshNews(); setInterval(refresh, 60000); setInterval(refreshNews, 300000);
