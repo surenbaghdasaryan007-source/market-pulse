@@ -32,6 +32,9 @@ function icon(row) {
   let hash = [...row.symbol].reduce((sum, char) => sum + char.charCodeAt(0), 0);
   const label = row.category === 'Индексы' ? 'US' : row.category === 'Forex' ? row.symbol.slice(0,2) : row.symbol.slice(0,1);
   const fallback = `<span class="icon-fallback">${escapeHTML(label)}</span>`;
+  if (row.category === 'Криптовалюты' && typeof row.image !== 'string' && /^[a-z0-9-]+$/.test(row.id)) {
+    return `<span class="asset-icon logo-icon" style="--asset:${colors[hash % colors.length]}">${fallback}<img src="/logos/${encodeURIComponent(row.id)}.png" alt="Логотип ${escapeHTML(row.name)}" loading="lazy"></span>`;
+  }
   if (row.category === 'Криптовалюты' && typeof row.image === 'string') {
     try {
       const url = new URL(row.image);

@@ -14,6 +14,13 @@ const instruments = [
   ['NZDUSD=X','New Zealand Dollar / US Dollar','Forex','NZD/USD'],['EURGBP=X','Euro / British Pound','Forex','EUR/GBP'],
   ['EURJPY=X','Euro / Japanese Yen','Forex','EUR/JPY'],['GBPJPY=X','British Pound / Japanese Yen','Forex','GBP/JPY']
 ];
+const cryptoFallback = [
+  ['BTC-USD','Bitcoin','BTC','bitcoin'], ['ETH-USD','Ethereum','ETH','ethereum'],
+  ['BNB-USD','BNB','BNB','binancecoin'], ['SOL-USD','Solana','SOL','solana'],
+  ['XRP-USD','XRP','XRP','ripple'], ['DOGE-USD','Dogecoin','DOGE','dogecoin'],
+  ['ADA-USD','Cardano','ADA','cardano'], ['TRX-USD','TRON','TRX','tron'],
+  ['AVAX-USD','Avalanche','AVAX','avalanche-2'], ['LINK-USD','Chainlink','LINK','chainlink']
+];
 const cryptoNames = {bitcoin:'Bitcoin',ethereum:'Ethereum',tether:'Tether',binancecoin:'BNB',solana:'Solana',ripple:'XRP',usdcoin:'USDC',dogecoin:'Dogecoin',cardano:'Cardano',tron:'TRON','avalanche-2':'Avalanche'};
 let cache = null;
 let pending = null;
@@ -99,9 +106,17 @@ async function getQuote([ticker, name, category, symbol]) {
 }
 async function loadMarkets() {
   const [crypto, ...quotes] = await Promise.allSettled([getCrypto(), ...instruments.map(getQuote)]);
-  const rows = [...(crypto.status === 'fulfilled' ? crypto.value : []), ...quotes.filter(x => x.status === 'fulfilled').map(x => x.value)];
+  let cryptoRows = crypto.status === 'fulfilled' ? crypto.value : [];
+  if (crypto.status === 'rejected') {
+    const fallback = await Promise.allSettled(cryptoFallback.map(async ([ticker, name, symbol, id]) => {
+      const quote = await getQuote([ticker, name, 'Криптовалюты', symbol]);
+      return { ...quote, id };
+    }));
+    cryptoRows = fallback.filter(x => x.status === 'fulfilled').map(x => x.value);
+  }
+  const rows = [...cryptoRows, ...quotes.filter(x => x.status === 'fulfilled').map(x => x.value)];
   const errors = [];
-  if (crypto.status === 'rejected') errors.push('CoinGecko: ' + crypto.reason.message);
+  if (crypto.status === 'rejected') errors.push(`CoinGecko: ${crypto.reason.message}; криптовалюты через Yahoo Finance: ${cryptoRows.length} из ${cryptoFallback.length}`);
   const failedQuotes = quotes.filter(x => x.status === 'rejected').length;
   if (failedQuotes) errors.push(`Yahoo Finance: недоступно инструментов ${failedQuotes} из ${instruments.length}`);
   return { rows, errors, fetchedAt: new Date().toISOString() };
