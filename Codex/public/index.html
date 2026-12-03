@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090d14">
+  <title>Market Pulse — обзор рынков</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark">✳</span><span>market<span class="brand-light">pulse</span><small>MARKET INTELLIGENCE</small></span></div>
+    <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+    <nav><a class="nav-item active" href="#"><span>▦</span> Обзор рынка <b>↗</b></a><button class="nav-item" id="sideFavorites"><span>☆</span> Избранное <em id="favCount">0</em></button></nav>
+    <div class="side-label markets-label">РЫНКИ</div>
+    <div class="side-markets"><button data-side="Криптовалюты"><span class="side-icon crypto-icon">₿</span> Криптовалюты <span>›</span></button><button data-side="Индексы"><span class="side-icon index-icon">◫</span> Индексы США <span>›</span></button><button data-side="Forex"><span class="side-icon forex-icon">⇄</span> Forex <span>›</span></button></div>
+    <div class="sidebar-bottom"><div class="side-info"><span>✧</span><div><strong>Весь рынок в фокусе</strong><p>Данные и движение цен в одном месте.</p></div></div><div class="side-footer"><span class="avatar">M</span><span><strong>Market Pulse</strong><small>Ваш рыночный терминал</small></span><span class="footer-dots">···</span></div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="breadcrumb">Рабочее пространство <span>/</span> <strong>Обзор рынка</strong></div><div class="top-actions"><span class="status"><i></i> <span id="statusText">Подключение</span></span><button class="icon-button" id="refresh" title="Обновить данные" aria-label="Обновить данные">↻</button><span class="top-avatar">M</span></div></header>
+    <div class="content">
+      <div class="page-heading"><div><div class="eyebrow"><span></span> MARKET OVERVIEW</div><h1>Пульс рынка <span>✳</span></h1><p>Все рынки. Все движения. Одна картина.</p></div><div class="heading-right"><div class="date-label">СЕГОДНЯ</div><strong id="today"></strong><span id="updateTime">Ожидание данных</span></div></div>
+      <section class="summary" id="summary" aria-label="Обзор ключевых рынков"></section>
+      <section class="chart-section" id="chartSection" aria-label="График криптовалют">
+        <div class="chart-header">
+          <div><div class="eyebrow"><span></span> ТОРГОВЫЙ ГРАФИК</div><h2>Смотрите глубже <span class="chart-title-accent">↗</span></h2><p>Свечи, индикаторы и инструменты технического анализа</p></div>
+          <div class="chart-live"><i></i> ADVANCED CHART</div>
+        </div>
+        <div class="chart-controls">
+          <div class="exchange-tabs" role="group" aria-label="Выбор биржи"><button class="exchange active" data-exchange="BINANCE">Binance</button><button class="exchange" data-exchange="BYBIT">Bybit</button><button class="exchange" data-exchange="BINGX">BingX</button></div>
+          <form id="chartForm" class="chart-form"><label for="chartSymbol">ПАРА</label><input id="chartSymbol" value="BTCUSDT" maxlength="24" autocomplete="off" aria-label="Торговая пара, например BTCUSDT"><button type="submit">Открыть график <span>↗</span></button></form>
+        </div>
+        <div class="quick-pairs"><span>БЫСТРЫЙ ВЫБОР</span><button data-pair="BTCUSDT">BTC / USDT</button><button data-pair="ETHUSDT">ETH / USDT</button><button data-pair="SOLUSDT">SOL / USDT</button><button data-pair="XRPUSDT">XRP / USDT</button><button data-pair="BNBUSDT">BNB / USDT</button><span class="chart-tip">Нажмите на криптовалюту в таблице, чтобы открыть её график</span></div>
+        <div id="chartWidget" class="chart-widget"><div class="chart-loading">Загрузка графика TradingView…</div></div>
+        <div class="chart-disclaimer">График предоставлен TradingView. Котировки в таблице — CoinGecko, поэтому цены могут отличаться. Не все пары доступны на каждой бирже.</div>
+      </section>
+      <section class="market-insights" aria-label="Настроение рынка"><div class="insight-intro"><span class="insight-orb">◈</span><div><strong>Настроение рынка</strong><small>По загруженным инструментам</small></div></div><div class="breadth"><div class="breadth-label"><span>Растут <b id="risers">—</b></span><span>Падают <b id="fallers">—</b></span></div><div class="breadth-bar"><span id="breadthFill"></span></div></div><div class="insight-note">Изменение за разные периоды в зависимости от рынка</div></section>
+      <div class="section-heading"><div><div class="eyebrow muted">ВАШ ОБЗОР</div><h2>Скринер рынков <span id="totalCount">0</span></h2><p>Отслеживайте инструменты и находите возможности</p></div><div class="section-note"><span>◉</span> Данные обновляются автоматически</div></div>
+      <section class="panel">
+        <div class="panel-top"><div class="tabs" role="tablist"><button class="tab active" data-category="Все">Все рынки</button><button class="tab" data-category="Криптовалюты">Криптовалюты</button><button class="tab" data-category="Индексы">Индексы США</button><button class="tab" data-category="Forex">Forex</button><button class="tab favorites-tab" data-category="Избранное">☆ Избранное</button></div></div>
+        <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск по названию или тикеру..." autocomplete="off" aria-label="Поиск"></div><div class="filters"><select id="direction" aria-label="Направление движения"><option value="all">Все изменения</option><option value="up">Растут</option><option value="down">Падают</option></select><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="changeDesc">Изменение: больше</option><option value="changeAsc">Изменение: меньше</option><option value="volume">Объём: больше</option><option value="name">Название: А–Я</option></select><button class="reset" id="reset" title="Сбросить фильтры">↺ <span>Сбросить</span></button></div></div>
+        <div id="notice" class="notice" hidden></div>
+        <div class="table-scroll"><table><thead><tr><th class="star-col"></th><th>ИНСТРУМЕНТ</th><th>ЦЕНА <span>↕</span></th><th>ИЗМЕНЕНИЕ <span>↕</span></th><th>МИНИМУМ</th><th>МАКСИМУМ</th><th>ОБЪЁМ <span>↕</span></th><th>ДИНАМИКА <small>5–7 ДНЕЙ</small></th></tr></thead><tbody id="rows"></tbody></table><div id="empty" class="empty" hidden></div></div>
+        <div class="panel-footer"><span id="shown">Загрузка инструментов...</span><span>Цены в USD, если не указано иное <i>•</i> Не является инвестиционной рекомендацией</span></div>
+      </section>
+      <footer class="page-footer"><span>© 2026 Market Pulse <i>•</i> Данные для информационных целей</span><span>Источники: CoinGecko и Yahoo Finance</span></footer>
+    </div>
+  </main>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>
