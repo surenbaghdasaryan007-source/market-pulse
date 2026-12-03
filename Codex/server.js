@@ -21,13 +21,23 @@ const cryptoFallback = [
   ['ADA-USD','Cardano','ADA','cardano'], ['TRX-USD','TRON','TRX','tron'],
   ['AVAX-USD','Avalanche','AVAX','avalanche-2'], ['LINK-USD','Chainlink','LINK','chainlink']
 ];
-const cryptoNames = {bitcoin:'Bitcoin',ethereum:'Ethereum',tether:'Tether',binancecoin:'BNB',solana:'Solana',ripple:'XRP',usdcoin:'USDC',dogecoin:'Dogecoin',cardano:'Cardano',tron:'TRON','avalanche-2':'Avalanche'};
+const krakenCoins = [
+  ['XBT','BTC','Bitcoin','bitcoin'],['ETH','ETH','Ethereum','ethereum'],['SOL','SOL','Solana','solana'],
+  ['XRP','XRP','XRP','ripple'],['XDG','DOGE','Dogecoin','dogecoin'],['ADA','ADA','Cardano','cardano'],
+  ['TRX','TRX','TRON','tron'],['AVAX','AVAX','Avalanche','avalanche-2'],['LINK','LINK','Chainlink','chainlink'],
+  ['DOT','DOT','Polkadot','polkadot'],['LTC','LTC','Litecoin','litecoin'],['BCH','BCH','Bitcoin Cash','bitcoin-cash'],
+  ['UNI','UNI','Uniswap','uniswap'],['ATOM','ATOM','Cosmos','cosmos'],['NEAR','NEAR','NEAR','near'],
+  ['XLM','XLM','Stellar','stellar'],['AAVE','AAVE','Aave','aave'],['SUI','SUI','Sui','sui'],
+  ['SHIB','SHIB','Shiba Inu','shiba-inu'],['PEPE','PEPE','Pepe','pepe'],['ETC','ETC','Ethereum Classic','ethereum-classic'],
+  ['FIL','FIL','Filecoin','filecoin'],['APT','APT','Aptos','aptos'],['ARB','ARB','Arbitrum','arbitrum'],
+  ['OP','OP','Optimism','optimism'],['HBAR','HBAR','Hedera','hedera-hashgraph'],
+  ['TON','TON','Toncoin','the-open-network'],['USDT','USDT','Tether','tether'],['USDC','USDC','USDC','usd-coin'],
+  ['BNB','BNB','BNB','binancecoin']
+];
 let cache = null;
 let pending = null;
 let newsCache = null;
 let newsPending = null;
-const iconSources = new Map();
-const iconCache = new Map();
 const newsFeeds = [
   { name: 'CNBC', category: 'Экономика', url: 'https://www.cnbc.com/id/20910258/device/rss/rss.html' },
   { name: 'BBC', category: 'Геополитика', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
@@ -79,19 +89,36 @@ async function json(url) {
   return response.json();
 }
 async function getCrypto() {
-  const data = await json('https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1&sparkline=true&price_change_percentage=24h');
-  for (const coin of data) {
+  const pairs = await json('https://api.kraken.com/0/public/AssetPairs');
+  if (pairs.error?.length || !pairs.result) throw new Error(pairs.error?.join(', ') || 'нет списка пар');
+  const byAlt = new Map(Object.entries(pairs.result).map(([key, value]) => [value.altname, key]));
+  const selected = krakenCoins.map(coin => ({ coin, key: byAlt.get(`${coin[0]}USD`) })).filter(x => x.key);
+  if (!selected.length) throw new Error('пары USD недоступны');
+  const tickers = await json(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(selected.map(x => x.key).join(','))}`);
+  if (tickers.error?.length || !tickers.result) throw new Error(tickers.error?.join(', ') || 'нет котировок');
+  const sparks = new Map();
+  await Promise.all(selected.filter(x => ['bitcoin', 'ethereum'].includes(x.coin[3])).map(async ({key, coin}) => {
     try {
-      const url = new URL(coin.image);
-      if (url.protocol === 'https:' && ['coin-images.coingecko.com', 'assets.coingecko.com'].includes(url.hostname)) iconSources.set(coin.id, url.href);
-    } catch { /* An asset can be listed without an image. */ }
-  }
-  return data.map(x => ({
-    id: x.id, symbol: x.symbol.toUpperCase(), name: cryptoNames[x.id] || x.name, category: 'Криптовалюты', image: x.image,
-    price: x.current_price, change: x.price_change_percentage_24h, high: x.high_24h, low: x.low_24h,
-    volume: x.total_volume, marketCap: x.market_cap, spark: x.sparkline_in_7d?.price || [],
-    updated: x.last_updated, source: 'CoinGecko', period: '24ч'
+      const ohlc = await json(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(key)}&interval=240`);
+      const series = Object.entries(ohlc.result || {}).find(([k]) => k !== 'last')?.[1];
+      if (Array.isArray(series)) sparks.set(coin[3], series.slice(-42).map(point => Number(point[4])).filter(Number.isFinite));
+    } catch { /* A missing mini-chart must not hide a quote. */ }
   }));
+  const updated = new Date().toISOString();
+  const numeric = x => x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x);
+  const rows = selected.flatMap(({coin: [, symbol, name, id], key}) => {
+    const ticker = tickers.result[key];
+    if (!ticker) return [];
+    const price = numeric(ticker.c?.[0]), open = numeric(ticker.o);
+    if (price === null) return [];
+    const volume = numeric(ticker.v?.[1]), vwap = numeric(ticker.p?.[1]);
+    return [{id, symbol, name, category:'Криптовалюты', price, change:open ? (price / open - 1) * 100 : null,
+      high:numeric(ticker.h?.[1]), low:numeric(ticker.l?.[1]),
+      volume:volume !== null && vwap !== null ? volume * vwap : null,
+      marketCap:null, spark:sparks.get(id) || [], updated, source:'Kraken', period:'от открытия Kraken'}];
+  });
+  if (!rows.length) throw new Error('пустой ответ Kraken');
+  return rows;
 }
 async function getQuote([ticker, name, category, symbol]) {
   const data = await json(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=5d&interval=1h`);
@@ -116,7 +143,7 @@ async function loadMarkets() {
   }
   const rows = [...cryptoRows, ...quotes.filter(x => x.status === 'fulfilled').map(x => x.value)];
   const errors = [];
-  if (crypto.status === 'rejected') errors.push(`CoinGecko: ${crypto.reason.message}; криптовалюты через Yahoo Finance: ${cryptoRows.length} из ${cryptoFallback.length}`);
+  if (crypto.status === 'rejected') errors.push(`Kraken: ${crypto.reason.message}; резервные котировки Yahoo Finance: ${cryptoRows.length} из ${cryptoFallback.length}`);
   const failedQuotes = quotes.filter(x => x.status === 'rejected').length;
   if (failedQuotes) errors.push(`Yahoo Finance: недоступно инструментов ${failedQuotes} из ${instruments.length}`);
   return { rows, errors, fetchedAt: new Date().toISOString() };
@@ -149,24 +176,6 @@ const server = http.createServer(async (req, res) => {
         if (error.code !== 'ENOENT') throw error;
         res.writeHead(404); return res.end();
       }
-    }
-    if (url.pathname.startsWith('/api/icons/')) {
-      const id = decodeURIComponent(url.pathname.slice('/api/icons/'.length));
-      if (!iconSources.has(id)) await markets();
-      const source = iconSources.get(id);
-      if (!source) { res.writeHead(404); return res.end(); }
-      let icon = iconCache.get(source);
-      if (!icon) {
-        const upstream = await fetch(source, { signal: AbortSignal.timeout(9000), redirect: 'error' });
-        const type = upstream.headers.get('content-type') || '';
-        if (!upstream.ok || !/^image\/(png|jpeg|webp|gif)(;|$)/i.test(type)) { res.writeHead(502); return res.end(); }
-        const buffer = Buffer.from(await upstream.arrayBuffer());
-        if (buffer.length > 2_000_000) { res.writeHead(502); return res.end(); }
-        icon = { type, buffer };
-        iconCache.set(source, icon);
-      }
-      res.writeHead(200, { 'Content-Type': icon.type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
-      return res.end(icon.buffer);
     }
     if (url.pathname === '/api/markets') {
       const data = await markets();

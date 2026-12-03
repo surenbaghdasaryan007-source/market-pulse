@@ -32,16 +32,8 @@ function icon(row) {
   let hash = [...row.symbol].reduce((sum, char) => sum + char.charCodeAt(0), 0);
   const label = row.category === 'Индексы' ? 'US' : row.category === 'Forex' ? row.symbol.slice(0,2) : row.symbol.slice(0,1);
   const fallback = `<span class="icon-fallback">${escapeHTML(label)}</span>`;
-  if (row.category === 'Криптовалюты' && typeof row.image !== 'string' && /^[a-z0-9-]+$/.test(row.id)) {
+  if (row.category === 'Криптовалюты' && /^[a-z0-9-]+$/.test(row.id)) {
     return `<span class="asset-icon logo-icon" style="--asset:${colors[hash % colors.length]}">${fallback}<img src="/logos/${encodeURIComponent(row.id)}.png" alt="Логотип ${escapeHTML(row.name)}" loading="lazy"></span>`;
-  }
-  if (row.category === 'Криптовалюты' && typeof row.image === 'string') {
-    try {
-      const url = new URL(row.image);
-      if (url.protocol === 'https:' && ['coin-images.coingecko.com','assets.coingecko.com'].includes(url.hostname)) {
-        return `<span class="asset-icon logo-icon" style="--asset:${colors[hash % colors.length]}">${fallback}<img src="/logos/${encodeURIComponent(row.id)}.png" data-coin-id="${escapeHTML(row.id)}" alt="Логотип ${escapeHTML(row.name)}" loading="lazy"></span>`;
-      }
-    } catch { /* Fall back to the asset's initials. */ }
   }
   const currencyFlags = {USD:'us',EUR:'eu',GBP:'gb',JPY:'jp',CHF:'ch',AUD:'au',CAD:'ca',NZD:'nz'};
   if (row.category === 'Forex') {
@@ -61,7 +53,7 @@ function summary() {
   ];
   $('#summary').innerHTML = cards.map(c => {
     const row = state.rows.find(x => x.id === c.id);
-    return `<article class="summary-card"><div class="card-top"><span>${c.tag}</span><span>↗</span></div><div class="card-name">${row ? icon(row) : `<span class="card-icon ${c.color}">${c.glyph}</span>`}<div><strong>${c.label}</strong><small>${c.sub}</small></div></div><div class="card-bottom"><div><div class="card-price">${row ? price(row.price) : '—'}</div><div class="card-change ${cls(row?.change)}">${row ? change(row.change) : 'Нет данных'} <span>${row ? (row.period === '24ч' ? 'за 24ч' : 'к пред. закрытию') : ''}</span></div></div>${row ? spark(row.spark,row.change) : ''}</div></article>`;
+    return `<article class="summary-card"><div class="card-top"><span>${c.tag}</span><span>↗</span></div><div class="card-name">${row ? icon(row) : `<span class="card-icon ${c.color}">${c.glyph}</span>`}<div><strong>${c.label}</strong><small>${c.sub}${row ? ` · ${escapeHTML(row.source)}` : ''}</small></div></div><div class="card-bottom"><div><div class="card-price">${row ? price(row.price) : '—'}</div><div class="card-change ${cls(row?.change)}">${row ? change(row.change) : 'Нет данных'} <span>${row ? escapeHTML(row.period) : ''}</span></div></div>${row ? spark(row.spark,row.change) : ''}</div></article>`;
   }).join('');
 }
 function render() {
@@ -78,7 +70,7 @@ function render() {
   $('#rows').innerHTML = rows.map(r => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
     <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
     <td><div class="asset">${icon(r)}<div><strong>${escapeHTML(r.symbol)}</strong><small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
-    <td class="price">${price(r.price)}</td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
+    <td class="price">${price(r.price)}<small class="period">${escapeHTML(r.source)}</small></td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
     <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>`).join('');
   $('#empty').hidden = rows.length > 0;
   $('#empty').textContent = state.loading ? 'Загружаем рыночные данные...' : state.rows.length === 0 ? 'Не удалось загрузить данные. Проверьте подключение и попробуйте обновить страницу.' : state.category === 'Избранное' && !state.favorites.size ? 'Здесь появятся ваши инструменты. Нажмите ☆ рядом с инструментом, чтобы добавить его.' : 'Инструменты не найдены. Попробуйте изменить фильтры.';

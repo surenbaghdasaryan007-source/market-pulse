@@ -36,7 +36,7 @@
         </div>
         <div class="quick-pairs"><span>БЫСТРЫЙ ВЫБОР</span><button data-pair="BTCUSDT">BTC / USDT</button><button data-pair="ETHUSDT">ETH / USDT</button><button data-pair="SOLUSDT">SOL / USDT</button><button data-pair="XRPUSDT">XRP / USDT</button><button data-pair="BNBUSDT">BNB / USDT</button><span class="chart-tip">Нажмите на криптовалюту в таблице, чтобы открыть её график</span></div>
         <div id="chartWidget" class="chart-widget"><div class="chart-loading">Загрузка графика TradingView…</div></div>
-        <div class="chart-disclaimer">График предоставлен TradingView. Котировки в таблице — CoinGecko, поэтому цены могут отличаться. Не все пары доступны на каждой бирже.</div>
+        <div class="chart-disclaimer">График предоставлен TradingView. Криптокотировки в таблице — Kraken (или резервный Yahoo Finance), поэтому цены могут отличаться от выбранной биржи. Не все пары доступны на каждой бирже.</div>
       </section>
       <section class="market-insights" aria-label="Настроение рынка"><div class="insight-intro"><span class="insight-orb">◈</span><div><strong>Настроение рынка</strong><small>По загруженным инструментам</small></div></div><div class="breadth"><div class="breadth-label"><span>Растут <b id="risers">—</b></span><span>Падают <b id="fallers">—</b></span></div><div class="breadth-bar"><span id="breadthFill"></span></div></div><div class="insight-note">Изменение за разные периоды в зависимости от рынка</div></section>
       <div class="section-heading"><div><div class="eyebrow muted">ВАШ ОБЗОР</div><h2>Скринер рынков <span id="totalCount">0</span></h2><p>Отслеживайте инструменты и находите возможности</p></div><div class="section-note"><span>◉</span> Данные обновляются автоматически</div></div>
@@ -45,7 +45,7 @@
         <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск по названию или тикеру..." autocomplete="off" aria-label="Поиск"><kbd>/</kbd><button id="clearSearch" class="clear-search" type="button" aria-label="Очистить поиск" hidden>×</button></div><div class="filters"><select id="direction" aria-label="Направление движения"><option value="all">Все изменения</option><option value="up">Растут</option><option value="down">Падают</option></select><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="changeDesc">Изменение: больше</option><option value="changeAsc">Изменение: меньше</option><option value="volume">Объём: больше</option><option value="name">Название: А–Я</option></select><button class="reset" id="export" title="Скачать показанные данные в CSV">↓ <span>CSV</span></button><button class="reset" id="reset" title="Сбросить фильтры">↺ <span>Сбросить</span></button></div></div>
         <div id="notice" class="notice" hidden></div>
         <div class="table-scroll"><table><thead><tr><th class="star-col"></th><th>ИНСТРУМЕНТ</th><th>ЦЕНА</th><th><button class="sort-heading" data-sort="changeDesc" title="Сортировать по изменению">ИЗМЕНЕНИЕ ↕</button></th><th>МИНИМУМ</th><th>МАКСИМУМ</th><th><button class="sort-heading" data-sort="volume" title="Сортировать по объёму">ОБЪЁМ ↓</button></th><th>ДИНАМИКА <small>5–7 ДНЕЙ</small></th></tr></thead><tbody id="rows"></tbody></table><div id="empty" class="empty" hidden></div></div>
-        <div class="panel-footer"><span id="shown">Загрузка инструментов...</span><span>Цены в USD, если не указано иное <i>•</i> Не является инвестиционной рекомендацией</span></div>
+        <div class="panel-footer"><span id="shown">Загрузка инструментов...</span><span>Kraken: объём в USD приблизительный, максимум и минимум за 24 часа <i>•</i> Не является инвестиционной рекомендацией</span></div>
       </section>
       <section class="news-section" id="newsSection" aria-label="Мировые новости">
         <div class="news-heading"><div><div class="eyebrow"><span></span> WORLD BRIEFING</div><h2>Новости мира <span>↗</span></h2><p>Экономика, геополитика и международная торговля в одном месте</p></div><button class="news-refresh" id="newsRefresh" type="button">↻ <span>Обновить</span></button></div>
@@ -55,7 +55,7 @@
           <div class="news-bottom"><span id="newsCount"></span><button id="newsMore" type="button" hidden>Показать ещё ↓</button></div>
         </div>
       </section>
-      <footer class="page-footer"><span>© 2026 Market Pulse <i>•</i> Данные для информационных целей</span><span>Источники: CoinGecko и Yahoo Finance</span></footer>
+      <footer class="page-footer"><span>© 2026 Market Pulse <i>•</i> Данные для информационных целей</span><span>Источники: Kraken и Yahoo Finance</span></footer>
     </div>
   </main>
 </div>
