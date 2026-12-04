@@ -21,7 +21,8 @@
       lastLive = 0,
       attempt = 0,
       fetching = false,
-      renderTimer = null;
+      renderTimer = null,
+      directMode = false;
     const valid = (c) =>
       Object.values(c).every(Number.isFinite) &&
       c.time > 0 &&
@@ -47,22 +48,94 @@
         return false;
       }
     };
+    async function directHistory(signal) {
+      const interval =
+        exchange === "bybit"
+          ? { "1D": "D", "1W": "W" }[timeframe] || intervals[timeframe]
+          : { "1H": "1h", "4H": "4h", "12H": "12h", "1D": "1d", "1W": "1w" }[
+              timeframe
+            ] || timeframe;
+      const url =
+        exchange === "bybit"
+          ? `https://api.bybit.com/v5/market/kline?category=spot&symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=600`
+          : `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval}&limit=600`;
+      const response = await fetch(url, { signal });
+      if (!response.ok)
+        throw new Error(
+          "Биржа недоступна и при прямом запросе. Выберите другую биржу.",
+        );
+      const data = await response.json();
+      const raw =
+        exchange === "bybit"
+          ? data.retCode === 0
+            ? data.result?.list
+            : null
+          : data;
+      if (!Array.isArray(raw))
+        throw new Error("Биржа не предоставляет эту пару.");
+      const numeric = (v) =>
+        v === null || v === undefined || v === "" ? NaN : Number(v);
+      const candles = [
+        ...new Map(
+          raw
+            .map((r) => {
+              const c = {
+                time: numeric(r[0]) / 1000,
+                open: numeric(r[1]),
+                high: numeric(r[2]),
+                low: numeric(r[3]),
+                close: numeric(r[4]),
+                volume: numeric(r[5]),
+              };
+              return [c.time, c];
+            })
+            .filter(([, c]) => valid(c)),
+        ).values(),
+      ].sort((a, b) => a.time - b.time);
+      if (!candles.length)
+        throw new Error("Биржа не вернула корректную историю.");
+      directMode = true;
+      return {
+        candles,
+        exchange,
+        symbol,
+        timeframe,
+        transport: "direct",
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+    async function snapshot(signal) {
+      if (directMode) return directHistory(signal);
+      try {
+        const response = await fetch(
+          `/api/chart?${new URLSearchParams({ exchange, symbol, timeframe })}`,
+          { signal },
+        );
+        const data = await response.json();
+        if (!response.ok)
+          throw Object.assign(new Error(data.error || "Источник недоступен"), {
+            noDirect: response.status < 500,
+          });
+        return data;
+      } catch (error) {
+        if (
+          exchange === "kraken" ||
+          signal.aborted ||
+          stopped ||
+          error.noDirect
+        )
+          throw error;
+        return directHistory(signal);
+      }
+    }
     async function refresh() {
       if (stopped || fetching || document.hidden) return;
       fetching = true;
       controller = new AbortController();
       try {
-        const r = await fetch(
-          `/api/chart?${new URLSearchParams({ exchange, symbol, timeframe })}`,
-          {
-            signal: AbortSignal.any([
-              controller.signal,
-              AbortSignal.timeout(16000),
-            ]),
-          },
+        const data = await snapshot(
+          AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
         );
-        const data = await r.json();
-        if (!r.ok) throw new Error(data.error || "Источник недоступен");
         if (
           !Array.isArray(data.candles) ||
           !data.candles.length ||
@@ -75,7 +148,7 @@
           if (render(rows, data))
             status(
               "snapshot",
-              `Снимок · ${new Date(data.fetchedAt).toLocaleTimeString("ru-RU")}`,
+              `${data.transport === "direct" ? "Прямой REST" : "Снимок"} · ${new Date(data.fetchedAt).toLocaleTimeString("ru-RU")}`,
             );
         }
         if (!socket) connect();
@@ -125,7 +198,7 @@
       try {
         socket = new WebSocket(
           exchange === "binance"
-            ? `wss://stream.binance.com:9443/ws/${symbol.toLowerCase()}@kline_${binTF}`
+            ? `wss://data-stream.binance.vision/ws/${symbol.toLowerCase()}@kline_${binTF}`
             : exchange === "bybit"
               ? "wss://stream.bybit.com/v5/public/spot"
               : "wss://ws.kraken.com/v2",
