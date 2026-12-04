@@ -109,6 +109,14 @@
           ),
       );
     } catch {}
+    closed = closed.filter(
+      (i) =>
+        !model.groups[i]?.[1].some(
+          ([, , href]) =>
+            href === location.pathname + location.hash ||
+            (href === location.pathname && !location.hash),
+        ),
+    );
     const navIcon = (id) =>
       icon(
         paths[id]
