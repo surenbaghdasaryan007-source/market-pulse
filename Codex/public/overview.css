@@ -1,0 +1,235 @@
+/* Overview workspace. Scoped to keep the news and liquidity pages independent. */
+.overview-page {
+  --bg: #0b1016;
+  --panel: #111820;
+  --line: #29333e;
+  --muted: #a0adb8;
+  background: var(--bg);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.overview-page h1, .overview-page h2 { text-wrap: balance; }
+.overview-page p { text-wrap: pretty; }
+.overview-page a:focus-visible, .overview-page [tabindex]:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.skip-link { position: fixed; top: 12px; left: 12px; z-index: 50; padding: 12px 16px; background: var(--green); color: #101810; border-radius: 6px; transform: translateY(-160%); }
+.skip-link:focus { transform: none; }
+.overview-page .app { min-height: 100dvh; }
+.overview-page .sidebar { position: sticky; top: 0; width: 216px; height: 100dvh; min-height: 0; overflow-y: auto; padding-top: 24px; }
+.overview-page .brand { padding-bottom: 36px; }
+.overview-page .brand small { font-size: 9px; }
+.overview-page .side-label { color: #91a0ac; font-size: 10px; }
+.overview-page .nav-item { height: 44px; font-size: 14px; margin-bottom: 4px; }
+.overview-page .nav-item b { display: none; }
+.overview-page .nav-item:hover { background: #19232c; color: var(--text); }
+.overview-page .nav-item.active { background: #243126; color: var(--green); }
+.overview-page .markets-label { margin-top: 28px; }
+.overview-page .side-group summary { font-size: 13px; }
+.overview-page .side-markets button { font-size: 13px; min-height: 44px; }
+.overview-page .side-info { display: none; }
+.overview-page .side-footer strong, .overview-page .side-footer small { font-size: 12px; }
+.overview-page .topbar { padding-inline: 28px; height: 64px; }
+.overview-page .breadcrumb { font-size: 13px; }
+.overview-page .breadcrumb > span { margin-inline: 6px; }
+.overview-page .terminal-clock, .overview-page .status { font-size: 12px; }
+.overview-page .status i { box-shadow: none; }
+.overview-page .icon-button, .overview-page .sidebar-toggle { width: 36px; height: 36px; padding: 0; }
+.overview-page .content { padding: 28px 28px 24px; }
+.overview-page .page-heading { align-items: center; gap: 20px; margin-bottom: 24px; }
+.overview-page h1 { font-size: 30px; margin: 4px 0 6px; }
+.overview-page .page-heading p { color: var(--muted); font-size: 14px; }
+.overview-page .page-heading .eyebrow { display: none; }
+.overview-page .heading-right { flex: none; }
+.overview-page .date-label { display: none; }
+.overview-page .heading-right strong { font-size: 13px; }
+.overview-page .heading-right > span { font-size: 12px; color: var(--muted); }
+.overview-page .summary { gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.overview-page .summary-card { background: none; border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 18px; transition: none; }
+.overview-page .summary-card:last-child { border-right: 0; }
+.overview-page .summary-card:hover { transform: none; }
+.overview-page .card-top { display: none; }
+.overview-page .card-name { margin-top: 0; gap: 9px; }
+.overview-page .card-name strong { font-size: 13px; }
+.overview-page .card-name small { font-size: 12px; color: var(--muted); }
+.overview-page .card-name .asset-icon, .overview-page .card-icon { width: 30px; height: 30px; }
+.overview-page .card-bottom { margin-top: 14px; gap: 8px; }
+.overview-page .card-price { font-size: clamp(18px, 1.6vw, 25px); letter-spacing: normal; }
+.overview-page .card-change { font-size: 13px; }
+.overview-page .card-change span { display: block; font-family: "IBM Plex Sans", sans-serif; margin-left: 0; font-size: 12px; color: var(--muted); }
+.overview-page .card-bottom .spark { display: none; }
+.overview-page .trading-widgets { gap: 0; margin: 0 0 28px; border-bottom: 1px solid var(--line); }
+.overview-page .tw-card { padding: 16px 18px; border: 0; border-radius: 0; min-height: 104px; background: none; }
+.overview-page .tw-card::before { display: none; }
+.overview-page .tw-label { font-family: "IBM Plex Sans", sans-serif; font-size: 11px; color: var(--muted); }
+.overview-page .tw-label span { display: none; }
+.overview-page .tw-card strong { font-size: 18px; margin-top: 8px; }
+.overview-page .tw-card small { color: var(--muted); font-size: 12px; }
+.overview-page .tw-meter { max-width: 150px; }
+.overview-page .section-heading { margin: 0 0 16px; align-items: center; gap: 16px; }
+.overview-page .section-heading .eyebrow { display: none; }
+.overview-page .section-heading h2 { font-size: 22px; margin: 0 0 4px; }
+.overview-page .section-heading h2 span { font-size: 12px; }
+.overview-page .section-heading p { font-size: 13px; color: var(--muted); }
+.overview-page .section-note { flex: none; font-size: 12px; }
+.overview-page .screener-panel { background: var(--panel); border-color: var(--line); border-radius: 10px; margin-bottom: 32px; }
+.overview-page .panel-top { padding-inline: 20px; }
+.overview-page .tabs { gap: 24px; }
+.overview-page .tab { min-height: 52px; padding-block: 14px; font-size: 14px; }
+.overview-page .toolbar { display: grid; grid-template-columns: 1fr; padding: 18px 20px 14px; gap: 14px; }
+.overview-page .search-wrap { width: 100%; min-width: 0; max-width: none; height: 44px; background: #0d141c; }
+.overview-page .search-wrap:focus-within { border-color: var(--green); outline: 1px solid var(--green); }
+.overview-page .search-wrap input { min-width: 0; font-size: 14px; height: 42px; }
+.overview-page .search-wrap input::placeholder { color: #96a4b1; }
+.overview-page .search-wrap input::-webkit-search-cancel-button { appearance: none; }
+.overview-page .search-wrap kbd { font-size: 12px; }
+.overview-page .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; overflow: visible; width: 100%; }
+.filter-field { display: grid; gap: 6px; flex: 1 1 150px; min-width: 0; }
+.filter-field > span { color: var(--muted); font-size: 12px; }
+.overview-page .filters select, .overview-page .reset { height: 40px; min-width: 0; max-width: 100%; padding-inline: 12px; font-size: 14px; }
+.overview-page .filters select { width: 100%; }
+.overview-page .reset { flex: 0 0 auto; }
+.overview-page .workspace-tools { padding: 0 20px 14px; gap: 14px; }
+.overview-page .quick-filters { gap: 8px; }
+.overview-page .quick-filters > span { display: none; }
+.overview-page .quick-filters button { min-height: 36px; padding: 6px 10px; font-size: 13px; background: #151e27; border-color: var(--line); color: #b8c4ce; }
+.overview-page .quick-filters button.active { color: #d9f9b6; background: #243126; border-color: #6d9150; }
+.overview-page .refresh-setting { font-size: 11px; }
+.overview-page .refresh-setting select { font-size: 13px; min-height: 36px; }
+.overview-page .filter-disclaimer { color: var(--muted); font-size: 12px; padding-inline: 20px; }
+.overview-page .notice { font-size: 13px; }
+.overview-page .table-scroll { max-height: 620px; scroll-padding-top: 44px; }
+.overview-page .screener-panel table { min-width: 1040px; table-layout: auto; }
+.overview-page .screener-panel th { position: sticky; top: 0; z-index: 10; height: 44px; font-size: 11px; background: #19232e; color: #acbac7; padding: 10px 14px; }
+.overview-page .screener-panel th small { color: var(--muted); font-size: 10px; display: block; }
+.overview-page .screener-panel td { padding: 12px 14px; height: 72px; font-size: 14px; border-color: #25303b; }
+.overview-page .screener-panel th:nth-child(n+3), .overview-page .screener-panel td:nth-child(n+3) { text-align: right; }
+.overview-page .screener-panel th:first-child, .overview-page .screener-panel td:first-child { position: sticky; left: 0; width: 44px; min-width: 44px; padding: 0; background: var(--panel); z-index: 10; }
+.overview-page .screener-panel th:nth-child(2), .overview-page .screener-panel td:nth-child(2) { position: sticky; left: 44px; background: var(--panel); z-index: 10; border-right: 1px solid var(--line); }
+.overview-page .screener-panel th:first-child, .overview-page .screener-panel th:nth-child(2) { z-index: 20; background: #19232e; }
+.overview-page .screener-panel tbody tr:hover td { background: #18242d; }
+.overview-page .screener-panel .favorite { width: 40px; height: 40px; margin: 0 2px; font-size: 22px; }
+.overview-page .favorite:hover { transform: none; }
+.overview-page .asset { min-width: 178px; gap: 10px; }
+.overview-page .asset strong, .asset-chart { font-size: 14px; font-weight: 600; }
+.asset-chart { display: block; border: 0; background: none; color: inherit; padding: 0; }
+.asset-chart:hover { color: var(--green); text-decoration: underline; }
+.overview-page .asset small { color: var(--muted); font-size: 12px; max-width: 145px; }
+.overview-page .category-tag { display: none; }
+.overview-page .change { font-size: 14px; padding: 4px 8px; }
+.overview-page .period { font-size: 12px; color: var(--muted); font-family: "IBM Plex Sans", sans-serif; }
+.overview-page .secondary { color: #b7c4cf; }
+.overview-page .panel-footer { font-size: 12px; flex-direction: column; gap: 6px; color: var(--muted); padding: 14px 20px; }
+.overview-page #shown { color: #d6dfe7; font-weight: 500; }
+.overview-page .crypto-more-row td { position: static !important; background: #111a22 !important; }
+.overview-page .crypto-more-row button { font-size: 13px; min-height: 40px; }
+.overview-page .empty { padding: 40px 20px; white-space: normal; }
+.overview-page .empty strong { display: block; color: var(--text); font-size: 18px; }
+.overview-page .empty p { color: var(--muted); font-size: 14px; margin: 8px auto 18px; max-width: 420px; }
+.overview-page .empty button { padding: 10px 16px; font-size: 14px; background: #253626; border: 1px solid #6d9150; border-radius: 6px; color: #d9f9b6; }
+.overview-page .table-scroll-hint { font-size: 12px; color: var(--muted); padding: 0 20px 12px; }
+.overview-page .market-map, .overview-page .derivatives-panel, .overview-page .chart-section, .overview-page .market-insights, .overview-page .calendar-brief, .overview-page .news-brief { border-color: var(--line); border-radius: 10px; background: var(--panel); box-shadow: none; }
+.overview-page .market-map { margin-bottom: 28px; }
+.overview-page .market-map-heading h2, .overview-page .derivatives-heading h2, .overview-page .chart-header h2 { font-size: 22px; }
+.overview-page .market-map-heading p, .overview-page .derivatives-heading p, .overview-page .chart-header p { font-size: 14px; color: var(--muted); }
+.overview-page .eyebrow { font-size: 11px; color: var(--muted); }
+.overview-page .eyebrow span { display: none; }
+.overview-page .map-tile { transition: none; }
+.overview-page .map-tile:hover { transform: none; filter: none; border-color: currentColor; }
+.overview-page .map-tile strong, .overview-page .map-tile span { font-size: 14px; }
+.overview-page .derivatives-panel { margin-bottom: 28px; }
+.overview-page .derivatives-status { font-size: 12px; }
+.overview-page .derivatives-controls input, .overview-page .derivatives-controls select, .overview-page .derivatives-controls button { min-height: 40px; font-size: 14px; }
+.overview-page .derivatives-table th { font-size: 11px; }
+.overview-page .derivatives-table td { font-size: 14px; }
+.overview-page .derivatives-table td small { font-size: 12px; }
+.overview-page .derivatives-footer, .overview-page .derivatives-method { font-size: 12px; }
+.overview-page .chart-section { margin-top: 0; }
+.overview-page .exchange { font-size: 14px; }
+.overview-page .exchange.active { box-shadow: none; }
+.overview-page .chart-form input, .overview-page .chart-form button { height: 40px; font-size: 14px; }
+.overview-page .quick-pairs button { font-size: 13px; min-height: 36px; }
+.overview-page .chart-live i { animation: none; box-shadow: none; }
+.overview-page .chart-disclaimer { font-size: 12px; color: var(--muted); }
+.overview-page .market-insights { margin-bottom: 28px; }
+.overview-page .insight-intro strong, .overview-page .breadth-label { font-size: 14px; }
+.overview-page .insight-intro small, .overview-page .insight-note { font-size: 12px; color: var(--muted); }
+.overview-page .breadth-bar span { transition: none; }
+.briefing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.overview-page .calendar-brief, .overview-page .news-brief { margin: 0; padding: 20px; }
+.overview-page .calendar-brief-items, .overview-page .news-brief-items { grid-template-columns: 1fr; gap: 0; }
+.overview-page .calendar-brief-heading, .overview-page .news-brief-heading { align-items: start; }
+.overview-page .calendar-brief-heading h2, .overview-page .news-brief-heading h2 { font-size: 18px; }
+.overview-page .calendar-brief-heading a, .overview-page .news-brief-heading a { font-size: 12px; }
+.overview-page .calendar-brief-item, .overview-page .news-brief-item { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0; background: none; transition: none; }
+.overview-page .calendar-brief-item:hover, .overview-page .news-brief-item:hover { transform: none; }
+.overview-page .calendar-brief-item:hover > strong, .overview-page .news-brief-item:hover strong { text-decoration: underline; }
+.overview-page .calendar-brief-item > strong, .overview-page .news-brief-item strong { font-size: 14px; }
+.overview-page .calendar-brief-time, .overview-page .calendar-brief-values, .overview-page .news-brief-time, .overview-page .news-brief-source, .overview-page .calendar-brief-currency { font-size: 12px; }
+.overview-page .calendar-brief-status, .overview-page .news-brief-status, .overview-page .calendar-brief-heading p { font-size: 12px; color: var(--muted); }
+.overview-page .calendar-brief-empty, .overview-page .news-brief-empty, .overview-page .market-map-empty, .overview-page .derivatives-empty { font-size: 14px; color: var(--muted); }
+.overview-page .calendar-brief-badge { display: none; }
+.overview-page .page-footer { color: var(--muted); font-size: 12px; gap: 12px; }
+.mobile-nav { display: none; }
+@media (min-width: 1440px) {
+  .overview-page .toolbar { grid-template-columns: minmax(220px, 1fr) 2fr; align-items: end; }
+  .overview-page .summary-card { padding-inline: 22px; }
+}
+@media (max-width: 1100px) {
+  .overview-page .sidebar { width: 200px; }
+  .overview-page .content { padding-inline: 20px; }
+  .overview-page .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-page .summary-card:nth-child(2) { border-right: 0; }
+  .overview-page .summary-card:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  .overview-page .trading-widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .briefing-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .overview-page .topbar { height: 60px; padding-inline: 16px; }
+  .overview-page .breadcrumb { font-size: 12px; }
+  .overview-page .breadcrumb > span { margin-inline: 4px; }
+  .overview-page .top-avatar { display: none; }
+  .overview-page .top-actions { gap: 8px; }
+  .overview-page .status { font-size: 11px; }
+  .overview-page .content { padding: 22px 14px; }
+  .mobile-nav { display: flex; gap: 24px; overflow-x: auto; padding: 0 16px; border-bottom: 1px solid var(--line); }
+  .mobile-nav a { display: block; padding: 12px 0; color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
+  .mobile-nav a[aria-current] { color: var(--green); border-bottom: 2px solid var(--green); }
+  .overview-page h1 { font-size: 26px; }
+  .overview-page .page-heading p { max-width: 35ch; }
+  .overview-page .page-heading { margin-bottom: 20px; }
+  .overview-page .summary-card { padding: 14px 12px; }
+  .overview-page .card-name { gap: 7px; }
+  .overview-page .card-name strong { font-size: 12px; }
+  .overview-page .card-name small { font-size: 11px; }
+  .overview-page .card-price { font-size: 19px; }
+  .overview-page .tw-card { padding: 14px 10px; }
+  .overview-page .tw-card strong { font-size: 16px; }
+  .overview-page .section-heading h2 { font-size: 21px; }
+  .overview-page .section-heading p { font-size: 12px; }
+  .overview-page .panel-top { padding-inline: 14px; }
+  .overview-page .tabs { gap: 20px; }
+  .overview-page .toolbar { padding: 14px; }
+  .overview-page .filter-field { flex-basis: calc(50% - 5px); }
+  .overview-page .filter-field:last-of-type { flex-basis: 100%; }
+  .overview-page .reset span { display: inline; }
+  .overview-page .reset { flex: 1; }
+  .overview-page .workspace-tools { padding-inline: 14px; }
+  .overview-page .filter-disclaimer, .overview-page .table-scroll-hint { padding-inline: 14px; }
+  .overview-page .table-scroll { max-height: 520px; }
+  .overview-page .screener-panel th:nth-child(2), .overview-page .screener-panel td:nth-child(2) { padding-inline: 10px; }
+  .overview-page .asset { min-width: 132px; gap: 7px; }
+  .overview-page .asset-icon { width: 25px; height: 25px; }
+  .overview-page .asset small { max-width: 98px; }
+  .overview-page .market-map-heading { flex-direction: column; gap: 8px; }
+  .overview-page .market-map-grid { grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); }
+  .overview-page .chart-form { flex-wrap: wrap; }
+  .overview-page .chart-form input { min-width: 100px; }
+  .overview-page .derivatives-status { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overview-page { scroll-behavior: auto; }
+  html:has(.overview-page) { scroll-behavior: auto; }
+  .overview-page *, .overview-page *::before, .overview-page *::after { animation: none !important; transition: none !important; }
+}

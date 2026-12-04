@@ -10,33 +10,37 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/trader-theme.css">
+  <link rel="stylesheet" href="/overview.css">
 </head>
-<body>
+<body class="overview-page">
+<a class="skip-link" href="#screenerSection">Перейти к скринеру</a>
 <div class="app">
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">✳</span><span>market<span class="brand-light">pulse</span><small>MARKET INTELLIGENCE</small></span></div>
     <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-    <nav><a class="nav-item active" href="#"><span>▦</span> Обзор рынка <b>↗</b></a><button class="nav-item" id="sideFavorites"><span>☆</span> Избранное <em id="favCount">0</em></button><a class="nav-item" href="/liquidity"><span>≋</span> Ликвидность <b>↗</b></a><a class="nav-item" href="/news"><span>▤</span> Новости <b>↗</b></a></nav>
+    <nav aria-label="Основная навигация"><a class="nav-item active" href="#screenerSection" aria-current="page"><span>▦</span> Обзор рынка <b>↗</b></a><button class="nav-item" id="sideFavorites"><span>☆</span> Избранное <em id="favCount">0</em></button><a class="nav-item" href="/liquidity"><span>≋</span> Ликвидность <b>↗</b></a><a class="nav-item" href="/news"><span>▤</span> Новости <b>↗</b></a></nav>
     <div class="side-label markets-label">РЫНКИ</div>
-    <div class="side-markets"><details class="side-group" open><summary><span class="side-icon futures-icon">↗</span><span>Бессрочные фьючерсы</span><span class="side-chevron">⌄</span></summary><div class="side-submenu"><button data-side="Криптовалюты"><span class="side-icon crypto-icon">₿</span> Криптовалюты <span>›</span></button><button data-side="Индексы"><span class="side-icon index-icon">◫</span> Индексы США <span>›</span></button><button data-side="Forex"><span class="side-icon forex-icon">⇄</span> Forex <span>›</span></button></div></details></div>
+    <div class="side-markets"><details class="side-group" open><summary><span class="side-icon futures-icon">↗</span><span>Классы активов</span><span class="side-chevron">⌄</span></summary><div class="side-submenu"><button data-side="Криптовалюты"><span class="side-icon crypto-icon">₿</span> Криптовалюты <span>›</span></button><button data-side="Индексы"><span class="side-icon index-icon">◫</span> Индексы США <span>›</span></button><button data-side="Forex"><span class="side-icon forex-icon">⇄</span> Forex <span>›</span></button></div></details></div>
     <div class="sidebar-bottom"><div class="side-info"><span>✧</span><div><strong>Весь рынок в фокусе</strong><p>Данные и движение цен в одном месте.</p></div></div><div class="side-footer"><span class="avatar">M</span><span><strong>Market Pulse</strong><small>Ваш рыночный терминал</small></span><span class="footer-dots">···</span></div></div>
   </aside>
   <main class="main">
     <header class="topbar"><div class="breadcrumb"><button class="sidebar-toggle" id="sidebarToggle" aria-label="Свернуть боковое меню" aria-expanded="true" title="Свернуть или открыть меню">☰</button> Рабочее пространство <span>/</span> <strong>Обзор рынка</strong></div><div class="top-actions"><span class="terminal-clock" id="terminalClock" aria-label="Время UTC">UTC <b>--:--:--</b></span><span class="status"><i></i> <span id="statusText">Подключение</span></span><button class="icon-button" id="refresh" title="Обновить данные" aria-label="Обновить данные">↻</button><span class="top-avatar">M</span></div></header>
+    <nav class="mobile-nav" aria-label="Разделы"><a href="#screenerSection" aria-current="page">Скринер</a><a href="/liquidity">Ликвидность</a><a href="/news">Новости</a></nav>
     <div class="content">
-      <div class="page-heading"><div><div class="eyebrow"><span></span> MARKET OVERVIEW</div><h1>Пульс рынка <span>✳</span></h1><p>Все рынки. Все движения. Одна картина.</p></div><div class="heading-right"><div class="date-label">СЕГОДНЯ</div><strong id="today"></strong><span id="updateTime">Ожидание данных</span></div></div>
-      <section class="calendar-brief" aria-label="Важные события календаря">
-        <div class="calendar-brief-heading"><div><div class="eyebrow"><span></span> ECONOMIC CALENDAR</div><h2>Важные события <span class="calendar-brief-badge">ВЫСОКАЯ ВАЖНОСТЬ</span></h2><p>Три ближайших события · время вашего устройства</p></div><a href="/news#calendar">Весь календарь ↗</a></div>
-        <div class="calendar-brief-items" id="calendarBrief" aria-live="polite"><p class="calendar-brief-empty">Загружаем события календаря…</p></div>
-        <div class="calendar-brief-status" id="calendarBriefStatus">Подключение к источнику…</div>
-      </section>
-      <section class="news-brief" aria-label="Последние новости">
-        <div class="news-brief-heading"><div><div class="eyebrow"><span></span> MARKET BRIEF</div><h2>Сейчас в мире</h2></div><a href="/news">Все новости <span>↗</span></a></div>
-        <div class="news-brief-items" id="newsBrief" aria-live="polite"><p class="news-brief-empty">Загружаем последние новости…</p></div>
-        <div class="news-brief-status" id="newsBriefStatus">Последние материалы источников · автоматический перевод</div>
-      </section>
+      <div class="page-heading"><div><div class="eyebrow"><span></span> MARKET OVERVIEW</div><h1>Пульс рынка</h1><p>Котировки, движение цен и объёмы — в одном рабочем пространстве.</p></div><div class="heading-right"><div class="date-label">СЕГОДНЯ</div><strong id="today"></strong><span id="updateTime">Ожидание данных</span></div></div>
       <section class="summary" id="summary" aria-label="Обзор ключевых рынков"></section>
       <section class="trading-widgets" id="tradingWidgets" aria-label="Индикаторы крипторынка Kraken"></section>
+      <div class="section-heading" id="screenerSection"><div><div class="eyebrow muted">ВАШ ОБЗОР</div><h2>Скринер рынков <span id="totalCount">0</span></h2><p>Крипто — спот Kraken; индексы и Forex — справочные данные, не фьючерсные контракты</p></div><div class="section-note"><span>◉</span> <span id="refreshDescription">Автообновление: 1 мин</span></div></div>
+      <section class="panel screener-panel" aria-label="Котировки и фильтры">
+        <div class="panel-top"><div class="tabs" role="group" aria-label="Класс активов"><button class="tab active" data-category="Все">Все рынки</button><button class="tab" data-category="Криптовалюты">Криптовалюты</button><button class="tab" data-category="Индексы">Индексы США</button><button class="tab" data-category="Forex">Forex</button><button class="tab favorites-tab" data-category="Избранное">☆ Избранное</button></div></div>
+        <div class="toolbar"><div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Название или тикер" autocomplete="off" aria-label="Поиск"><kbd>/</kbd><button id="clearSearch" class="clear-search" type="button" aria-label="Очистить поиск" hidden>×</button></div><div class="filters"><label class="filter-field"><span>Направление</span><select id="direction" aria-label="Направление движения"><option value="all">Все изменения</option><option value="up">Растут</option><option value="down">Падают</option></select></label><label class="filter-field"><span>Движение</span><select id="minChange" aria-label="Минимальное абсолютное изменение"><option value="0">Любое движение</option><option value="1">Движение от 1%</option><option value="3">Движение от 3%</option><option value="5">Движение от 5%</option></select></label><label class="filter-field"><span>Сортировка</span><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="changeDesc">Изменение: больше</option><option value="changeAsc">Изменение: меньше</option><option value="volume">Объём: больше</option><option value="name">Название: А–Я</option></select></label><button class="reset" id="export" aria-label="Скачать показанные данные в CSV" title="Скачать показанные данные в CSV">↓ <span>CSV</span></button><button class="reset" id="reset" title="Сбросить фильтры">↺ <span>Сбросить</span></button></div></div>
+        <div class="workspace-tools"><div class="quick-filters" role="group" aria-label="Быстрые фильтры"><span>БЫСТРЫЙ ФИЛЬТР</span><button data-preset="all">Все</button><button data-preset="gainers">↗ Рост</button><button data-preset="losers">↘ Падение</button><button data-preset="movers">⚡ Движение от 3%</button><button data-preset="volume">Объём Kraken</button></div><label class="refresh-setting">ОБНОВЛЕНИЕ <select id="refreshRate" aria-label="Интервал обновления котировок"><option value="60000">1 мин</option><option value="120000">2 мин</option><option value="300000">5 мин</option><option value="0">Вручную</option></select></label></div>
+        <p class="filter-disclaimer">Процент движения зависит от источника и периода; объёмы разных рынков могут иметь разные единицы. Быстрый фильтр объёма показывает только Kraken.</p>
+        <div id="notice" class="notice" hidden></div>
+        <p class="table-scroll-hint" id="tableScrollHint">Прокрутите таблицу по горизонтали, чтобы увидеть все показатели.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Рыночные котировки" aria-describedby="tableScrollHint"><table><thead><tr><th class="star-col"></th><th>ИНСТРУМЕНТ</th><th>ЦЕНА</th><th><button class="sort-heading" data-sort="changeDesc" title="Сортировать по изменению">ИЗМЕНЕНИЕ ↕</button></th><th>МИНИМУМ</th><th>МАКСИМУМ</th><th><button class="sort-heading" data-sort="volume" title="Сортировать по объёму">ОБЪЁМ ↓</button></th><th>ДИНАМИКА <small>5–7 ДНЕЙ</small></th></tr></thead><tbody id="rows"></tbody></table><div id="empty" class="empty" hidden><strong id="emptyTitle"></strong><p id="emptyDescription"></p><button id="emptyAction" type="button" hidden></button></div></div>
+        <div class="panel-footer"><span id="shown" role="status">Загрузка инструментов...</span><span>Kraken: объём в USD приблизительный, максимум и минимум за 24 часа <i>•</i> Не является инвестиционной рекомендацией</span></div>
+      </section>
       <section class="market-map" aria-label="Карта движения криптовалют">
         <div class="market-map-heading"><div><div class="eyebrow"><span></span> MARKET MAP</div><h2>Карта рынка</h2><p>Криптовалюты Kraken · изменение от открытия · нажмите на актив, чтобы открыть график</p></div><a href="#screenerSection">К скринеру ↓</a></div>
         <div class="market-map-grid" id="marketMap"><span class="market-map-empty">Загружаем данные Kraken…</span></div>
@@ -57,7 +61,7 @@
       </section>
       <section class="chart-section" id="chartSection" aria-label="График криптовалют">
         <div class="chart-header">
-          <div><div class="eyebrow"><span></span> ТОРГОВЫЙ ГРАФИК</div><h2>Смотрите глубже <span class="chart-title-accent">↗</span></h2><p>Свечи, индикаторы и инструменты технического анализа</p></div>
+          <div><div class="eyebrow"><span></span> ТОРГОВЫЙ ГРАФИК</div><h2>График инструмента</h2><p>Свечи, индикаторы и инструменты технического анализа</p></div>
           <div class="chart-live"><i></i> ADVANCED CHART</div>
         </div>
         <div class="chart-controls">
@@ -69,16 +73,18 @@
         <div class="chart-disclaimer">График предоставлен TradingView. Криптокотировки в таблице — Kraken (или резервный Yahoo Finance), поэтому цены могут отличаться от выбранной биржи. Не все пары доступны на каждой бирже.</div>
       </section>
       <section class="market-insights" aria-label="Настроение рынка"><div class="insight-intro"><span class="insight-orb">◈</span><div><strong>Настроение рынка</strong><small>По загруженным инструментам</small></div></div><div class="breadth"><div class="breadth-label"><span>Растут <b id="risers">—</b></span><span>Падают <b id="fallers">—</b></span></div><div class="breadth-bar"><span id="breadthFill"></span></div></div><div class="insight-note">Изменение за разные периоды в зависимости от рынка</div></section>
-      <div class="section-heading" id="screenerSection"><div><div class="eyebrow muted">ВАШ ОБЗОР</div><h2>Скринер рынков <span id="totalCount">0</span></h2><p>Крипто — спот Kraken; индексы и Forex — справочные данные, не фьючерсные контракты</p></div><div class="section-note"><span>◉</span> <span id="refreshDescription">Автообновление: 1 мин</span></div></div>
-      <section class="panel">
-        <div class="panel-top"><div class="tabs" role="tablist"><button class="tab active" data-category="Все">Все рынки</button><button class="tab" data-category="Криптовалюты">Криптовалюты</button><button class="tab" data-category="Индексы">Индексы США</button><button class="tab" data-category="Forex">Forex</button><button class="tab favorites-tab" data-category="Избранное">☆ Избранное</button></div></div>
-        <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="search" placeholder="Поиск по названию или тикеру..." autocomplete="off" aria-label="Поиск"><kbd>/</kbd><button id="clearSearch" class="clear-search" type="button" aria-label="Очистить поиск" hidden>×</button></div><div class="filters"><select id="direction" aria-label="Направление движения"><option value="all">Все изменения</option><option value="up">Растут</option><option value="down">Падают</option></select><select id="minChange" aria-label="Минимальное абсолютное изменение"><option value="0">Любое движение</option><option value="1">Движение от 1%</option><option value="3">Движение от 3%</option><option value="5">Движение от 5%</option></select><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="changeDesc">Изменение: больше</option><option value="changeAsc">Изменение: меньше</option><option value="volume">Объём: больше</option><option value="name">Название: А–Я</option></select><button class="reset" id="export" title="Скачать показанные данные в CSV">↓ <span>CSV</span></button><button class="reset" id="reset" title="Сбросить фильтры">↺ <span>Сбросить</span></button></div></div>
-        <div class="workspace-tools"><div class="quick-filters" role="group" aria-label="Быстрые фильтры"><span>БЫСТРЫЙ ФИЛЬТР</span><button data-preset="all">Все</button><button data-preset="gainers">↗ Рост</button><button data-preset="losers">↘ Падение</button><button data-preset="movers">⚡ Движение от 3%</button><button data-preset="volume">Объём Kraken</button></div><label class="refresh-setting">ОБНОВЛЕНИЕ <select id="refreshRate" aria-label="Интервал обновления котировок"><option value="60000">1 мин</option><option value="120000">2 мин</option><option value="300000">5 мин</option><option value="0">Вручную</option></select></label></div>
-        <p class="filter-disclaimer">Процент движения зависит от источника и периода; объёмы разных рынков могут иметь разные единицы. Быстрый фильтр объёма показывает только Kraken.</p>
-        <div id="notice" class="notice" hidden></div>
-        <div class="table-scroll"><table><thead><tr><th class="star-col"></th><th>ИНСТРУМЕНТ</th><th>ЦЕНА</th><th><button class="sort-heading" data-sort="changeDesc" title="Сортировать по изменению">ИЗМЕНЕНИЕ ↕</button></th><th>МИНИМУМ</th><th>МАКСИМУМ</th><th><button class="sort-heading" data-sort="volume" title="Сортировать по объёму">ОБЪЁМ ↓</button></th><th>ДИНАМИКА <small>5–7 ДНЕЙ</small></th></tr></thead><tbody id="rows"></tbody></table><div id="empty" class="empty" hidden></div></div>
-        <div class="panel-footer"><span id="shown">Загрузка инструментов...</span><span>Kraken: объём в USD приблизительный, максимум и минимум за 24 часа <i>•</i> Не является инвестиционной рекомендацией</span></div>
+      <div class="briefing-grid">
+      <section class="calendar-brief" aria-label="Важные события календаря">
+        <div class="calendar-brief-heading"><div><div class="eyebrow"><span></span> ECONOMIC CALENDAR</div><h2>Важные события <span class="calendar-brief-badge">ВЫСОКАЯ ВАЖНОСТЬ</span></h2><p>Три ближайших события · время вашего устройства</p></div><a href="/news#calendar">Весь календарь ↗</a></div>
+        <div class="calendar-brief-items" id="calendarBrief" aria-live="polite"><p class="calendar-brief-empty">Загружаем события календаря…</p></div>
+        <div class="calendar-brief-status" id="calendarBriefStatus">Подключение к источнику…</div>
       </section>
+      <section class="news-brief" aria-label="Последние новости">
+        <div class="news-brief-heading"><div><div class="eyebrow"><span></span> MARKET BRIEF</div><h2>Сейчас в мире</h2></div><a href="/news">Все новости <span>↗</span></a></div>
+        <div class="news-brief-items" id="newsBrief" aria-live="polite"><p class="news-brief-empty">Загружаем последние новости…</p></div>
+        <div class="news-brief-status" id="newsBriefStatus">Последние материалы источников · автоматический перевод</div>
+      </section>
+      </div>
       <footer class="page-footer"><span>© 2026 Market Pulse <i>•</i> Данные для информационных целей</span><span>Источники: Kraken и Yahoo Finance</span></footer>
     </div>
   </main>
