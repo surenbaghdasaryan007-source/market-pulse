@@ -252,7 +252,8 @@ const server = http.createServer(async (req, res) => {
       try {
         if(url.pathname==='/api/lab/stream') return hub.sse(req,res,url);
         let data;
-        if(url.pathname==='/api/lab/derivatives') data=await hub.derivativeSnapshot();
+        if(url.pathname==='/api/lab/radar') data=await require('./radar-service').radar(url.searchParams.get('exchange')||'kraken',url.searchParams.get('timeframe')||'1H');
+        else if(url.pathname==='/api/lab/derivatives') data=await hub.derivativeSnapshot();
         else if(url.pathname==='/api/lab/wallet') data=await hub.wallet(url.searchParams.get('address')||'');
         else if(url.pathname==='/api/lab/history') data=hub.stream(url.searchParams.get('exchange')||'kraken',url.searchParams.get('asset')||'BTC',url.searchParams.get('kind')||'book').envelope();
         else {res.writeHead(404);return res.end()}
