@@ -177,7 +177,7 @@ export async function mount() {
         )
         .join(" ");
     document.querySelector("#equityCurve").innerHTML =
-      `<polyline fill="none" stroke="#A78BFA" stroke-width="2" points="${points}"/><text x="10" y="14" fill="#8B8B9E">${esc(quote)} · ${fmt(low)} — ${fmt(high)}</text>`;
+      `<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${points}"/><text x="10" y="14" fill="var(--text-3)">${esc(quote)} · ${fmt(low)} — ${fmt(high)}</text>`;
     document.querySelector("#journalTable").innerHTML = table(
       [
         "Актив",

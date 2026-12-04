@@ -1,14 +1,8 @@
 /* Market Pulse chart renderer: local Lightweight Charts + our indicators and drawing layer. */
 (function () {
   let loading;
-  const colors = {
-    bg: "#11111B",
-    text: "#8B8B9E",
-    line: "#242433",
-    accent: "#A78BFA",
-    up: "#39C99A",
-    down: "#F4778C",
-  };
+  const themeColors=()=>window.MPToolTheme?.()||{bg:'#141416',text:'#999',line:'rgba(128,128,128,.15)',accent:'#a6b4fa',up:'#34d27b',down:'#ff5a4f'};
+  const alpha=(color,opacity)=>{if(/^#[0-9a-f]{6}$/i.test(color))return `rgba(${parseInt(color.slice(1,3),16)},${parseInt(color.slice(3,5),16)},${parseInt(color.slice(5,7),16)},${opacity})`;return color};
   const fmt = (n) =>
     Number.isFinite(n)
       ? new Intl.NumberFormat("en-US", {
@@ -40,6 +34,7 @@
       onHover = () => {},
     } = {},
   ) {
+    let colors=themeColors();
     host.replaceChildren();
     host.classList.add("mp-engine");
     const main = document.createElement("div");
@@ -64,12 +59,12 @@
       layout: {
         background: { type: "solid", color: colors.bg },
         textColor: colors.text,
-        fontFamily: "IBM Plex Mono,monospace",
+        fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font").trim()||"Inter,sans-serif",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "#1b1b29" },
-        horzLines: { color: "#1b1b29" },
+        vertLines: { color: colors.line },
+        horzLines: { color: colors.line },
       },
       rightPriceScale: { borderColor: colors.line, minimumWidth: 72 },
       timeScale: {
@@ -80,8 +75,8 @@
       },
       crosshair: {
         mode: 0,
-        vertLine: { color: "#77708f", labelBackgroundColor: "#625083" },
-        horzLine: { color: "#77708f", labelBackgroundColor: "#625083" },
+        vertLine: { color: colors.text, labelBackgroundColor: colors.bg },
+        horzLine: { color: colors.text, labelBackgroundColor: colors.bg },
       },
       localization: { locale: "ru-RU" },
       handleScroll: { vertTouchDrag: false },
@@ -103,8 +98,8 @@
     });
     const areaSeries = chart.addAreaSeries({
       lineColor: colors.accent,
-      topColor: "rgba(139,92,246,.25)",
-      bottomColor: "rgba(139,92,246,0)",
+      topColor: alpha(colors.accent,.22),
+      bottomColor: alpha(colors.accent,0),
       lineWidth: 2,
       priceFormat,
       visible: mode === "line",
@@ -310,7 +305,7 @@
         );
       };
       if (selected.includes("EMA"))
-        overlay("EMA 20", (v) => math.ema(v, 20), "#A78BFA");
+        overlay("EMA 20", (v) => math.ema(v, 20), colors.accent);
       if (selected.includes("SMA"))
         overlay("SMA 50", (v) => math.sma(v, 50), "#F5BC68");
       if (selected.includes("VWAP"))
@@ -335,7 +330,7 @@
       if (selected.includes("RSI")) {
         const p = pane("RSI · 14"),
           s = p.addLineSeries({
-            color: "#A78BFA",
+            color: colors.accent,
             lineWidth: 1,
             priceLineVisible: false,
             lastValueVisible: false,
@@ -359,7 +354,7 @@
             lastValueVisible: false,
           }),
           line = p.addLineSeries({
-            color: "#A78BFA",
+            color: colors.accent,
             lineWidth: 1,
             priceLineVisible: false,
             lastValueVisible: false,
@@ -375,7 +370,7 @@
           h.setData(
             math.points(candles, d.histogram).map((p) => ({
               ...p,
-              color: p.value >= 0 ? "#39c99a80" : "#f4778c80",
+              color: p.value >= 0 ? alpha(colors.up,.5) : alpha(colors.down,.5),
             })),
           );
           line.setData(math.points(candles, d.line));
@@ -414,7 +409,7 @@
         data.map((c) => ({
           time: c.time,
           value: c.volume,
-          color: c.close >= c.open ? "#39c99a38" : "#f4778c38",
+          color: c.close >= c.open ? alpha(colors.up,.22) : alpha(colors.down,.22),
         })),
       );
       if (first && data.length) {
@@ -439,8 +434,9 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
-    let structureLines = [];
+    let structureLines = [],lastStructures=[];
     function setStructures(events = []) {
+      lastStructures=events;
       structureLines.forEach((l) => candleSeries.removePriceLine(l));
       structureLines = [];
       const visible = events.slice(-35);
@@ -452,10 +448,10 @@
                 price,
                 color:
                   e.direction === "bull"
-                    ? "#39C99A88"
+                    ? alpha(colors.up,.55)
                     : e.direction === "bear"
-                      ? "#F4778C88"
-                      : "#A78BFA88",
+                      ? alpha(colors.down,.55)
+                      : alpha(colors.accent,.55),
                 lineWidth: 1,
                 lineStyle: 2,
                 axisLabelVisible: false,
@@ -469,7 +465,7 @@
           markers.set(e.time, {
             time: e.time,
             position: e.direction === "bull" ? "belowBar" : "aboveBar",
-            color: e.direction === "bull" ? "#39C99A" : "#A78BFA",
+            color: e.direction === "bull" ? colors.up : colors.accent,
             shape: e.direction === "bull" ? "arrowUp" : "arrowDown",
             text: e.type,
           });
@@ -477,6 +473,11 @@
         [...markers.values()].sort((a, b) => a.time - b.time),
       );
     }
+    const onThemeChange=()=>{
+      if(destroyed)return;colors=themeColors();baseOptions.layout.background.color=colors.bg;baseOptions.layout.textColor=colors.text;baseOptions.grid.vertLines.color=baseOptions.grid.horzLines.color=colors.line;baseOptions.rightPriceScale.borderColor=baseOptions.timeScale.borderColor=colors.line;
+      chart.applyOptions(baseOptions);candleSeries.applyOptions({upColor:colors.up,downColor:colors.down,wickUpColor:colors.up,wickDownColor:colors.down});areaSeries.applyOptions({lineColor:colors.accent,topColor:alpha(colors.accent,.22),bottomColor:alpha(colors.accent,0)});
+      indicators(activeIndicators);setData(candles);setStructures(lastStructures);
+    };window.addEventListener('mp:toolthemechange',onThemeChange);
     return {
       setStructures,
       syncRange(range) {
@@ -520,6 +521,7 @@
       },
       destroy() {
         destroyed = true;
+        window.removeEventListener("mp:toolthemechange",onThemeChange);
         ro.disconnect();
         panes.forEach((p) => p.chart.remove());
         chart.remove();
