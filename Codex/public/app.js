@@ -1,4 +1,5 @@
 const $ = s => document.querySelector(s);
+const scrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
 function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
   catch { return new Set(); }
@@ -107,12 +108,18 @@ function render() {
   $('#clearSearch').hidden = !q;
   $('#export').disabled = !visible.length;
   $('#rows').innerHTML = visible.map((r, index) => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
-    <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
-    <td><div class="asset">${icon(r)}<div><strong>${escapeHTML(r.symbol)}</strong><small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
+    <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-pressed="${state.favorites.has(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'} ${escapeHTML(r.symbol)}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
+    <td><div class="asset">${icon(r)}<div>${r.category === 'Криптовалюты' ? `<button class="asset-chart" data-chart-pair="${escapeHTML(r.symbol)}USDT" aria-label="Открыть график ${escapeHTML(r.symbol)}/USDT">${escapeHTML(r.symbol)}</button>` : `<strong>${escapeHTML(r.symbol)}</strong>`}<small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
     <td class="price">${price(r.price)}<small class="period">${escapeHTML(r.source)}</small></td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
     <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>${cryptoCount > 6 && index === lastCryptoIndex ? `<tr class="crypto-more-row"><td colspan="8"><button type="button" id="cryptoMore" aria-expanded="${state.cryptoExpanded}">${state.cryptoExpanded ? 'Свернуть криптовалюты ↑' : `Показать ещё криптовалюты (${cryptoCount - 6}) ↓`}</button></td></tr>` : ''}`).join('');
   $('#empty').hidden = visible.length > 0;
-  $('#empty').textContent = state.loading ? 'Загружаем рыночные данные...' : state.rows.length === 0 ? 'Не удалось загрузить данные. Проверьте подключение и попробуйте обновить страницу.' : state.category === 'Избранное' && !state.favorites.size ? 'Здесь появятся ваши инструменты. Нажмите ☆ рядом с инструментом, чтобы добавить его.' : 'Инструменты не найдены. Попробуйте изменить фильтры.';
+  const noData = !state.rows.length;
+  const noFavorites = state.category === 'Избранное' && !state.favorites.size;
+  $('#emptyTitle').textContent = state.loading ? 'Загружаем котировки' : noData ? 'Не удалось получить котировки' : noFavorites ? 'Сохраните нужные инструменты' : 'Нет подходящих инструментов';
+  $('#emptyDescription').textContent = state.loading ? 'Подключаемся к источникам рыночных данных…' : noData ? 'Проверьте подключение и повторите запрос.' : noFavorites ? 'Нажмите на звезду рядом с тикером — он появится в избранном.' : 'Измените запрос или сбросьте фильтры, чтобы увидеть все рынки.';
+  $('#emptyAction').hidden = state.loading;
+  $('#emptyAction').textContent = noData ? 'Повторить загрузку' : noFavorites ? 'Посмотреть все рынки' : 'Сбросить фильтры';
+  $('#rows').closest('table').setAttribute('aria-busy', String(state.loading));
   $('#shown').textContent = `Показано ${visible.length} из ${matchedCount} подходящих инструментов`;
   $('#totalCount').textContent = state.rows.length;
   $('#favCount').textContent = state.favorites.size;
@@ -120,7 +127,15 @@ function render() {
   const down = state.rows.filter(r => Number.isFinite(r.change) && r.change < 0).length;
   $('#risers').textContent = up; $('#fallers').textContent = down;
   $('#breadthFill').style.width = `${up + down ? up / (up + down) * 100 : 50}%`;
-  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.category === state.category));
+  document.querySelectorAll('.tab').forEach(el => {
+    const selected = el.dataset.category === state.category;
+    el.classList.toggle('active', selected);
+    el.setAttribute('aria-pressed', String(selected));
+  });
+  document.querySelectorAll('[data-sort]').forEach(el => {
+    const active = el.dataset.sort === sort || (el.dataset.sort === 'changeDesc' && sort === 'changeAsc');
+    el.closest('th').setAttribute('aria-sort', active ? (sort === 'changeAsc' ? 'ascending' : 'descending') : 'none');
+  });
   document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
   document.querySelectorAll('[data-preset]').forEach(el => {
     const selected = el.dataset.preset === state.preset;
@@ -162,14 +177,14 @@ async function refresh() {
   } finally { lastMarketAttempt = Date.now(); marketRefreshInFlight = false; $('#refresh').classList.remove('spinning'); render(); }
 }
 document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => setCategory(el.dataset.category)));
-document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => { setCategory(el.dataset.side); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); }));
-$('#sideFavorites').addEventListener('click', () => { setCategory('Избранное'); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); });
+document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => { setCategory(el.dataset.side); $('#screenerSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); }));
+$('#sideFavorites').addEventListener('click', () => { setCategory('Избранное'); $('#screenerSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); });
 $('#rows').addEventListener('click', e => {
   if (e.target.closest('#cryptoMore')) { state.cryptoExpanded = !state.cryptoExpanded; render(); return; }
   const button = e.target.closest('[data-id]');
   if (!button) {
     const row = e.target.closest('[data-chart-pair]');
-    if (row) { openChart(row.dataset.chartPair); $('#chartSection').scrollIntoView({behavior:'smooth', block:'start'}); }
+    if (row) { openChart(row.dataset.chartPair); $('#chartSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); }
     return;
   }
   const id = button.dataset.id;
@@ -212,7 +227,7 @@ $('#chartForm').addEventListener('submit', e => { e.preventDefault(); openChart(
 ['search','direction','minChange','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', () => { state.preset = ''; render(); }));
 $('#marketMap').addEventListener('click', event => {
   const tile = event.target.closest('[data-map-symbol]');
-  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); $('#chartSection').scrollIntoView({behavior:'smooth', block:'start'}); }
+  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); $('#chartSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); }
 });
 document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
   const preset = button.dataset.preset;
@@ -230,7 +245,7 @@ $('#clearSearch').addEventListener('click', () => { $('#search').value = ''; $('
 document.addEventListener('keydown', e => {
   if ((e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) ||
       (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey)) {
-    e.preventDefault(); $('#search').focus(); $('#search').scrollIntoView({behavior:'smooth', block:'center'});
+    e.preventDefault(); $('#search').focus(); $('#search').scrollIntoView({behavior:scrollBehavior(), block:'center'});
   }
   if (e.key === 'Escape' && document.activeElement === $('#search')) { $('#search').value = ''; render(); $('#search').blur(); }
 });
@@ -251,6 +266,10 @@ $('#export').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = url; a.download = 'market-pulse.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 $('#reset').addEventListener('click', () => { $('#search').value = ''; $('#direction').value = 'all'; $('#minChange').value = '0'; $('#sort').value = 'default'; setCategory('Все'); state.preset = 'all'; render(); });
+$('#emptyAction').addEventListener('click', () => {
+  if (!state.rows.length) { state.loading = true; render(); refresh(); }
+  else { $('#reset').click(); $('#search').focus(); }
+});
 $('#refresh').addEventListener('click', refresh);
 function renderBrief(items) {
   $('#newsBrief').innerHTML = items.map(item => {
