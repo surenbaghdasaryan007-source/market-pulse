@@ -264,7 +264,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(data));
     }
-    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'] };
+    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
     const file = files[url.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
     const content = await fs.readFile(path.join(root, file[0]));

@@ -4,6 +4,11 @@ function loadFavorites() {
   catch { return new Set(); }
 }
 const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false };
+function updateTerminalClock() {
+  document.querySelector('#terminalClock b').textContent = new Date().toISOString().slice(11, 19);
+}
+updateTerminalClock();
+setInterval(updateTerminalClock, 1000);
 const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
 document.addEventListener('error', e => {
   if (!(e.target instanceof HTMLImageElement) || !e.target.closest('.logo-icon, .flag-icon, .pair-icon')) return;
@@ -55,6 +60,26 @@ function summary() {
     return `<article class="summary-card"><div class="card-top"><span>${c.tag}</span><span>↗</span></div><div class="card-name">${row ? icon(row) : `<span class="card-icon ${c.color}">${c.glyph}</span>`}<div><strong>${c.label}</strong><small>${c.sub}${row ? ` · ${escapeHTML(row.source)}` : ''}</small></div></div><div class="card-bottom"><div><div class="card-price">${row ? price(row.price) : '—'}</div><div class="card-change ${cls(row?.change)}">${row ? change(row.change) : 'Нет данных'} <span>${row ? escapeHTML(row.period) : ''}</span></div></div>${row ? spark(row.spark,row.change) : ''}</div></article>`;
   }).join('');
 }
+function renderTradingWidgets() {
+  const target = $('#tradingWidgets');
+  const rows = state.rows.filter(r => r.category === 'Криптовалюты' && r.source === 'Kraken');
+  const changes = rows.filter(r => Number.isFinite(r.change));
+  const rising = changes.filter(r => r.change > 0);
+  const falling = changes.filter(r => r.change < 0);
+  const leader = rising.reduce((best, row) => !best || row.change > best.change ? row : best, null);
+  const laggard = falling.reduce((best, row) => !best || row.change < best.change ? row : best, null);
+  const volume = rows.filter(r => Number.isFinite(r.volume) && r.volume > 0)
+    .reduce((best, row) => !best || row.volume > best.volume ? row : best, null);
+  const ratio = rising.length + falling.length ? rising.length / (rising.length + falling.length) * 100 : 50;
+  const move = (row, empty) => row ? `<strong class="${row.change > 0 ? 'tw-up' : 'tw-down'}">${escapeHTML(row.symbol)} <span>${change(row.change)}</span></strong>` : `<strong class="tw-muted">${empty}</strong>`;
+  target.innerHTML = `
+    <article class="tw-card"><div class="tw-label">ШИРИНА РЫНКА <span>01</span></div>
+      <div class="tw-breadth"><strong class="tw-up">${changes.length ? rising.length : '—'}</strong><span> / </span><strong class="tw-down">${changes.length ? falling.length : '—'}</strong></div>
+      <div class="tw-meter"><i style="width:${ratio}%"></i></div><small>${changes.length ? 'Рост / падение · от открытия Kraken' : 'Нет данных Kraken'}</small></article>
+    <article class="tw-card"><div class="tw-label">ЛИДЕР РОСТА <span>02</span></div>${move(leader, changes.length ? 'Нет роста' : 'Нет данных')}<small>Kraken · от открытия</small></article>
+    <article class="tw-card"><div class="tw-label">ЛИДЕР ПАДЕНИЯ <span>03</span></div>${move(laggard, changes.length ? 'Нет снижения' : 'Нет данных')}<small>Kraken · от открытия</small></article>
+    <article class="tw-card"><div class="tw-label">ОБЪЁМ ЛИДЕРА <span>04</span></div><strong>${volume ? escapeHTML(volume.symbol) + ' <span>$' + compact(volume.volume) + '</span>' : '—'}</strong><small>${volume ? 'Kraken · ≈ USD за 24 часа' : 'Нет данных Kraken'}</small></article>`;
+}
 function render() {
   const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value;
   let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
@@ -88,6 +113,7 @@ function render() {
   document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.category === state.category));
   document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
   summary();
+  renderTradingWidgets();
 }
 function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; render(); }
 async function refresh() {
