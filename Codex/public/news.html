@@ -27,15 +27,16 @@
       <noscript><p>Для загрузки новостей включите JavaScript в браузере.</p></noscript>
     </section>
     <section class="calendar-section" id="calendar" aria-label="Экономический календарь" hidden>
-      <div class="news-heading"><div><div class="eyebrow"><span></span> ECONOMIC CALENDAR</div><h1>Экономический календарь <span>↗</span></h1><p>События текущей недели: валюты, важность, прогноз и предыдущее значение</p></div><button class="news-refresh" id="calendarRefresh" type="button">↻ <span>Обновить</span></button></div>
+      <div class="news-heading"><div><div class="eyebrow"><span></span> ECONOMIC CALENDAR</div><h1>Экономический календарь <span>↗</span></h1><p>Важные события: валюты, влияние, фактическое и прогнозное значения</p></div><button class="news-refresh" id="calendarRefresh" type="button">↻ <span>Обновить</span></button></div>
       <div class="calendar-panel">
-        <div class="calendar-intro"><div><strong>◷ События недели</strong><small>Время показано в часовом поясе вашего устройства</small></div><span id="calendarUpdated">Загрузка…</span></div>
-        <div class="calendar-filters"><label><span>ВАЛЮТА</span><select id="calendarCurrency"><option value="all">Все валюты</option></select></label><label><span>ВАЖНОСТЬ</span><select id="calendarImpact"><option value="all">Любая важность</option><option value="High">Высокая</option><option value="Medium">Средняя</option><option value="Low">Низкая</option><option value="Holiday">Выходной</option></select></label><label><span>ПЕРИОД</span><select id="calendarPeriod"><option value="all">Вся неделя</option><option value="upcoming">Предстоящие</option><option value="past">Прошедшие</option></select></label><label class="calendar-search"><span>ПОИСК СОБЫТИЙ</span><input id="calendarSearch" type="search" placeholder="Например, inflation"></label><button id="calendarReset" type="button">↺ Сбросить</button></div>
+        <div class="calendar-intro"><div><strong id="calendarScope">◷ Экономические события</strong><small>Время показано в часовом поясе вашего устройства</small></div><span id="calendarUpdated">Загрузка…</span></div>
+        <div class="calendar-filters"><label><span>ВАЛЮТА</span><select id="calendarCurrency"><option value="all">Все валюты</option></select></label><label><span>ВАЖНОСТЬ</span><select id="calendarImpact"><option value="all">Любая важность</option><option value="High">Высокая</option><option value="Medium">Средняя</option><option value="Low">Низкая</option><option value="Holiday">Выходной</option></select></label><label><span>ПЕРИОД</span><select id="calendarPeriod"><option value="all">Все события</option><option value="upcoming">Предстоящие</option><option value="past">Прошедшие</option></select></label><label class="calendar-search"><span>ПОИСК СОБЫТИЙ</span><input id="calendarSearch" type="search" placeholder="Например, inflation"></label><button id="calendarReset" type="button">↺ Сбросить</button></div>
         <div id="calendarNotice" class="notice" hidden></div>
         <div class="calendar-table-wrap"><table class="calendar-table"><thead><tr><th>ДАТА И ВРЕМЯ</th><th>ВАЛЮТА</th><th>ВАЖНОСТЬ</th><th>СОБЫТИЕ</th><th>ФАКТ</th><th>ПРОГНОЗ</th><th>ПРЕД.</th></tr></thead><tbody id="calendarRows"></tbody></table><div class="news-empty" id="calendarEmpty">Загружаем календарь…</div></div>
-        <div class="calendar-bottom"><span id="calendarCount"></span><span>Источник: Fair Economy · Фактические значения могут отсутствовать</span></div>
+        <div class="calendar-bottom"><span id="calendarCount"></span><span id="calendarSource">Фактические значения могут отсутствовать</span></div>
       </div>
-      <p class="news-footnote">Формат календаря вдохновлён Forex Factory. Данные предоставляются сторонним источником Fair Economy; расписание и значения могут изменяться. Названия событий — на языке источника.</p>
+      <p class="news-footnote">Формат календаря вдохновлён Forex Factory, это не официальный API Forex Factory. Расписание и значения могут изменяться; названия событий — на языке источника.</p>
+      <p class="news-footnote" id="calendarAttribution" hidden></p>
     </section>
   </main>
   <script src="/news.js"></script>

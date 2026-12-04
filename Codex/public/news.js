@@ -50,7 +50,7 @@
       const date = new Date(item.date);
       const day = date.toLocaleDateString('ru-RU', {day:'numeric', month:'short', weekday:'short'});
       const time = date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
-      return `<tr><td class="calendar-date"><strong>${escape(day)}</strong><small>${escape(time)}</small></td><td><span class="calendar-currency">${escape(item.currency || '—')}</span></td><td><span class="impact impact-${escape(item.impact.toLowerCase())}"><i></i>${escape(impactLabels[item.impact] || 'Не указана')}</span></td><td class="calendar-event">${escape(item.title)}</td><td>${escape(item.actual || '—')}</td><td>${escape(item.forecast || '—')}</td><td>${escape(item.previous || '—')}</td></tr>`;
+      return `<tr><td class="calendar-date"><strong>${escape(day)}</strong><small>${escape(time)}</small></td><td><span class="calendar-currency">${escape(item.currency || '—')}</span></td><td><span class="impact impact-${escape(item.impact.toLowerCase())}"><i></i>${escape(impactLabels[item.impact] || 'Не указана')}</span></td><td class="calendar-event">${escape(item.title)}${item.unit ? `<small class="event-unit">${escape(item.unit)}</small>` : ''}</td><td>${escape(item.actual || '—')}</td><td>${escape(item.forecast || '—')}</td><td>${escape(item.previous || '—')}</td></tr>`;
     }).join('');
     $('#calendarEmpty').hidden = items.length > 0;
     $('#calendarEmpty').textContent = calendar.loading ? 'Загружаем календарь…' : calendar.items.length ? 'Событий по выбранным фильтрам не найдено.' : 'События не загружены. Попробуйте обновить календарь.';
@@ -66,6 +66,10 @@
       if (!Array.isArray(data.items)) throw new Error('некорректный ответ сервера');
       calendar.items = data.items;
       calendar.loaded = true;
+      $('#calendarScope').textContent = `◷ ${data.scope || 'Экономические события'}`;
+      $('#calendarSource').textContent = `Источник: ${data.source || 'не указан'} · Значения могут отсутствовать`;
+      $('#calendarAttribution').hidden = data.source !== 'XOOMAR';
+      $('#calendarAttribution').textContent = data.source === 'XOOMAR' ? `Data: XOOMAR. ${data.attribution || ''}` : '';
       const selector = $('#calendarCurrency'), selected = selector.value;
       const currencies = [...new Set(calendar.items.map(item => item.currency).filter(Boolean))].sort();
       selector.innerHTML = '<option value="all">Все валюты</option>' + currencies.map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('');

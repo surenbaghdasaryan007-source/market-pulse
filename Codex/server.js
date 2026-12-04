@@ -87,22 +87,43 @@ async function news() {
 async function calendar() {
   if (calendarCache && Date.now() - calendarCache.time < 900000) return calendarCache.data;
   if (!calendarPending) calendarPending = (async () => {
-    const response = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
-      signal: AbortSignal.timeout(10000),
-      headers: { 'User-Agent':'Mozilla/5.0 MarketPulse/1.0', 'Accept':'application/json' }
-    });
-    if (!response.ok) throw new Error(`Источник календаря: HTTP ${response.status}`);
-    const raw = await response.json();
-    if (!Array.isArray(raw)) throw new Error('Некорректный ответ календаря');
     const text = (value, limit = 200) => typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, limit) : '';
-    const items = raw.slice(0, 1500).flatMap(event => {
-      const date = new Date(event.date);
-      if (!event.title || Number.isNaN(date.getTime())) return [];
-      return [{title:text(event.title), currency:text(event.country, 12), date:date.toISOString(),
-        impact:['High','Medium','Low','Holiday'].includes(event.impact) ? event.impact : 'Unknown',
-        actual:text(event.actual, 50), forecast:text(event.forecast, 50), previous:text(event.previous, 50)}];
-    }).sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
-    const data = { items, source:'Fair Economy', fetchedAt:new Date().toISOString() };
+    let data;
+    try {
+      const response = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
+        signal: AbortSignal.timeout(10000), headers: { 'User-Agent':'Mozilla/5.0 MarketPulse/1.0', 'Accept':'application/json' }
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const raw = await response.json();
+      if (!Array.isArray(raw)) throw new Error('Некорректный ответ календаря');
+      const items = raw.slice(0, 1500).flatMap(event => {
+        const date = new Date(event.date);
+        if (!event.title || Number.isNaN(date.getTime())) return [];
+        return [{title:text(event.title), currency:text(event.country, 12), date:date.toISOString(),
+          impact:['High','Medium','Low','Holiday'].includes(event.impact) ? event.impact : 'Unknown',
+          actual:text(event.actual, 50), forecast:text(event.forecast, 50), previous:text(event.previous, 50)}];
+      }).sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+      if (!items.length) throw new Error('Календарь пуст');
+      data = { items, source:'Fair Economy', scope:'События текущей недели', fetchedAt:new Date().toISOString() };
+    } catch {
+      const response = await fetch('https://xoomar.com/api/markets/calendar', {
+        signal: AbortSignal.timeout(10000), headers: { 'User-Agent':'Mozilla/5.0 MarketPulse/1.0', 'Accept':'application/json' }
+      });
+      if (!response.ok) throw new Error(`Резервный календарь: HTTP ${response.status}`);
+      const raw = await response.json();
+      if (!Array.isArray(raw.data)) throw new Error('Некорректный резервный календарь');
+      const impacts = { high:'High', med:'Medium', medium:'Medium', low:'Low' };
+      const items = raw.data.slice(0, 1500).flatMap(event => {
+        const date = new Date(event.scheduledAt);
+        if (!event.eventName || Number.isNaN(date.getTime())) return [];
+        return [{title:text(event.eventName), currency:'USD', date:date.toISOString(), unit:text(event.unit, 80),
+          impact:impacts[String(event.importance || '').toLowerCase()] || 'Unknown',
+          actual:text(event.actual, 50), forecast:text(event.forecast, 50), previous:text(event.previous, 50)}];
+      }).sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+      if (!items.length) throw new Error('Резервный календарь пуст');
+      data = { items, source:'XOOMAR', scope:'Резервная лента: только события США', fetchedAt:new Date().toISOString(),
+        attribution:text(raw.meta?.sourceAttribution, 1000) };
+    }
     calendarCache = { time:Date.now(), data };
     return data;
   })().catch(error => {
