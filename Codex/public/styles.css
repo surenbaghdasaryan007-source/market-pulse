@@ -621,3 +621,13 @@ tr.next-event td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
   .glass { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (forced-colors: active) { .glass::before { display: none; } }
+/* Реальная история глубины на странице ликвидности. */
+.liquidity-history { margin-bottom: 16px; padding: 20px; }
+.liquidity-history h2 { margin: 0 0 12px; }
+.liquidity-history .tool-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.liquidity-history .tool-toolbar label { display: grid; gap: 5px; font-size: 12px; }
+.liquidity-history .tool-toolbar input { max-width: 150px; }
+.liquidity-history .tool-toolbar button { cursor: pointer; }
+.liquidity-history .tool-status, .liquidity-history .tool-note { font-size: 12px; line-height: 1.5; }
+.liquidity-history .heatmap-canvas { display: block; width: 100%; height: 430px; max-width: 100%; touch-action: pan-y; }
+@media (max-width: 600px) { .liquidity-history { padding: 14px; } .liquidity-history .heatmap-canvas { height: 300px; } }

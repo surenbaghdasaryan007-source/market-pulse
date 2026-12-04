@@ -177,6 +177,12 @@
   MP.palette = { register: fn => providers.push(fn), open: () => openPalette() };
   const baseCommands = () => [
     { group:'Страницы', label:'Обзор рынка', hint:'Скринер', icon:'grid', run:() => { location.href = '/'; } },
+    ...[
+      ['Графики','/charts'], ['Market Radar','/radar'], ['Smart Money Scanner','/structure'],
+      ['Арбитраж','/arbitrage'], ['Ликвидации','/liquidations'], ['Order Flow','/orderflow'],
+      ['Whale Tracker','/whales'], ['Multichart','/multichart'], ['Уведомления','/alerts'],
+      ['Торговый журнал','/journal'], ['AI Intelligence','/intelligence'], ['Настройки','/settings']
+    ].map(([label, href]) => ({ group:'Терминал', label, hint:'Аналитика', icon:'chart', run:() => { location.href = href; } })),
     { group:'Страницы', label:'Ликвидность и стакан', hint:'Order book', icon:'depth', run:() => { location.href = '/liquidity'; } },
     { group:'Страницы', label:'Новости', hint:'Мировая лента', icon:'news', run:() => { location.href = '/news'; } },
     { group:'Страницы', label:'Экономический календарь', hint:'События недели', icon:'calendar', run:() => { location.href = '/news#calendar'; } },

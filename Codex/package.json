@@ -7,11 +7,12 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
     "gsap": "^3.15.1",
+    "lightweight-charts": "^4.2.3",
     "liquid-gooey": "^0.2.2",
     "metal-fx": "^2.0.11"
   }

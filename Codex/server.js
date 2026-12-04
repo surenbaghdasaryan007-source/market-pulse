@@ -5,6 +5,8 @@ const path = require('node:path');
 const { liquidity } = require('./liquidity');
 const { createMarketlightService } = require('./marketlight');
 const { parseHyperliquid } = require('./public/derivatives-core');
+const { history } = require('./chart-data');
+const hub = require('./data-hub');
 const marketlight = createMarketlightService();
 
 const PORT = Number(process.env.PORT || 3000);
@@ -307,8 +309,11 @@ function readBody(req, limit = 65536) {
   });
 }
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
-  '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2' };
+  '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
+routes['/charts'] = 'charts.html';
+routes['/chart-license.txt'] = 'third-party.txt';
+for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
 function send(req, res, status, body, headers = {}) {
   const type = headers['Content-Type'] || '';
@@ -349,6 +354,37 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+    if (p.startsWith('/api/lab/')) {
+      if ((p === '/api/lab/telegram' && req.method !== 'POST') || (p !== '/api/lab/telegram' && req.method !== 'GET'))
+        return sendJSON(req, res, 405, {error:'Метод не поддерживается'});
+      try {
+        if (p === '/api/lab/stream') return hub.sse(req, res, url);
+        let data;
+        if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
+        else if (p === '/api/lab/telegram') data = await require('./telegram').deliver(req);
+        else if (p === '/api/lab/arbitrage') data = await require('./arbitrage-data').comparisons(url.searchParams.get('asset') || 'BTC');
+        else if (p === '/api/lab/whale-candidates') {
+          const asset = url.searchParams.get('asset') || 'BTC';
+          if (!hub.ASSETS.includes(asset)) throw Object.assign(new Error('Неверный актив'), {status:400});
+          data = await hub.cached('whale-candidates:' + asset, 30000, async () => {
+            const trades = await hub.request('https://api.hyperliquid.xyz/info', {type:'recentTrades', coin:asset});
+            return {source:'Hyperliquid recentTrades', time:Date.now(), addresses:[...new Set(trades.flatMap(t => t.users || []).filter(a => /^0x[a-fA-F0-9]{40}$/.test(a)))].slice(0,12)};
+          });
+        } else if (p === '/api/lab/radar') data = await require('./radar-service').radar(url.searchParams.get('exchange') || 'kraken', url.searchParams.get('timeframe') || '1H', Object.fromEntries(url.searchParams));
+        else if (p === '/api/lab/derivatives') data = await hub.derivativeSnapshot();
+        else if (p === '/api/lab/wallet') data = await hub.wallet(url.searchParams.get('address') || '');
+        else if (p === '/api/lab/history') data = hub.stream(url.searchParams.get('exchange') || 'kraken', url.searchParams.get('asset') || 'BTC', url.searchParams.get('kind') || 'book').envelope();
+        else return sendJSON(req, res, 404, {error:'Раздел не найден'});
+        return sendJSON(req, res, 200, data);
+      } catch (error) { return sendJSON(req, res, error.status || 503, {error:error.message, status:'OFFLINE', updatedAt:new Date().toISOString()}); }
+    }
+    if (p === '/api/chart' && req.method === 'GET') {
+      try {
+        return sendJSON(req, res, 200, await history((url.searchParams.get('exchange') || 'kraken').toLowerCase(), (url.searchParams.get('symbol') || 'BTCUSD').toUpperCase(), url.searchParams.get('timeframe') || '1H'));
+      } catch (error) {
+        return sendJSON(req, res, error.status || 503, {error:error.status ? error.message : 'Биржа временно недоступна или не предоставляет эту пару. Выберите другую биржу либо повторите запрос.'});
+      }
+    }
     if (p === '/api/translate' && req.method === 'POST') {
       let texts;
       try { texts = JSON.parse(await readBody(req)).texts; } catch { return sendJSON(req, res, 400, {error:'bad_request'}); }
@@ -357,6 +393,10 @@ const server = http.createServer(async (req, res) => {
       catch (error) { return sendJSON(req, res, error.cooldown ? 503 : 502, {error:'translation_unavailable', cooldown:Boolean(error.cooldown)}); }
     }
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, { Allow:'GET, HEAD, POST' }); return res.end(); }
+    if (p === '/chart-vendor.js') {
+      const content = await fs.readFile(path.join(__dirname, 'node_modules', 'lightweight-charts', 'dist', 'lightweight-charts.standalone.production.js'));
+      return send(req, res, 200, content, {'Content-Type':'text/javascript; charset=utf-8', 'Cache-Control':'public, max-age=86400'});
+    }
     if (p === '/api/derivatives') {
       try { return sendJSON(req, res, 200, await derivatives()); }
       catch { return sendJSON(req, res, 503, {error:'Данные Hyperliquid временно недоступны'}); }

@@ -1,11 +1,12 @@
 /* Actual sampled L2 states. Disappearance is a book change, never a claimed execution. */
 (function () {
   const parent =
+    document.querySelector(".liq-layout") ||
     document.querySelector(".liquidity-layout") ||
     document.querySelector(".liquidity-grid") ||
     document.querySelector("main");
   const panel = document.createElement("section");
-  panel.className = "tool-panel";
+  panel.className = "card liquidity-history";
   panel.id = "historicalHeatmap";
   panel.innerHTML =
     '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. История начинается при первом подписчике; после сна или перезапуска Render теряется. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
@@ -98,7 +99,8 @@
   }
   function subscribe() {
     const asset = document.querySelector("#liquidityAsset").value,
-      exchange = document.querySelector("#liquidityVenue").value,
+      exchange = document.querySelector("#liquidityVenue").value ||
+        document.querySelector('#liquidityVenue [data-venue][aria-checked="true"]')?.dataset.venue || "hyperliquid",
       key = exchange + asset;
     if (key === currentKey) return;
     currentKey = key;
@@ -178,6 +180,9 @@
   document
     .querySelector("#liquidityVenue")
     .addEventListener("change", subscribe);
+  document.querySelector("#liquidityVenue").addEventListener("click", (event) => {
+    if (event.target.closest("[data-venue]")) subscribe();
+  });
   subscribe();
   addEventListener("pagehide", () => stop?.(), { once: true });
 })();
