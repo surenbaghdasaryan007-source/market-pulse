@@ -4,12 +4,16 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "test:browser": "node qa/browser-check.cjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "lightweight-charts": "4.2.3"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
   }
 }

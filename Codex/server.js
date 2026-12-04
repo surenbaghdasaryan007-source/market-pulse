@@ -256,7 +256,7 @@ const server = http.createServer(async (req, res) => {
         else if(url.pathname==='/api/lab/telegram')data=await require('./telegram').deliver(req);
         else if(url.pathname==='/api/lab/arbitrage')data=await require('./arbitrage-data').comparisons(url.searchParams.get('asset')||'BTC');
         else if(url.pathname==='/api/lab/whale-candidates'){const asset=url.searchParams.get('asset')||'BTC';if(!hub.ASSETS.includes(asset))throw Object.assign(new Error('Неверный актив'),{status:400});data=await hub.cached('whale-candidates:'+asset,30000,async()=>{const trades=await hub.request('https://api.hyperliquid.xyz/info',{type:'recentTrades',coin:asset});return {source:'Hyperliquid recentTrades',time:Date.now(),addresses:[...new Set(trades.flatMap(t=>t.users||[]).filter(a=>/^0x[a-fA-F0-9]{40}$/.test(a)))].slice(0,12)}})}
-        else if(url.pathname==='/api/lab/radar') data=await require('./radar-service').radar(url.searchParams.get('exchange')||'kraken',url.searchParams.get('timeframe')||'1H');
+        else if(url.pathname==='/api/lab/radar') data=await require('./radar-service').radar(url.searchParams.get('exchange')||'kraken',url.searchParams.get('timeframe')||'1H',Object.fromEntries(url.searchParams));
         else if(url.pathname==='/api/lab/derivatives') data=await hub.derivativeSnapshot();
         else if(url.pathname==='/api/lab/wallet') data=await hub.wallet(url.searchParams.get('address')||'');
         else if(url.pathname==='/api/lab/history') data=hub.stream(url.searchParams.get('exchange')||'kraken',url.searchParams.get('asset')||'BTC',url.searchParams.get('kind')||'book').envelope();

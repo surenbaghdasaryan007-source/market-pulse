@@ -330,7 +330,55 @@
       },
     };
   }
-  const pool=new Map();
-  function shared(options){const key=[options.exchange,options.symbol,options.timeframe].join(':');let entry=pool.get(key);const listener={onData:options.onData,onStatus:options.onStatus};if(!entry){entry={listeners:new Set(),data:null,status:null,feed:null};pool.set(key,entry);entry.listeners.add(listener);entry.feed=start({...options,onData(rows,meta){entry.data=[rows,meta];for(const l of entry.listeners){try{l.onData(rows,meta)}catch(e){console.error('Chart consumer:',e)}}},onStatus(kind,text){entry.status=[kind,text];for(const l of entry.listeners)l.onStatus(kind,text)}})}else{entry.listeners.add(listener);if(entry.data)listener.onData(...entry.data);if(entry.status)listener.onStatus(...entry.status)}let stopped=false;return {refresh:()=>entry.feed.refresh(),stop(){if(stopped)return;stopped=true;entry.listeners.delete(listener);if(!entry.listeners.size){entry.feed.stop();pool.delete(key)}}}}
-  window.MPFeed = { start:shared,get activeSubscriptions(){return pool.size} };
+  const pool = new Map();
+  function shared(options) {
+    const key = [options.exchange, options.symbol, options.timeframe].join(":");
+    let entry = pool.get(key);
+    const listener = { onData: options.onData, onStatus: options.onStatus };
+    if (!entry) {
+      entry = { listeners: new Set(), data: null, status: null, feed: null };
+      pool.set(key, entry);
+      entry.listeners.add(listener);
+      entry.feed = start({
+        ...options,
+        onData(rows, meta) {
+          entry.data = [rows, meta];
+          for (const l of entry.listeners) {
+            try {
+              l.onData(rows, meta);
+            } catch (e) {
+              console.error("Chart consumer:", e);
+            }
+          }
+        },
+        onStatus(kind, text) {
+          entry.status = [kind, text];
+          for (const l of entry.listeners) l.onStatus(kind, text);
+        },
+      });
+    } else {
+      entry.listeners.add(listener);
+      if (entry.data) listener.onData(...entry.data);
+      if (entry.status) listener.onStatus(...entry.status);
+    }
+    let stopped = false;
+    return {
+      refresh: () => entry.feed.refresh(),
+      stop() {
+        if (stopped) return;
+        stopped = true;
+        entry.listeners.delete(listener);
+        if (!entry.listeners.size) {
+          entry.feed.stop();
+          pool.delete(key);
+        }
+      },
+    };
+  }
+  window.MPFeed = {
+    start: shared,
+    get activeSubscriptions() {
+      return pool.size;
+    },
+  };
 })();
