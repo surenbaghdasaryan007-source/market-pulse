@@ -270,6 +270,19 @@ async function markets() {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/translation-check') {
+      const endpoints = [
+        'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=World%20economy%20news',
+        'https://translate.google.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=World%20economy%20news',
+        'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=ru&q=World%20economy%20news',
+        'https://api.mymemory.translated.net/get?q=World%20economy%20news&langpair=en%7Cru'
+      ];
+      const checks = await Promise.all(endpoints.map(async endpoint => {
+        try { const r = await fetch(endpoint, {signal:AbortSignal.timeout(9000)}); return { host:new URL(endpoint).host, status:r.status, body:(await r.text()).slice(0, 150) }; }
+        catch (e) { return { host:new URL(endpoint).host, error:e.message }; }
+      }));
+      res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'}); return res.end(JSON.stringify(checks));
+    }
     if (url.pathname === '/api/news') {
       const data = await news();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
