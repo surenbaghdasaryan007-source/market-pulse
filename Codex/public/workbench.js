@@ -17,4 +17,4 @@ $('#contextControls').innerHTML=`<label>Актив <select id="contextAsset">${M
 $('#assetActions').innerHTML=actions();for(const id of ['contextAsset','contextExchange','contextTF'])$('#'+id).onchange=()=>location.href=link(location.pathname,$('#contextAsset').value,{exchange:$('#contextExchange').value,timeframe:$('#contextTF').value});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-favorite]');if(!b)return;let a=store.get('favorite-assets',[]);a=a.includes(b.dataset.favorite)?a.filter(x=>x!==b.dataset.favorite):[...a,b.dataset.favorite];store.set('favorite-assets',a);b.textContent=(a.includes(b.dataset.favorite)?'★ ':'☆ ')+b.dataset.favorite});
 const history=store.get('recent-assets',[]).filter(x=>x!==ctx.asset);store.set('recent-assets',[ctx.asset,...history].slice(0,12));
-try{const mod=await import(`/modules/${route}.js`);await mod.mount()}catch(e){error(e)}
+async function boot(){try{const mod=await import(`/modules/${route}.js`);await mod.mount()}catch(e){error(e)}}boot();

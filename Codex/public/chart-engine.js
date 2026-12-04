@@ -445,7 +445,19 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
+    let structureLines=[];
+    function setStructures(events=[]) {
+      structureLines.forEach(l=>candleSeries.removePriceLine(l));structureLines=[];
+      const visible=events.slice(-35);
+      for(const e of visible){for(const price of [...new Set([e.low,e.high])])if(Number.isFinite(price)&&price>0)structureLines.push(candleSeries.createPriceLine({price,color:e.direction==='bull'?'#39C99A88':e.direction==='bear'?'#F4778C88':'#A78BFA88',lineWidth:1,lineStyle:2,axisLabelVisible:false,title:e.type}));}
+      const markers=new Map();for(const e of visible)if(candles.some(c=>c.time===e.time))markers.set(e.time,{time:e.time,position:e.direction==='bull'?'belowBar':'aboveBar',color:e.direction==='bull'?'#39C99A':'#A78BFA',shape:e.direction==='bull'?'arrowUp':'arrowDown',text:e.type});candleSeries.setMarkers([...markers.values()].sort((a,b)=>a.time-b.time));
+    }
     return {
+      setStructures,
+      syncRange(range){if(range&&candles.length)chart.timeScale().setVisibleRange(range)},
+      onRange(cb){chart.timeScale().subscribeVisibleTimeRangeChange(cb);return()=>chart.timeScale().unsubscribeVisibleTimeRangeChange(cb)},
+      onCrosshair(cb){chart.subscribeCrosshairMove(cb);return()=>chart.unsubscribeCrosshairMove(cb)},
+      syncCrosshair(time,price){if(time&&price&&chart.setCrosshairPosition)chart.setCrosshairPosition(price,time,series());else chart.clearCrosshairPosition?.()},
       setData,
       setMode,
       indicators,
