@@ -68,7 +68,9 @@
     try{pinned=JSON.parse(localStorage.getItem('mp-pinned-sections')||'[]');closed=JSON.parse(localStorage.getItem('mp-closed-categories')||'[]')}catch{}
     const navIcon=(id)=>icon(paths[id]?id:id==='liquidity'?'depth':id==='favorites'?'star':id==='calendar'?'calendar':'charts');
     const item=([id,label,href],pin=true)=>`<div class="nav-row"><a class="nav-item ${id==='charts'?'nav-charts':''} ${(location.pathname+location.hash===href || href===current && !location.hash)?'active':''}" href="${href}" ${(href===current&&!location.hash)?'aria-current="page"':''}>${navIcon(id)}<span>${label}</span></a>${pin?`<button class="nav-pin" data-pin="${id}" aria-label="Закрепить ${label}" aria-pressed="${pinned.includes(id)}">☆</button>`:''}</div>`;
+    const legacyFavorite=nav.querySelector("#sideFavorites");
     nav.innerHTML=`<div class="nav-pinned">${model.items.filter(i=>pinned.includes(i[0])).map(i=>item(i,false)).join('')}</div>`+model.groups.map(([title,items],i)=>`<details class="nav-category" data-category="${i}" ${closed.includes(i)?'':'open'}><summary>${title}</summary>${items.map(x=>item(x)).join('')}</details>`).join('');
+    if(legacyFavorite){const a=nav.querySelector('a[href="/?favorites=1"]');if(a)a.replaceWith(legacyFavorite)}
     nav.querySelectorAll('[data-pin]').forEach(b=>b.onclick=()=>{const id=b.dataset.pin;pinned=pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id];localStorage.setItem('mp-pinned-sections',JSON.stringify(pinned));buildNav()});
     nav.querySelectorAll('details').forEach(d=>d.ontoggle=()=>{closed=[...nav.querySelectorAll('details:not([open])')].map(x=>Number(x.dataset.category));localStorage.setItem('mp-closed-categories',JSON.stringify(closed))});
   }
@@ -80,7 +82,8 @@
   }
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}});
   document.querySelector('#globalSearch')?.addEventListener('click',search);
-  if(window.MPNav)buildNav();else{const script=document.createElement('script');script.src='/navigation.js';script.onload=buildNav;document.head.append(script)}
+  const loadTools=()=>{if(!document.querySelector('script[src="/workspace-tools.js"]')){const s=document.createElement('script');s.src='/workspace-tools.js';document.head.append(s)}};
+  if(window.MPNav){buildNav();loadTools()}else{const script=document.createElement('script');script.src='/navigation.js';script.onload=()=>{buildNav();loadTools()};document.head.append(script)}
   if(!document.querySelector('link[href="/expansion.css"]')){const css=document.createElement('link');css.rel='stylesheet';css.href='/expansion.css';document.head.append(css)}
   if (current !== "/") {
     document

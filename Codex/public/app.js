@@ -90,7 +90,7 @@ function renderMarketMap() {
 }
 function render() {
   const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value, minimum = Number($('#minChange').value);
-  let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
+  let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? (state.favorites.has(r.id)||JSON.parse(localStorage.getItem('mp-favorite-assets')||'[]').includes(r.symbol)) : r.category === state.category)) &&
     (!state.krakenOnly || r.source === 'Kraken') && `${r.symbol} ${r.name}`.toLowerCase().includes(q) &&
     (!minimum || (Number.isFinite(r.change) && Math.abs(r.change) >= minimum)) &&
     (direction === 'all' || (Number.isFinite(r.change) && (direction === 'up' ? r.change > 0 : r.change < 0))));
@@ -113,7 +113,7 @@ function render() {
     <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>${cryptoCount > 6 && index === lastCryptoIndex ? `<tr class="crypto-more-row"><td colspan="8"><button type="button" id="cryptoMore" aria-expanded="${state.cryptoExpanded}">${state.cryptoExpanded ? 'Свернуть криптовалюты ↑' : `Показать ещё криптовалюты (${cryptoCount - 6}) ↓`}</button></td></tr>` : ''}`).join('');
   $('#empty').hidden = visible.length > 0;
   const noData = !state.rows.length;
-  const noFavorites = state.category === 'Избранное' && !state.favorites.size;
+  const noFavorites = state.category === 'Избранное' && !state.favorites.size && !JSON.parse(localStorage.getItem('mp-favorite-assets')||'[]').length;
   $('#emptyTitle').textContent = state.loading ? 'Загружаем котировки' : noData ? 'Не удалось получить котировки' : noFavorites ? 'Сохраните нужные инструменты' : 'Нет подходящих инструментов';
   $('#emptyDescription').textContent = state.loading ? 'Подключаемся к источникам рыночных данных…' : noData ? 'Проверьте подключение и повторите запрос.' : noFavorites ? 'Нажмите на звезду рядом с тикером — он появится в избранном.' : 'Измените запрос или сбросьте фильтры, чтобы увидеть все рынки.';
   $('#emptyAction').hidden = state.loading;
@@ -121,7 +121,7 @@ function render() {
   $('#rows').closest('table').setAttribute('aria-busy', String(state.loading));
   $('#shown').textContent = `Показано ${visible.length} из ${matchedCount} подходящих инструментов`;
   $('#totalCount').textContent = state.rows.length;
-  $('#favCount').textContent = state.favorites.size;
+  if($('#favCount'))$('#favCount').textContent = state.favorites.size;
   const up = state.rows.filter(r => Number.isFinite(r.change) && r.change > 0).length;
   const down = state.rows.filter(r => Number.isFinite(r.change) && r.change < 0).length;
   $('#risers').textContent = up; $('#fallers').textContent = down;

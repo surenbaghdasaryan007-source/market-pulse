@@ -291,6 +291,7 @@
     else { startStream(); refresh(); refreshLiquidations(); }
   });
   window.addEventListener('pagehide', stopStream);
+  $('#liquidityAsset').value=state.asset;$('#liquidityVenue').value=state.venue;
   showChart(); render(); startStream(); refresh(); refreshLiquidations();
   setInterval(() => { if (document.visibilityState !== 'hidden') refresh(); }, 15000);
   setInterval(() => { if (document.visibilityState !== 'hidden') refreshLiquidations(); }, 60000);
