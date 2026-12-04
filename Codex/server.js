@@ -2,8 +2,8 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { liquidity } = require('./liquidity');
-const { createCoinglassService } = require('./coinglass');
-const coinglass = createCoinglassService();
+const { createMarketlightService } = require('./marketlight');
+const marketlight = createMarketlightService();
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, 'public');
@@ -213,7 +213,7 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/api/liquidations') {
       const asset = (url.searchParams.get('asset') || 'BTC').toUpperCase();
-      const data = await coinglass(asset);
+      const data = await marketlight(asset);
       res.writeHead(data.status === 'invalid_asset' ? 400 : 200, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
       return res.end(JSON.stringify(data));
     }

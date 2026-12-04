@@ -90,7 +90,7 @@
     const requestId = ++state.liquidationRequestId;
     const asset = state.asset;
     clearLiquidations('Загрузка…');
-    $('#liquidationInfo').textContent = 'Загружаем данные CoinGlass…';
+    $('#liquidationInfo').textContent = 'Загружаем данные Marketlight…';
     try {
       const response = await fetch(`/api/liquidations?asset=${encodeURIComponent(asset)}`, {cache:'no-store'});
       if (!response.ok) throw new Error('Запрос не выполнен');
@@ -99,11 +99,10 @@
       if (data.status !== 'ok') {
         clearLiquidations('Нет данных');
         const messages = {
-          not_configured:'API-ключ CoinGlass не настроен на сервере. Исторические ликвидации не отображаются.',
-          unavailable:'CoinGlass временно недоступен или ключ не имеет доступа к этому методу. Данные не подменяются нулями.',
-          not_found:`CoinGlass не вернул данные по ${asset}.`
+          unavailable:'Marketlight временно недоступен. Данные не подменяются нулями.',
+          not_found:`Marketlight не вернул данные по ${asset}.`
         };
-        $('#liquidationInfo').textContent = messages[data.status] || 'Не удалось получить данные CoinGlass.';
+        $('#liquidationInfo').textContent = messages[data.status] || 'Не удалось получить данные Marketlight.';
         return;
       }
       const money = value => Number.isFinite(value) ? `${format(value)} USD` : '—';
@@ -113,11 +112,12 @@
         card.querySelector('small').textContent = `Лонги: ${money(period.long)} · Шорты: ${money(period.short)}`;
       });
       const date = new Date(data.fetchedAt);
-      $('#liquidationInfo').textContent = `Источник: CoinGlass. Данные агрегированы по поддерживаемым биржам, а не только по выбранной бирже. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.`;
+      const missing = data.failedPeriods?.length ? ` Не загрузились периоды: ${data.failedPeriods.join(', ')}.` : '';
+      $('#liquidationInfo').textContent = `Источник: Marketlight. Контракт ${data.symbol}; Binance Futures, Bybit Perpetual и OKX Swap, не Kraken и Hyperliquid. Отсутствие значения не означает ноль. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.${missing}`;
     } catch {
       if (requestId !== state.liquidationRequestId) return;
       clearLiquidations('Нет данных');
-      $('#liquidationInfo').textContent = 'Не удалось загрузить ликвидации CoinGlass. Попробуйте позже.';
+      $('#liquidationInfo').textContent = 'Не удалось загрузить ликвидации Marketlight. Попробуйте позже.';
     }
   }
   async function refresh() {
