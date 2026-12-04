@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { liquidity } = require('./liquidity');
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, 'public');
@@ -208,6 +209,17 @@ async function markets() {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/liquidity') {
+      const asset = (url.searchParams.get('asset') || 'BTC').toUpperCase();
+      try {
+        const data = await liquidity(asset);
+        res.writeHead(200, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
+        return res.end(JSON.stringify(data));
+      } catch {
+        res.writeHead(400, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
+        return res.end(JSON.stringify({error:'Неподдерживаемый инструмент'}));
+      }
+    }
     if (url.pathname === '/api/news') {
       const data = await news();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -244,7 +256,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(data));
     }
-    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'] };
+    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'] };
     const file = files[url.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
     const content = await fs.readFile(path.join(root, file[0]));
