@@ -47,3 +47,30 @@ h1,h2,h3,h4,.brand,.page-heading,.nav-item,.side-group,.summary-card,.chart-sect
 .liquidation-periods .liquidation-side span { display:block; font-size:9px; }
 .liquidation-periods .liquidation-side b { display:block; margin-top:4px; font-family:"IBM Plex Mono",Consolas,monospace; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
 @media(max-width:340px) { .liquidation-periods small.liquidation-sides { grid-template-columns:1fr; } .liquidation-periods > div > strong { font-size:15px; padding:9px; } }
+
+/* Screener workspace */
+.market-map { margin:0 0 20px; padding:20px; border:1px solid rgba(164,193,194,.14); border-radius:14px; background:linear-gradient(135deg,#14201f,#101820 60%); }
+.market-map-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:16px; }
+.market-map-heading h2 { font-size:20px; margin:7px 0 4px; color:#e5eeea; }
+.market-map-heading p { margin:0; color:#9aaba5; font-size:12px; line-height:1.5; }
+.market-map-heading a { color:#b6f36a; text-decoration:none; font-size:12px; white-space:nowrap; }
+.market-map-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(93px,1fr)); gap:7px; }
+.map-tile { min-width:0; min-height:62px; padding:10px; text-align:left; border-radius:8px; border:1px solid rgba(164,193,194,.15); background:rgba(146,158,154,.08); color:#c7d0cc; cursor:pointer; transition:transform .18s,border-color .18s,filter .18s; }
+.map-tile.up { background:rgba(80,183,119,var(--intensity)); color:#b8f1c9; border-color:rgba(128,220,166,.2); }
+.map-tile.down { background:rgba(207,91,92,var(--intensity)); color:#f1b3ad; border-color:rgba(237,145,139,.2); }
+.map-tile strong,.map-tile span { display:block; font-family:"IBM Plex Mono",Consolas,monospace; }
+.map-tile strong { color:#edf3ef; font-size:12px; } .map-tile span { margin-top:6px; font-size:11px; }
+.map-tile:hover { transform:translateY(-2px); border-color:currentColor; filter:brightness(1.14); }
+.map-tile:focus-visible,.quick-filters button:focus-visible { outline:2px solid #b6f36a; outline-offset:2px; }
+.market-map-empty { padding:14px 0; color:#9aaba5; font-size:12px; grid-column:1/-1; }
+.workspace-tools { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; padding:3px 18px 12px; }
+.quick-filters { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.quick-filters > span,.refresh-setting { color:#8b9a95; font-size:10px; font-weight:600; letter-spacing:.06em; }
+.quick-filters button { border:1px solid #34443e; border-radius:6px; background:#18241f; color:#c2d4c7; font:500 11px "IBM Plex Sans","Segoe UI",sans-serif; padding:6px 9px; cursor:pointer; }
+.quick-filters button:hover { border-color:#a2d56c; color:#dff7c3; }
+.quick-filters button.active { background:#293d29; border-color:#a2d56c; color:#dff7c3; }
+.refresh-setting { display:flex; align-items:center; gap:8px; }
+.refresh-setting select { color:#d8e6db; background:#17231e; border:1px solid #34443e; border-radius:6px; padding:6px; font:500 11px "IBM Plex Sans","Segoe UI",sans-serif; }
+.filter-disclaimer { margin:0; padding:0 18px 12px; color:#879890; font-size:11px; line-height:1.5; }
+@media(max-width:600px) { .market-map { padding:14px; } .market-map-heading { align-items:flex-start; } .market-map-heading h2 { font-size:18px; } .market-map-grid { grid-template-columns:repeat(auto-fit,minmax(78px,1fr)); } .workspace-tools { padding-inline:12px; } }
+@media(prefers-reduced-motion:reduce) { .map-tile { transition:none; } .map-tile:hover { transform:none; } }

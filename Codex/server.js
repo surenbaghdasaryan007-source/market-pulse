@@ -39,6 +39,8 @@ const krakenCoins = [
 ];
 let cache = null;
 let pending = null;
+let krakenPairsCache = null;
+let krakenSparksCache = null;
 let newsCache = null;
 let newsPending = null;
 let calendarCache = null;
@@ -144,21 +146,30 @@ async function json(url) {
   return response.json();
 }
 async function getCrypto() {
-  const pairs = await json('https://api.kraken.com/0/public/AssetPairs');
-  if (pairs.error?.length || !pairs.result) throw new Error(pairs.error?.join(', ') || 'нет списка пар');
-  const byAlt = new Map(Object.entries(pairs.result).map(([key, value]) => [value.altname, key]));
+  if (!krakenPairsCache || Date.now() - krakenPairsCache.time >= 6 * 60 * 60 * 1000) {
+    try {
+      const pairs = await json('https://api.kraken.com/0/public/AssetPairs');
+      if (pairs.error?.length || !pairs.result) throw new Error(pairs.error?.join(', ') || 'нет списка пар');
+      krakenPairsCache = { time:Date.now(), byAlt:new Map(Object.entries(pairs.result).map(([key, value]) => [value.altname, key])) };
+    } catch (error) { if (!krakenPairsCache) throw error; }
+  }
+  const byAlt = krakenPairsCache.byAlt;
   const selected = krakenCoins.map(coin => ({ coin, key: byAlt.get(`${coin[0]}USD`) })).filter(x => x.key);
   if (!selected.length) throw new Error('пары USD недоступны');
   const tickers = await json(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(selected.map(x => x.key).join(','))}`);
   if (tickers.error?.length || !tickers.result) throw new Error(tickers.error?.join(', ') || 'нет котировок');
-  const sparks = new Map();
-  await Promise.all(selected.filter(x => ['bitcoin', 'ethereum'].includes(x.coin[3])).map(async ({key, coin}) => {
-    try {
-      const ohlc = await json(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(key)}&interval=240`);
-      const series = Object.entries(ohlc.result || {}).find(([k]) => k !== 'last')?.[1];
-      if (Array.isArray(series)) sparks.set(coin[3], series.slice(-42).map(point => Number(point[4])).filter(Number.isFinite));
-    } catch { /* A missing mini-chart must not hide a quote. */ }
-  }));
+  if (!krakenSparksCache || Date.now() - krakenSparksCache.time >= 5 * 60 * 1000) {
+    const sparks = new Map(krakenSparksCache?.sparks || []);
+    await Promise.all(selected.filter(x => ['bitcoin', 'ethereum'].includes(x.coin[3])).map(async ({key, coin}) => {
+      try {
+        const ohlc = await json(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(key)}&interval=240`);
+        const series = Object.entries(ohlc.result || {}).find(([k]) => k !== 'last')?.[1];
+        if (Array.isArray(series)) sparks.set(coin[3], series.slice(-42).map(point => Number(point[4])).filter(Number.isFinite));
+      } catch { /* A missing mini-chart must not hide a quote. */ }
+    }));
+    krakenSparksCache = {time:Date.now(), sparks};
+  }
+  const sparks = krakenSparksCache.sparks;
   const updated = new Date().toISOString();
   const numeric = x => x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x);
   const rows = selected.flatMap(({coin: [, symbol, name, id], key}) => {

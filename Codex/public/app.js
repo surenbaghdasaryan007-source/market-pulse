@@ -3,7 +3,7 @@ function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
   catch { return new Set(); }
 }
-const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false };
+const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false, krakenOnly: false, preset: 'all' };
 function updateTerminalClock() {
   document.querySelector('#terminalClock b').textContent = new Date().toISOString().slice(11, 19);
 }
@@ -80,10 +80,20 @@ function renderTradingWidgets() {
     <article class="tw-card"><div class="tw-label">ЛИДЕР ПАДЕНИЯ <span>03</span></div>${move(laggard, changes.length ? 'Нет снижения' : 'Нет данных')}<small>Kraken · от открытия</small></article>
     <article class="tw-card"><div class="tw-label">ОБЪЁМ ЛИДЕРА <span>04</span></div><strong>${volume ? escapeHTML(volume.symbol) + ' <span>$' + compact(volume.volume) + '</span>' : '—'}</strong><small>${volume ? 'Kraken · ≈ USD за 24 часа' : 'Нет данных Kraken'}</small></article>`;
 }
+function renderMarketMap() {
+  const rows = state.rows.filter(row => row.category === 'Криптовалюты' && row.source === 'Kraken' && Number.isFinite(row.change));
+  $('#marketMap').innerHTML = rows.length ? rows.map(row => {
+    const tone = row.change > 0 ? 'up' : row.change < 0 ? 'down' : 'flat';
+    const intensity = Math.min(Math.abs(row.change) / 10, 1);
+    return `<button class="map-tile ${tone}" style="--intensity:${(0.12 + intensity * 0.27).toFixed(2)}" data-map-symbol="${escapeHTML(row.symbol)}" title="${escapeHTML(row.name)} · Kraken · от открытия"><strong>${escapeHTML(row.symbol)}</strong><span>${change(row.change)}</span></button>`;
+  }).join('') : `<span class="market-map-empty">${state.loading ? 'Загружаем данные Kraken…' : 'Данные Kraken недоступны. Карта не использует котировки других источников.'}</span>`;
+}
 function render() {
-  const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value;
+  const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value, minimum = Number($('#minChange').value);
   let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
-    `${r.symbol} ${r.name}`.toLowerCase().includes(q) && (direction === 'all' || (Number.isFinite(r.change) && (direction === 'up' ? r.change > 0 : r.change < 0))));
+    (!state.krakenOnly || r.source === 'Kraken') && `${r.symbol} ${r.name}`.toLowerCase().includes(q) &&
+    (!minimum || (Number.isFinite(r.change) && Math.abs(r.change) >= minimum)) &&
+    (direction === 'all' || (Number.isFinite(r.change) && (direction === 'up' ? r.change > 0 : r.change < 0))));
   if (sort === 'changeDesc') rows.sort((a,b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
   if (sort === 'changeAsc') rows.sort((a,b) => (a.change ?? Infinity) - (b.change ?? Infinity));
   if (sort === 'volume') rows.sort((a,b) => (b.volume ?? -Infinity) - (a.volume ?? -Infinity));
@@ -112,17 +122,31 @@ function render() {
   $('#breadthFill').style.width = `${up + down ? up / (up + down) * 100 : 50}%`;
   document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.category === state.category));
   document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
+  document.querySelectorAll('[data-preset]').forEach(el => {
+    const selected = el.dataset.preset === state.preset;
+    el.classList.toggle('active', selected);
+    el.setAttribute('aria-pressed', String(selected));
+  });
   summary();
   renderTradingWidgets();
+  renderMarketMap();
 }
-function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; render(); }
+function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; state.krakenOnly = false; state.preset = ''; render(); }
+let marketRefreshInFlight = false;
+let lastMarketAttempt = 0;
+let lastMarketSuccess = 0;
 async function refresh() {
+  if (marketRefreshInFlight) return;
+  marketRefreshInFlight = true;
+  lastMarketAttempt = Date.now();
   $('#refresh').classList.add('spinning');
   try {
-    const response = await fetch('/api/markets', { cache:'no-store' });
+    const response = await fetch('/api/markets', { cache:'no-store', signal:AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error('Ошибка сервера');
     const data = await response.json();
+    if (!Array.isArray(data.rows) || !Array.isArray(data.errors) || !data.rows.length) throw new Error('Нет котировок');
     state.rows = data.rows;
+    lastMarketSuccess = Date.now();
     state.loading = false;
     $('#statusText').textContent = data.errors.length ? 'Частичные данные' : 'Данные получены';
     $('.status').classList.toggle('warning', data.errors.length > 0);
@@ -134,8 +158,8 @@ async function refresh() {
     $('#statusText').textContent = 'Нет соединения';
     $('.status').classList.add('warning');
     $('#notice').hidden = false;
-    $('#notice').textContent = 'Не удалось обновить данные. Проверьте подключение к серверу.';
-  } finally { $('#refresh').classList.remove('spinning'); render(); }
+    $('#notice').textContent = state.rows.length ? 'Не удалось обновить данные. Показаны последние полученные котировки; время указано выше.' : 'Не удалось обновить данные. Проверьте подключение к серверу.';
+  } finally { lastMarketAttempt = Date.now(); marketRefreshInFlight = false; $('#refresh').classList.remove('spinning'); render(); }
 }
 document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => setCategory(el.dataset.category)));
 document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => { setCategory(el.dataset.side); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); }));
@@ -153,9 +177,11 @@ $('#rows').addEventListener('click', e => {
   try { localStorage.setItem('mp-favorites', JSON.stringify([...state.favorites])); } catch { /* Storage may be disabled. */ }
   render();
 });
+let chartInitialized = false;
 function openChart(pair = chartState.pair) {
   const clean = pair.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!clean) { $('#chartSymbol').focus(); return; }
+  chartInitialized = true;
   chartState.pair = clean;
   $('#chartSymbol').value = clean;
   document.querySelectorAll('.exchange').forEach(el => el.classList.toggle('active', el.dataset.exchange === chartState.exchange));
@@ -183,7 +209,23 @@ function openChart(pair = chartState.pair) {
 document.querySelectorAll('.exchange').forEach(el => el.addEventListener('click', () => { chartState.exchange = el.dataset.exchange; openChart(); }));
 document.querySelectorAll('[data-pair]').forEach(el => el.addEventListener('click', () => openChart(el.dataset.pair)));
 $('#chartForm').addEventListener('submit', e => { e.preventDefault(); openChart($('#chartSymbol').value); });
-['search','direction','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', render));
+['search','direction','minChange','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', () => { state.preset = ''; render(); }));
+$('#marketMap').addEventListener('click', event => {
+  const tile = event.target.closest('[data-map-symbol]');
+  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); $('#chartSection').scrollIntoView({behavior:'smooth', block:'start'}); }
+});
+document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
+  const preset = button.dataset.preset;
+  state.preset = preset;
+  state.category = preset === 'volume' ? 'Криптовалюты' : 'Все';
+  state.krakenOnly = preset === 'volume';
+  state.cryptoExpanded = preset !== 'all';
+  $('#search').value = '';
+  $('#direction').value = preset === 'gainers' ? 'up' : preset === 'losers' ? 'down' : 'all';
+  $('#minChange').value = preset === 'movers' ? '3' : '0';
+  $('#sort').value = preset === 'gainers' ? 'changeDesc' : preset === 'losers' ? 'changeAsc' : preset === 'volume' ? 'volume' : 'default';
+  render();
+}));
 $('#clearSearch').addEventListener('click', () => { $('#search').value = ''; $('#search').focus(); render(); });
 document.addEventListener('keydown', e => {
   if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
@@ -207,7 +249,7 @@ $('#export').addEventListener('click', () => {
   const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
   const a = document.createElement('a'); a.href = url; a.download = 'market-pulse.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
-$('#reset').addEventListener('click', () => { $('#search').value = ''; $('#direction').value = 'all'; $('#sort').value = 'default'; setCategory('Все'); });
+$('#reset').addEventListener('click', () => { $('#search').value = ''; $('#direction').value = 'all'; $('#minChange').value = '0'; $('#sort').value = 'default'; setCategory('Все'); state.preset = 'all'; render(); });
 $('#refresh').addEventListener('click', refresh);
 function renderBrief(items) {
   $('#newsBrief').innerHTML = items.map(item => {
@@ -273,4 +315,32 @@ async function refreshCalendarBrief() {
   } finally { calendarBriefLoading = false; }
 }
 $('#today').textContent = new Date().toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
-render(); openChart(); refresh(); refreshBrief(); refreshCalendarBrief(); setInterval(refresh, 60000); setInterval(refreshBrief, 300000); setInterval(refreshCalendarBrief, 300000);
+const refreshRate = $('#refreshRate');
+try { const saved = localStorage.getItem('mp-refresh-rate'); if (['0','60000','120000','300000'].includes(saved)) refreshRate.value = saved; } catch {}
+function describeRefresh() { $('#refreshDescription').textContent = Number(refreshRate.value) ? `Автообновление: ${Number(refreshRate.value) / 60000} мин` : 'Обновление вручную'; }
+describeRefresh();
+refreshRate.addEventListener('change', () => { describeRefresh(); try { localStorage.setItem('mp-refresh-rate', refreshRate.value); } catch {} });
+function marketTick() {
+  const interval = Number(refreshRate.value);
+  if (document.visibilityState !== 'hidden' && navigator.onLine !== false && interval && Date.now() - lastMarketAttempt >= interval) refresh();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') {
+    marketTick();
+    if (Date.now() - lastMarketSuccess >= 300000) { refreshBrief(); refreshCalendarBrief(); }
+  }
+});
+window.addEventListener('online', marketTick);
+render();
+if ('IntersectionObserver' in window) {
+  const chartObserver = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      if (!chartInitialized) openChart();
+      chartObserver.disconnect();
+    }
+  }, {rootMargin:'300px'});
+  chartObserver.observe($('#chartSection'));
+} else openChart();
+refresh(); refreshBrief(); refreshCalendarBrief();
+setInterval(marketTick, 5000);
+setInterval(() => { if (document.visibilityState !== 'hidden' && navigator.onLine !== false) { refreshBrief(); refreshCalendarBrief(); } }, 300000);
