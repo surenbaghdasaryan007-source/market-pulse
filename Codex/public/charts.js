@@ -230,11 +230,11 @@
         symbol: `${state.exchange.toUpperCase()}:${state.symbol}`,
         interval,
         timezone: "Etc/UTC",
-        theme: "dark",
+        theme: window.MP?.theme?.() || "dark",
         style: state.type === "line" ? "2" : "1",
         locale: "ru",
-        backgroundColor: "#11111B",
-        gridColor: "#242433",
+        backgroundColor: window.MPToolTheme().bg,
+        gridColor: window.MPToolTheme().line,
         allow_symbol_change: false,
         hide_side_toolbar: false,
         withdateranges: true,
@@ -412,6 +412,9 @@
       "aria-expanded",
       String(!document.body.classList.contains("sidebar-collapsed")),
     );
+  });
+  window.addEventListener("mp:toolthemechange", () => {
+    if (state.engine === "tradingview") mount();
   });
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) mount();
