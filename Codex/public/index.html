@@ -50,7 +50,8 @@
           <select id="derivativesSort" aria-label="Сортировка контрактов"><option value="volume">Объём ↓</option><option value="oi">Открытый интерес ↓</option><option value="fundingHigh">Funding ↓</option><option value="fundingLow">Funding ↑</option><option value="changeHigh">Изменение ↓</option><option value="changeLow">Изменение ↑</option></select>
           <button id="derivativesRefresh" type="button">↻ Обновить</button>
         </div>
-        <div class="derivatives-table-wrap"><table class="derivatives-table"><thead><tr><th>КОНТРАКТ</th><th>MARK PRICE</th><th>ИЗМЕНЕНИЕ</th><th>ОБЪЁМ · 24Ч</th><th>ОТКРЫТЫЙ ИНТЕРЕС ≈</th><th>FUNDING / Ч</th></tr></thead><tbody id="derivativesRows"></tbody></table><p id="derivativesEmpty" class="derivatives-empty">Подключение к Hyperliquid…</p></div>
+        <p class="derivatives-scroll-hint">← Листайте таблицу в сторону, чтобы увидеть все показатели →</p>
+        <div class="derivatives-table-wrap" tabindex="0" aria-label="Таблица контрактов, прокручивается по горизонтали"><table class="derivatives-table"><thead><tr><th>КОНТРАКТ</th><th>MARK PRICE</th><th>ИЗМЕНЕНИЕ</th><th>ОБЪЁМ · 24Ч</th><th>ОТКРЫТЫЙ ИНТЕРЕС ≈</th><th>FUNDING / Ч</th></tr></thead><tbody id="derivativesRows"></tbody></table><p id="derivativesEmpty" class="derivatives-empty">Подключение к Hyperliquid…</p></div>
         <div class="derivatives-footer"><span id="derivativesCount"></span><button type="button" id="derivativesMore" hidden>Показать ещё ↓</button></div>
         <p class="derivatives-method">Источник: Hyperliquid, публичный снимок, не поток сделок. Объём за 24 ч — оборот биржи; OI ≈ количество контрактов в базовом активе × mark price, в USDC. Funding — текущая часовая ставка, а не прогноз выплаты. Изменение — mark относительно prevDayPx биржи. Данные могут запаздывать; не инвестиционная рекомендация.</p>
       </section>
