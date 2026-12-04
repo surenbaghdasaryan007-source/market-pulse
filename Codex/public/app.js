@@ -196,8 +196,11 @@ async function refreshNews() {
     if (!response.ok) throw new Error('Ошибка сервера');
     const data = await response.json();
     newsState.items = data.items;
-    $('#newsNotice').hidden = !data.errors.length;
-    $('#newsNotice').textContent = data.errors.length ? `Временно недоступны источники: ${data.errors.join(', ')}.` : '';
+    const warnings = [];
+    if (data.errors.length) warnings.push(`Временно недоступны источники: ${data.errors.join(', ')}.`);
+    if (data.translationFailed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
+    $('#newsNotice').hidden = !warnings.length;
+    $('#newsNotice').textContent = warnings.join(' ');
     $('#newsUpdated').textContent = `Обновлено в ${new Date(data.fetchedAt).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
   } catch {
     $('#newsNotice').hidden = false;

@@ -10,7 +10,7 @@
     $('#newsGrid').innerHTML = visible.map(item => {
       const parsed = item.published ? new Date(item.published) : null;
       const date = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : 'Дата не указана';
-      return `<a class="news-card" href="${escape(item.url)}" target="_blank" rel="noopener noreferrer"><div class="news-card-top"><span class="news-source">${escape(item.source)}</span><span class="news-category">${escape(item.category)}</span><span class="news-arrow">↗</span></div><h3>${escape(item.title)}</h3>${item.description ? `<p>${escape(item.description)}</p>` : ''}<div class="news-card-bottom"><span>◷ ${escape(date)}</span><span>Читать источник →</span></div></a>`;
+      return `<a class="news-card" href="${escape(item.url)}" target="_blank" rel="noopener noreferrer"><div class="news-card-top"><span class="news-source">${escape(item.source)}</span><span class="news-category">${escape(item.category)}</span><span class="news-arrow">↗</span></div><h3 title="${escape(item.originalTitle || '')}">${escape(item.title)}</h3>${item.description ? `<p>${escape(item.description)}</p>` : ''}<div class="news-card-bottom"><span>◷ ${escape(date)}</span><span>Читать источник →</span></div></a>`;
     }).join('') || `<div class="news-empty">${state.loading ? 'Загружаем новости…' : state.items.length ? 'В этом разделе пока нет новостей.' : 'Новости пока не загружены. Нажмите «Обновить» или попробуйте позже.'}</div>`;
     $('#newsCount').textContent = `Показано ${visible.length} из ${filtered.length}`;
     $('#newsMore').hidden = visible.length >= filtered.length;
@@ -23,8 +23,11 @@
       const data = await response.json();
       if (!Array.isArray(data.items) || !Array.isArray(data.errors)) throw new Error('неожиданный ответ сервера');
       state.items = data.items;
-      $('#newsNotice').hidden = !data.errors.length;
-      $('#newsNotice').textContent = data.errors.length ? `Временно недоступны источники: ${data.errors.join(', ')}. Остальные новости показаны ниже.` : '';
+      const warnings = [];
+      if (data.errors.length) warnings.push(`Временно недоступны источники: ${data.errors.join(', ')}.`);
+      if (data.translationFailed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
+      $('#newsNotice').hidden = !warnings.length;
+      $('#newsNotice').textContent = warnings.join(' ');
       const date = new Date(data.fetchedAt);
       $('#newsUpdated').textContent = Number.isNaN(date.getTime()) ? '' : `Обновлено в ${date.toLocaleTimeString('ru-RU', { hour:'2-digit', minute:'2-digit' })}`;
     } catch (error) {
@@ -45,7 +48,7 @@
       (currency === 'all' || item.currency === currency) &&
       (impact === 'all' || item.impact === impact) &&
       (period === 'all' || (period === 'upcoming' ? Date.parse(item.date) >= now : Date.parse(item.date) < now)) &&
-      `${item.title} ${item.currency}`.toLowerCase().includes(query));
+      `${item.title} ${item.originalTitle || ''} ${item.currency}`.toLowerCase().includes(query));
     $('#calendarRows').innerHTML = items.map(item => {
       const date = new Date(item.date);
       const day = date.toLocaleDateString('ru-RU', {day:'numeric', month:'short', weekday:'short'});
@@ -76,8 +79,11 @@
       selector.value = currencies.includes(selected) ? selected : 'all';
       const updated = new Date(data.fetchedAt);
       $('#calendarUpdated').textContent = Number.isNaN(updated.getTime()) ? '' : `Обновлено в ${updated.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
-      $('#calendarNotice').hidden = !data.stale;
-      $('#calendarNotice').textContent = data.stale ? 'Источник временно недоступен. Показаны последние сохранённые данные; расписание могло измениться.' : '';
+      const warnings = [];
+      if (data.stale) warnings.push('Источник временно недоступен. Показаны последние сохранённые данные; расписание могло измениться.');
+      if (data.translationFailed) warnings.push('Часть событий не удалось перевести — показаны оригинальные названия.');
+      $('#calendarNotice').hidden = !warnings.length;
+      $('#calendarNotice').textContent = warnings.join(' ');
     } catch (error) {
       $('#calendarNotice').hidden = false;
       $('#calendarNotice').textContent = `Не удалось загрузить календарь (${error.message}). Проверьте интернет или повторите попытку позже.`;

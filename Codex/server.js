@@ -40,6 +40,7 @@ let newsCache = null;
 let newsPending = null;
 let calendarCache = null;
 let calendarPending = null;
+const translationCache = new Map();
 const newsFeeds = [
   { name: 'CNBC', category: 'Экономика', url: 'https://www.cnbc.com/id/20910258/device/rss/rss.html' },
   { name: 'BBC', category: 'Геополитика', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
@@ -73,12 +74,66 @@ async function loadNewsFeed(feed) {
     return { title: newsField(item, 'title'), description: newsField(item, 'description').slice(0, 240), url: safeLink, published: Number.isNaN(date.getTime()) ? null : date.toISOString(), source: feed.name, category: feed.category };
   }).filter(x => x?.title);
 }
+async function translateTexts(texts) {
+  const originals = texts.map(value => String(value || '').replace(/\s+/g, ' ').trim());
+  const missing = [...new Set(originals.filter(text => text && !translationCache.has(text)))];
+  const batches = [];
+  let batch = [], size = 0;
+  for (const text of missing) {
+    if (batch.length && (size + text.length > 1400 || batch.length >= 12)) { batches.push(batch); batch = []; size = 0; }
+    batch.push(text); size += text.length + 1;
+  }
+  let next = 0;
+  async function worker() {
+    while (next < batches.length) {
+      const parts = batches[next++];
+      try {
+        const query = new URLSearchParams({ client:'gtx', sl:'en', tl:'ru', dt:'t', q:parts.join('\n') });
+        const response = await fetch(`https://translate.googleapis.com/translate_a/single?${query}`, { signal:AbortSignal.timeout(10000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        const translated = (data[0] || []).map(segment => segment[0] || '').join('').split('\n').map(text => text.trim());
+        if (translated.length !== parts.length || translated.some(text => !text)) throw new Error('Translation alignment mismatch');
+        for (let i = 0; i < parts.length; i++) translationCache.set(parts[i], translated[i]);
+      } catch { /* Keep the original if translation or alignment fails. */ }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(3, batches.length)}, worker));
+  // Some translations merge line breaks. Retry those texts individually rather
+  // than risk assigning a translation to the wrong headline.
+  const retry = missing.filter(text => !translationCache.has(text));
+  let retryIndex = 0;
+  async function retryWorker() {
+    while (retryIndex < retry.length) {
+      const text = retry[retryIndex++];
+      try {
+        const query = new URLSearchParams({ client:'gtx', sl:'en', tl:'ru', dt:'t', q:text });
+        const response = await fetch(`https://translate.googleapis.com/translate_a/single?${query}`, { signal:AbortSignal.timeout(10000) });
+        if (!response.ok) continue;
+        const data = await response.json();
+        const result = (data[0] || []).map(segment => segment[0] || '').join('').trim();
+        if (result) translationCache.set(text, result);
+      } catch { /* Leave this text in the original language. */ }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(3, retry.length)}, retryWorker));
+  const results = originals.map(text => text ? (translationCache.get(text) || text) : '');
+  const failed = originals.some(text => text && !translationCache.has(text));
+  while (translationCache.size > 2000) translationCache.delete(translationCache.keys().next().value);
+  return { results, failed };
+}
 async function news() {
   if (newsCache && Date.now() - newsCache.time < 300000) return newsCache.data;
-  if (!newsPending) newsPending = Promise.allSettled(newsFeeds.map(loadNewsFeed)).then(results => {
+  if (!newsPending) newsPending = Promise.allSettled(newsFeeds.map(loadNewsFeed)).then(async results => {
     const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []).sort((a,b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0));
     const errors = results.flatMap((r,i) => r.status === 'rejected' ? [newsFeeds[i].name] : []);
-    const data = { items, errors, fetchedAt: new Date().toISOString() };
+    const translated = await translateTexts(items.flatMap(item => [item.title, item.description]));
+    items.forEach((item, index) => {
+      item.originalTitle = item.title;
+      item.title = translated.results[index * 2];
+      item.description = translated.results[index * 2 + 1];
+    });
+    const data = { items, errors, translationFailed:translated.failed, fetchedAt: new Date().toISOString() };
     newsCache = { time: Date.now(), data };
     return data;
   }).finally(() => { newsPending = null; });
@@ -124,6 +179,13 @@ async function calendar() {
       data = { items, source:'XOOMAR', scope:'Резервная лента: только события США', fetchedAt:new Date().toISOString(),
         attribution:text(raw.meta?.sourceAttribution, 1000) };
     }
+    const translated = await translateTexts(data.items.flatMap(item => [item.title, item.unit || '']));
+    data.items.forEach((item, index) => {
+      item.originalTitle = item.title;
+      item.title = translated.results[index * 2];
+      if (item.unit) item.unit = translated.results[index * 2 + 1];
+    });
+    data.translationFailed = translated.failed;
     calendarCache = { time:Date.now(), data };
     return data;
   })().catch(error => {
