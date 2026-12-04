@@ -50,6 +50,7 @@
       } catch {}
     });
   }
+  try{if(location.pathname==='/alerts'||JSON.parse(localStorage.getItem('mp-alerts')||'[]').some(r=>r.enabled!==false)){const script=document.createElement('script');script.src='/alerts-runtime.js';document.head.append(script)}}catch{}
   const pulseMark =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h5l3-7 4 14 3-7h5"/></svg>';
   aside.querySelector(".brand-mark").innerHTML = pulseMark;

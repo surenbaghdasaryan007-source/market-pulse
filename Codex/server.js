@@ -252,7 +252,9 @@ const server = http.createServer(async (req, res) => {
       try {
         if(url.pathname==='/api/lab/stream') return hub.sse(req,res,url);
         let data;
-        if(url.pathname==='/api/lab/arbitrage')data=await require('./arbitrage-data').comparisons(url.searchParams.get('asset')||'BTC');
+        if(url.pathname==='/api/lab/telegram-status')data={configured:require('./telegram').configured()};
+        else if(url.pathname==='/api/lab/telegram')data=await require('./telegram').deliver(req);
+        else if(url.pathname==='/api/lab/arbitrage')data=await require('./arbitrage-data').comparisons(url.searchParams.get('asset')||'BTC');
         else if(url.pathname==='/api/lab/whale-candidates'){const asset=url.searchParams.get('asset')||'BTC';if(!hub.ASSETS.includes(asset))throw Object.assign(new Error('Неверный актив'),{status:400});data=await hub.cached('whale-candidates:'+asset,30000,async()=>{const trades=await hub.request('https://api.hyperliquid.xyz/info',{type:'recentTrades',coin:asset});return {source:'Hyperliquid recentTrades',time:Date.now(),addresses:[...new Set(trades.flatMap(t=>t.users||[]).filter(a=>/^0x[a-fA-F0-9]{40}$/.test(a)))].slice(0,12)}})}
         else if(url.pathname==='/api/lab/radar') data=await require('./radar-service').radar(url.searchParams.get('exchange')||'kraken',url.searchParams.get('timeframe')||'1H');
         else if(url.pathname==='/api/lab/derivatives') data=await hub.derivativeSnapshot();
@@ -338,7 +340,7 @@ const server = http.createServer(async (req, res) => {
     const files = { '/chart-license.txt':['third-party.txt','text/plain'], '/market-feed.js':['market-feed.js','text/javascript'], '/charts':['charts.html','text/html'], '/chart-math.js':['chart-math.js','text/javascript'], '/chart-engine.js':['chart-engine.js','text/javascript'], '/charts.js':['charts.js','text/javascript'], '/overview-chart.js':['overview-chart.js','text/javascript'], '/terminal.css':['terminal.css','text/css'], '/shell.js':['shell.js','text/javascript'], '/chart-vendor.js':['../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js','text/javascript'], '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/flow-core.js': ['flow-core.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/overview.css': ['overview.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
     const workspaces = ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings'];
     for (const route of workspaces) files['/' + route] = ['workbench.html','text/html'];
-    for (const file of ['navigation.js','workbench.js','data-client.js','structure-core.js','historical-heatmap.js','whale-core.js','arbitrage-core.js','orderflow-core.js','expansion.css']) files['/' + file] = [file,file.endsWith('.css')?'text/css':'text/javascript'];
+    for (const file of ['navigation.js','workbench.js','data-client.js','structure-core.js','historical-heatmap.js','whale-core.js','arbitrage-core.js','orderflow-core.js','alerts-core.js','alerts-runtime.js','expansion.css']) files['/' + file] = [file,file.endsWith('.css')?'text/css':'text/javascript'];
     if (/^\/modules\/[a-z-]+\.js$/.test(url.pathname)) files[url.pathname] = [url.pathname.slice(1),'text/javascript'];
     const file = files[url.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
