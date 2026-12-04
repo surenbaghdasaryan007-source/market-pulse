@@ -24,6 +24,11 @@
     <header class="topbar"><div class="breadcrumb">Рабочее пространство <span>/</span> <strong>Обзор рынка</strong></div><div class="top-actions"><span class="status"><i></i> <span id="statusText">Подключение</span></span><button class="icon-button" id="refresh" title="Обновить данные" aria-label="Обновить данные">↻</button><span class="top-avatar">M</span></div></header>
     <div class="content">
       <div class="page-heading"><div><div class="eyebrow"><span></span> MARKET OVERVIEW</div><h1>Пульс рынка <span>✳</span></h1><p>Все рынки. Все движения. Одна картина.</p></div><div class="heading-right"><div class="date-label">СЕГОДНЯ</div><strong id="today"></strong><span id="updateTime">Ожидание данных</span></div></div>
+      <section class="news-brief" aria-label="Последние новости">
+        <div class="news-brief-heading"><div><div class="eyebrow"><span></span> MARKET BRIEF</div><h2>Сейчас в мире</h2></div><a href="/news">Все новости <span>↗</span></a></div>
+        <div class="news-brief-items" id="newsBrief" aria-live="polite"><p class="news-brief-empty">Загружаем последние новости…</p></div>
+        <div class="news-brief-status" id="newsBriefStatus">Последние материалы источников · автоматический перевод</div>
+      </section>
       <section class="summary" id="summary" aria-label="Обзор ключевых рынков"></section>
       <section class="chart-section" id="chartSection" aria-label="График криптовалют">
         <div class="chart-header">
@@ -46,14 +51,6 @@
         <div id="notice" class="notice" hidden></div>
         <div class="table-scroll"><table><thead><tr><th class="star-col"></th><th>ИНСТРУМЕНТ</th><th>ЦЕНА</th><th><button class="sort-heading" data-sort="changeDesc" title="Сортировать по изменению">ИЗМЕНЕНИЕ ↕</button></th><th>МИНИМУМ</th><th>МАКСИМУМ</th><th><button class="sort-heading" data-sort="volume" title="Сортировать по объёму">ОБЪЁМ ↓</button></th><th>ДИНАМИКА <small>5–7 ДНЕЙ</small></th></tr></thead><tbody id="rows"></tbody></table><div id="empty" class="empty" hidden></div></div>
         <div class="panel-footer"><span id="shown">Загрузка инструментов...</span><span>Kraken: объём в USD приблизительный, максимум и минимум за 24 часа <i>•</i> Не является инвестиционной рекомендацией</span></div>
-      </section>
-      <section class="news-section" id="newsSection" aria-label="Мировые новости">
-        <div class="news-heading"><div><div class="eyebrow"><span></span> WORLD BRIEFING</div><h2>Новости мира <span>↗</span></h2><p>Экономика, геополитика и международная торговля в одном месте</p></div><div class="news-heading-actions"><a class="news-refresh news-link" href="/news#calendar">◷ Экономический календарь</a><button class="news-refresh" id="newsRefresh" type="button">↻ <span>Обновить</span></button></div></div>
-        <div class="news-panel"><div class="news-toolbar"><div class="news-tabs" role="group" aria-label="Темы новостей"><button class="news-tab active" data-news-category="Все">Все новости</button><button class="news-tab" data-news-category="Экономика">Экономика</button><button class="news-tab" data-news-category="Геополитика">Геополитика</button><button class="news-tab" data-news-category="Мировая торговля">Мировая торговля</button></div><div class="news-meta" id="newsUpdated">Загрузка…</div></div>
-          <div class="news-caption">Автоматический перевод Google · CNBC, BBC и WTO · ссылки ведут на оригиналы</div>
-          <div id="newsNotice" class="notice" hidden></div><div class="news-grid" id="newsGrid" aria-live="polite"></div>
-          <div class="news-bottom"><span id="newsCount"></span><button id="newsMore" type="button" hidden>Показать ещё ↓</button></div>
-        </div>
       </section>
       <footer class="page-footer"><span>© 2026 Market Pulse <i>•</i> Данные для информационных целей</span><span>Источники: Kraken и Yahoo Finance</span></footer>
     </div>

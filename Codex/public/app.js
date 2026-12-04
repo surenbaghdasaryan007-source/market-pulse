@@ -3,9 +3,8 @@ function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
   catch { return new Set(); }
 }
-const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true };
+const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false };
 const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
-const newsState = { items: [], category: 'Все', limit: 9, loading: true };
 document.addEventListener('error', e => {
   if (!(e.target instanceof HTMLImageElement) || !e.target.closest('.logo-icon, .flag-icon, .pair-icon')) return;
   if (e.target.dataset.coinId && !e.target.dataset.fallback) {
@@ -64,17 +63,22 @@ function render() {
   if (sort === 'changeAsc') rows.sort((a,b) => (a.change ?? Infinity) - (b.change ?? Infinity));
   if (sort === 'volume') rows.sort((a,b) => (b.volume ?? -Infinity) - (a.volume ?? -Infinity));
   if (sort === 'name') rows.sort((a,b) => a.name.localeCompare(b.name));
-  state.filtered = rows;
+  const matchedCount = rows.length;
+  const cryptoCount = rows.filter(r => r.category === 'Криптовалюты').length;
+  let cryptoSeen = 0;
+  const visible = rows.filter(r => r.category !== 'Криптовалюты' || ++cryptoSeen <= 6 || state.cryptoExpanded);
+  const lastCryptoIndex = visible.reduce((last, row, index) => row.category === 'Криптовалюты' ? index : last, -1);
+  state.filtered = visible;
   $('#clearSearch').hidden = !q;
-  $('#export').disabled = !rows.length;
-  $('#rows').innerHTML = rows.map(r => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
+  $('#export').disabled = !visible.length;
+  $('#rows').innerHTML = visible.map((r, index) => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
     <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
     <td><div class="asset">${icon(r)}<div><strong>${escapeHTML(r.symbol)}</strong><small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
     <td class="price">${price(r.price)}<small class="period">${escapeHTML(r.source)}</small></td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
-    <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>`).join('');
-  $('#empty').hidden = rows.length > 0;
+    <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>${cryptoCount > 6 && index === lastCryptoIndex ? `<tr class="crypto-more-row"><td colspan="8"><button type="button" id="cryptoMore" aria-expanded="${state.cryptoExpanded}">${state.cryptoExpanded ? 'Свернуть криптовалюты ↑' : `Показать ещё криптовалюты (${cryptoCount - 6}) ↓`}</button></td></tr>` : ''}`).join('');
+  $('#empty').hidden = visible.length > 0;
   $('#empty').textContent = state.loading ? 'Загружаем рыночные данные...' : state.rows.length === 0 ? 'Не удалось загрузить данные. Проверьте подключение и попробуйте обновить страницу.' : state.category === 'Избранное' && !state.favorites.size ? 'Здесь появятся ваши инструменты. Нажмите ☆ рядом с инструментом, чтобы добавить его.' : 'Инструменты не найдены. Попробуйте изменить фильтры.';
-  $('#shown').textContent = `Показано ${rows.length} из ${state.rows.length} инструментов`;
+  $('#shown').textContent = `Показано ${visible.length} из ${matchedCount} подходящих инструментов`;
   $('#totalCount').textContent = state.rows.length;
   $('#favCount').textContent = state.favorites.size;
   const up = state.rows.filter(r => Number.isFinite(r.change) && r.change > 0).length;
@@ -85,7 +89,7 @@ function render() {
   document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
   summary();
 }
-function setCategory(category) { state.category = category; render(); }
+function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; render(); }
 async function refresh() {
   $('#refresh').classList.add('spinning');
   try {
@@ -111,6 +115,7 @@ document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () 
 document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => { setCategory(el.dataset.side); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); }));
 $('#sideFavorites').addEventListener('click', () => { setCategory('Избранное'); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); });
 $('#rows').addEventListener('click', e => {
+  if (e.target.closest('#cryptoMore')) { state.cryptoExpanded = !state.cryptoExpanded; render(); return; }
   const button = e.target.closest('[data-id]');
   if (!button) {
     const row = e.target.closest('[data-chart-pair]');
@@ -178,41 +183,32 @@ $('#export').addEventListener('click', () => {
 });
 $('#reset').addEventListener('click', () => { $('#search').value = ''; $('#direction').value = 'all'; $('#sort').value = 'default'; setCategory('Все'); });
 $('#refresh').addEventListener('click', refresh);
-function renderNews() {
-  const filtered = newsState.items.filter(item => newsState.category === 'Все' || item.category === newsState.category);
-  const visible = filtered.slice(0, newsState.limit);
-  document.querySelectorAll('.news-tab').forEach(button => button.classList.toggle('active', button.dataset.newsCategory === newsState.category));
-  $('#newsGrid').innerHTML = visible.map(item => {
-    const date = item.published ? new Date(item.published).toLocaleString('ru-RU', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' }) : 'Дата не указана';
-    return `<a class="news-card" href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer"><div class="news-card-top"><span class="news-source">${escapeHTML(item.source)}</span><span class="news-category">${escapeHTML(item.category)}</span><span class="news-arrow">↗</span></div><h3>${escapeHTML(item.title)}</h3>${item.description ? `<p>${escapeHTML(item.description)}</p>` : ''}<div class="news-card-bottom"><span>◷ ${escapeHTML(date)}</span><span>Читать источник →</span></div></a>`;
-  }).join('') || `<div class="news-empty">${newsState.loading ? 'Загружаем новости…' : 'Новости недоступны. Попробуйте обновить ленту позже.'}</div>`;
-  $('#newsCount').textContent = `Показано ${visible.length} из ${filtered.length}`;
-  $('#newsMore').hidden = visible.length >= filtered.length;
+function renderBrief(items) {
+  $('#newsBrief').innerHTML = items.map(item => {
+    const date = item.published ? new Date(item.published) : null;
+    const time = date && !Number.isNaN(date.getTime()) ? date.toLocaleString('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
+    return `<a class="news-brief-item" href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer"><div><span class="news-brief-source">${escapeHTML(item.source)}</span><span class="news-brief-time">${escapeHTML(time)}</span><span class="news-brief-arrow">↗</span></div><strong title="${escapeHTML(item.originalTitle || '')}">${escapeHTML(item.title)}</strong></a>`;
+  }).join('') || '<p class="news-brief-empty">Новости временно недоступны. Попробуйте открыть полный раздел.</p>';
 }
-async function refreshNews() {
-  const button = $('#newsRefresh'); button.disabled = true;
+async function refreshBrief() {
   try {
     const response = await fetch('/api/news', {cache:'no-store'});
     if (!response.ok) throw new Error('Ошибка сервера');
     const data = await response.json();
-    newsState.items = data.items;
+    if (!Array.isArray(data.items)) throw new Error('Некорректный ответ');
+    const items = data.items.slice(0, 3);
+    renderBrief(items);
+    $('#newsBriefStatus').textContent = 'Переводим последние материалы…';
+    const translated = await window.translateItemsToRussian(items, ['title']);
+    renderBrief(translated.items);
     const warnings = [];
-    if (data.errors.length) warnings.push(`Временно недоступны источники: ${data.errors.join(', ')}.`);
-    $('#newsUpdated').textContent = 'Переводим новости…';
-    newsState.loading = false; renderNews();
-    const translated = await window.translateItemsToRussian(data.items, ['title','description']);
-    newsState.items = translated.items;
-    if (translated.failed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
-    $('#newsNotice').hidden = !warnings.length;
-    $('#newsNotice').textContent = warnings.join(' ');
-    $('#newsUpdated').textContent = `Обновлено в ${new Date(data.fetchedAt).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
+    if (data.errors?.length) warnings.push(`Недоступны источники: ${data.errors.join(', ')}`);
+    if (translated.failed) warnings.push('Часть материалов не переведена');
+    $('#newsBriefStatus').textContent = warnings.length ? warnings.join(' · ') : 'Последние материалы источников · автоматический перевод';
   } catch {
-    $('#newsNotice').hidden = false;
-    $('#newsNotice').textContent = 'Не удалось обновить новости. Проверьте соединение и повторите попытку.';
-  } finally { newsState.loading = false; button.disabled = false; renderNews(); }
+    renderBrief([]);
+    $('#newsBriefStatus').textContent = 'Не удалось загрузить ленту';
+  }
 }
-document.querySelectorAll('.news-tab').forEach(button => button.addEventListener('click', () => { newsState.category = button.dataset.newsCategory; newsState.limit = 9; renderNews(); }));
-$('#newsMore').addEventListener('click', () => { newsState.limit += 9; renderNews(); });
-$('#newsRefresh').addEventListener('click', refreshNews);
 $('#today').textContent = new Date().toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
-render(); renderNews(); openChart(); refresh(); refreshNews(); setInterval(refresh, 60000); setInterval(refreshNews, 300000);
+render(); openChart(); refresh(); refreshBrief(); setInterval(refresh, 60000); setInterval(refreshBrief, 300000);
