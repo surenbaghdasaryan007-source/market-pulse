@@ -2,51 +2,133 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#09090F">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0c">
+  <meta name="color-scheme" content="dark light">
   <title>Ликвидность и стакан — Market Pulse</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>(()=>{let p='system';try{p=localStorage.getItem('mp-theme')||'system'}catch{}const t=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t})()</script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter-cyrillic-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/trader-theme.css">
-  <link rel="stylesheet" href="/terminal.css">
 </head>
-<body class="liquidity-page">
-  <header class="news-page-header"><a class="news-page-brand" href="/">✳ <strong>market</strong>pulse</a><nav class="liquidity-nav"><a href="/news">Новости</a><a class="news-back" href="/">← К скринеру</a></nav></header>
-  <main class="liquidity-content">
-    <div class="liquidity-heading"><div><div class="eyebrow"><span></span> MARKET DEPTH</div><h1>Ликвидность и сделки <span>↗</span></h1><p>График, лимитные заявки и крупные сделки в одном окне</p></div><div class="liquidity-live"><i></i><span id="liquidityStatus">Подключение…</span></div></div>
-    <section class="liquidity-controls" aria-label="Настройки инструментов">
-      <label><span>АКТИВ</span><select id="liquidityAsset"><option>BTC</option><option>ETH</option><option>SOL</option><option>XRP</option><option>DOGE</option></select></label>
-      <label><span>ГРАФИК И СТАКАН</span><select id="liquidityVenue"><option value="hyperliquid">Hyperliquid · бессрочный</option><option value="kraken">Kraken · спот</option><option value="binance">Binance · спот</option><option value="bybit">Bybit · спот</option></select></label>
-      <label><span>КРУПНЫЕ СДЕЛКИ ОТ</span><select id="tradeThreshold"><option value="10000">10 000 USD / USDC</option><option value="25000" selected>25 000 USD / USDC</option><option value="50000">50 000 USD / USDC</option><option value="100000">100 000 USD / USDC</option><option value="500000">500 000 USD / USDC</option></select></label>
-      <button id="liquidityRefresh" type="button">↻ Обновить</button>
-    </section>
-    <div class="liquidity-note">Kraken — спот к USD; Hyperliquid — бессрочные контракты к USDC. Книги, цены и объёмы бирж не объединяются. Стакан выбранной биржи обновляется по WebSocket; при обрыве используются снимки раз в 15 секунд.</div>
-    <div id="liquidityNotice" class="notice liquidity-notice" hidden></div>
-    <section class="liquidity-layout">
-      <div class="liquidity-main">
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">TRADINGVIEW</div><h2>График инструмента</h2></div><span id="chartMarket" class="market-chip">—</span></div><div id="liquidityChart" class="liquidity-chart"><div class="chart-loading">Загружаем график…</div></div><p class="panel-hint">График предоставлен TradingView; отображение зависит от доступности символа у провайдера.</p></section>
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">DEPTH HEATMAP · SNAPSHOT</div><h2>Карта глубины</h2><p>Интенсивность текущих лимитных заявок выбранной биржи</p></div></div><div id="depthHeatmap" class="depth-heatmap"></div><p class="panel-hint">До 20 уровней с каждой стороны. Цвет и длина показывают стоимость заявок, не вероятность исполнения. Это текущий снимок, а не историческая тепловая карта.</p></section>
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">ORDER BOOK CLUSTERS</div><h2>Скопления заявок</h2><p>Крупнейшие ценовые уровни в полученном снимке стакана</p></div></div><div id="clusters" class="liquidity-clusters"></div><p class="panel-hint">Это текущие лимитные заявки, а не DeFi-пулы, история ордеров или карта ликвидаций. Заявки могут быть сняты до исполнения.</p></section>
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">EXECUTED TRADES · SAMPLE</div><h2>Поток сделок и профиль объёма</h2><p>Только выбранная биржа · последние доступные исполнения</p></div></div>
-          <div class="flow-grid"><div><span>DELTA · ОБЪЁМ АКТИВА</span><strong id="flowDelta">—</strong></div><div><span>ПОКУПКИ / ПРОДАЖИ</span><strong id="flowSides">—</strong></div><div><span>POC · ЦЕНОВОЙ ИНТЕРВАЛ</span><strong id="flowPoc">—</strong></div><div><span>VALUE AREA · VAL — VAH</span><strong id="flowArea">—</strong></div></div>
-          <p class="panel-hint" id="flowCoverage">Ожидаем сделки выбранной биржи…</p><p class="panel-hint">Дельта = объём агрессивных покупок минус объём агрессивных продаж; сделки с неизвестной стороной исключены из дельты. Профиль делит ценовой диапазон выборки на 20 интервалов: POC — интервал с максимальным объёмом, value area — соседние интервалы с не менее чем 70% объёма. Это ограниченный снимок, не полная история, не CVD и не карта ликвидаций.</p>
-        </section>
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">LARGE TRADES</div><h2>Крупные сделки</h2><p>Последние доступные сделки Kraken и Hyperliquid</p></div></div><div class="liquidity-table-scroll"><table class="liquidity-table"><thead><tr><th>ВРЕМЯ</th><th>БИРЖА / РЫНОК</th><th>СТОРОНА</th><th>ЦЕНА</th><th>ОБЪЁМ АКТИВА</th><th>СУММА</th></tr></thead><tbody id="largeTrades"></tbody></table><div id="tradesEmpty" class="liquidity-empty">Загрузка сделок…</div></div><p class="panel-hint">Фильтр по размеру сделки, не доказательство принадлежности «киту». Это ограниченный набор последних исполнений, а не полная история. USD и USDC показаны раздельно.</p></section>
-        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">MARKETLIGHT · LIQUIDATIONS</div><h2>Ликвидации</h2><p>По контракту USDT на Binance Futures, Bybit Perpetual и OKX Swap</p></div></div>
-          <div class="liquidation-periods" id="liquidationPeriods"><div data-liquidation-period="1h"><span>1 ЧАС</span><strong>—</strong><small>Ожидание данных</small></div><div data-liquidation-period="4h"><span>4 ЧАСА</span><strong>—</strong><small>Ожидание данных</small></div><div data-liquidation-period="12h"><span>12 ЧАСОВ</span><strong>—</strong><small>Ожидание данных</small></div><div data-liquidation-period="24h"><span>24 ЧАСА</span><strong>—</strong><small>Ожидание данных</small></div></div>
-          <p class="panel-hint" id="liquidationInfo">Подключение Marketlight…</p>
-          <a class="external-data" href="https://marketlight.ai/" target="_blank" rel="noopener noreferrer">Источник: Marketlight ↗</a>
-          <a class="external-data" id="derivativesLink" href="https://www.tradingview.com/symbols/BTCUSDC.P/fundamentals-derivatives/?exchange=HYPERLIQUID" target="_blank" rel="noopener noreferrer">Открыть данные о деривативах в TradingView ↗</a></section>
+<body class="page-liquidity">
+<a class="skip-link" href="#main">Перейти к содержимому</a>
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="app">
+  <aside class="sidebar glass" aria-label="Навигация">
+    <a class="brand" href="/" aria-label="Market Pulse — на главную">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 13h3.5l2.5-7 4 13 3-9 1.5 3H21"/></svg></span>
+      <span class="brand-text">Market <em>Pulse</em></span>
+    </a>
+    <nav class="side-nav">
+      <span class="side-label">Пространство</span>
+      <a class="nav-item" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Обзор рынка</span></a>
+      <a class="nav-item" href="/?market=%D0%98%D0%B7%D0%B1%D1%80%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5#screenerSection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/></svg><span>Избранное</span><em id="favCount">0</em></a>
+      <a class="nav-item active" href="/liquidity" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Ликвидность</span></a>
+      <a class="nav-item" href="/news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg><span>Новости</span></a>
+      <span class="side-label">Рынки</span>
+      <a class="nav-item" href="/?market=%D0%9A%D1%80%D0%B8%D0%BF%D1%82%D0%BE%D0%B2%D0%B0%D0%BB%D1%8E%D1%82%D1%8B#screenerSection"><span class="dot dot-crypto" aria-hidden="true"></span><span>Криптовалюты</span></a>
+      <a class="nav-item" href="/?market=%D0%98%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%D1%8B#screenerSection"><span class="dot dot-index" aria-hidden="true"></span><span>Индексы США</span></a>
+      <a class="nav-item" href="/?market=Forex#screenerSection"><span class="dot dot-fx" aria-hidden="true"></span><span>Forex</span></a>
+    </nav>
+    <div class="side-bottom">
+      <button class="search-trigger" type="button" data-open-palette><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Быстрый переход</span><kbd><span data-mod-key>⌘</span>K</kbd></button>
+      <div class="theme-switch segmented" role="radiogroup" aria-label="Тема оформления">
+        <button type="button" role="radio" data-theme-choice="light" aria-label="Светлая тема"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <button type="button" role="radio" data-theme-choice="system" aria-label="Как в системе"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+        <button type="button" role="radio" data-theme-choice="dark" aria-label="Тёмная тема"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
       </div>
-      <aside class="liquidity-panel orderbook-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">ORDER BOOK</div><h2>Стакан заявок</h2><p id="bookMarket">Выберите биржу</p></div><span class="book-indicator" id="bookIndicator">● ПОДКЛЮЧЕНИЕ</span></div><div class="book-summary"><div><span>ПОКУПКИ · ДО 20 УРОВНЕЙ</span><strong class="positive" id="bidTotal">—</strong></div><div><span>ПРОДАЖИ · ДО 20 УРОВНЕЙ</span><strong class="negative" id="askTotal">—</strong></div></div><div class="book-imbalance"><span>ДИСБАЛАНС ЗАЯВОК · 20 УРОВНЕЙ</span><strong id="bookImbalance">—</strong><div><i id="bookImbalanceBar"></i></div></div><div class="book-columns"><span>ЦЕНА</span><span>ОБЪЁМ</span><span>СУММА</span></div><div id="asks" class="book-levels"></div><div class="book-spread" id="bookSpread">Ожидание данных…</div><div id="bids" class="book-levels"></div><p class="panel-hint">Суммы по показанным уровням, не вся ликвидность биржи. Дисбаланс = (покупки − продажи) / их сумма; это лимитные заявки, не поток исполненных сделок. Направление заявки не гарантирует исполнение.</p></aside>
-    </section>
-    <footer class="page-footer"><span>Данные для информационных целей · не является инвестиционной рекомендацией</span><span>Источники: Kraken, Hyperliquid, Marketlight и TradingView</span></footer>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="topbar glass">
+      <button class="icon-button" id="sidebarToggle" type="button" aria-label="Свернуть боковое меню" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+      <div class="crumbs"><span>Пространство</span><span aria-hidden="true">/</span><strong>Ликвидность</strong></div>
+      <div class="top-actions">
+        <button class="top-search" type="button" data-open-palette aria-label="Быстрый переход"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Поиск</span><kbd><span data-mod-key>⌘</span>K</kbd></button>
+        <button class="icon-button theme-cycle" type="button" data-theme-cycle aria-label="Сменить тему"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+        <span class="clock" id="terminalClock" aria-label="Время UTC">UTC <b>--:--:--</b></span>
+        <span class="status" role="status"><i aria-hidden="true"></i><span id="liquidityStatus">Подключение…</span></span>
+      </div>
+    </header>
+
+    <div class="content">
+      <section class="page-head reveal">
+        <div><p class="eyebrow">Стакан · сделки · ликвидации</p><h1>Ликвидность</h1></div>
+        <div class="controls-row">
+          <label class="control select"><span>Актив</span><select id="liquidityAsset"><option>BTC</option><option>ETH</option><option>SOL</option><option>XRP</option><option>DOGE</option></select></label>
+          <div class="control"><span id="venueLabel">Биржа стакана</span><div class="segmented" role="radiogroup" aria-labelledby="venueLabel" id="liquidityVenue"><button type="button" role="radio" class="active" aria-checked="true" data-venue="hyperliquid">Hyperliquid</button><button type="button" role="radio" aria-checked="false" data-venue="kraken">Kraken</button></div></div>
+          <label class="control select"><span>Крупные сделки от</span><select id="tradeThreshold"><option value="10000">10 000</option><option value="25000" selected>25 000</option><option value="50000">50 000</option><option value="100000">100 000</option><option value="500000">500 000</option></select></label>
+          <button class="btn ghost" id="liquidityRefresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>Обновить</button>
+        </div>
+      </section>
+      <div id="liquidityNotice" class="notice" role="status" hidden></div>
+      <section class="liq-layout">
+        <div class="liq-main">
+          <section class="card reveal" aria-labelledby="liqChartTitle">
+            <div class="card-head"><div><h2 id="liqChartTitle">График</h2><p>Kraken — спот к USD, Hyperliquid — бессрочные к USDC. Книги разных бирж не смешиваются.</p></div><span id="chartMarket" class="market-chip">—</span></div>
+            <div id="liquidityChart" class="liq-chart"><div class="chart-loading">Загружаем график…</div></div>
+          </section>
+          <section class="card reveal-scroll" aria-labelledby="flowTitle">
+            <div class="card-head"><div><h2 id="flowTitle">Поток сделок</h2><p>Последние исполнения выбранной биржи и профиль объёма</p></div></div>
+            <div class="metric-grid wrap">
+              <div class="metric"><span>Дельта</span><strong id="flowDelta">—</strong></div>
+              <div class="metric"><span>Покупки / продажи</span><strong id="flowSides">—</strong></div>
+              <div class="metric"><span>POC</span><strong id="flowPoc">—</strong></div>
+              <div class="metric"><span>Value area</span><strong id="flowArea">—</strong></div>
+            </div>
+            <p class="fine" id="flowCoverage">Ожидаем сделки выбранной биржи…</p>
+            <p class="fine">Дельта — агрессивные покупки минус продажи, сделки без стороны исключены. Профиль делит диапазон выборки на 20 интервалов: POC — интервал с максимальным объёмом, value area — соседние интервалы с 70% объёма. Это снимок, не CVD.</p>
+          </section>
+          <section class="card reveal-scroll" aria-labelledby="clTitle">
+            <div class="card-head"><div><h2 id="clTitle">Скопления заявок</h2><p>Крупнейшие ценовые уровни в текущем стакане</p></div><span class="market-chip" id="clusterStep">—</span></div>
+            <div id="clusters"></div>
+            <p class="fine">Текущие лимитные заявки, а не история ордеров и не карта ликвидаций. Заявки могут быть сняты до исполнения.</p>
+          </section>
+          <section class="card reveal-scroll" aria-labelledby="liqTitle">
+            <div class="card-head"><div><h2 id="liqTitle">Ликвидации</h2><p>Контракт USDT на Binance Futures, Bybit и OKX — данные Marketlight</p></div></div>
+            <div class="metric-grid" id="liquidationPeriods">
+              <div class="metric" data-liquidation-period="1h"><span>1 час</span><strong>—</strong><small>Ожидание данных</small></div>
+              <div class="metric" data-liquidation-period="4h"><span>4 часа</span><strong>—</strong><small>Ожидание данных</small></div>
+              <div class="metric" data-liquidation-period="12h"><span>12 часов</span><strong>—</strong><small>Ожидание данных</small></div>
+              <div class="metric" data-liquidation-period="24h"><span>24 часа</span><strong>—</strong><small>Ожидание данных</small></div>
+            </div>
+            <p class="fine" id="liquidationInfo">Подключение Marketlight…</p>
+            <div class="ext-links"><a class="link-arrow" href="https://marketlight.ai/" target="_blank" rel="noopener noreferrer">Marketlight</a><a class="link-arrow" id="derivativesLink" href="https://www.tradingview.com/symbols/BTCUSDC.P/fundamentals-derivatives/?exchange=HYPERLIQUID" target="_blank" rel="noopener noreferrer">Деривативы в TradingView</a></div>
+          </section>
+          <section class="card reveal-scroll" aria-labelledby="bigTitle">
+            <div class="card-head"><div><h2 id="bigTitle">Крупные сделки</h2><p>Последние исполнения Kraken и Hyperliquid выше порога</p></div></div>
+            <div class="table-scroll"><table class="liquidity-table"><thead><tr><th>Время</th><th>Биржа</th><th>Сторона</th><th class="num">Цена</th><th class="num">Объём</th><th class="num">Сумма</th></tr></thead><tbody id="largeTrades"></tbody></table><div id="tradesEmpty" class="empty">Загрузка сделок…</div></div>
+            <p class="fine">Фильтр по размеру, а не доказательство «кита». USD и USDC показаны раздельно.</p>
+          </section>
+        </div>
+        <aside class="card orderbook" aria-labelledby="bookTitle">
+          <div class="card-head"><div><h2 id="bookTitle">Стакан</h2><p id="bookMarket">Выберите биржу</p></div><span class="book-indicator" id="bookIndicator">Подключение</span></div>
+          <div class="book-summary"><div><span>Покупки · 20 уровней</span><strong class="positive" id="bidTotal">—</strong></div><div><span>Продажи · 20 уровней</span><strong class="negative" id="askTotal">—</strong></div></div>
+          <div class="book-imbalance"><span>Дисбаланс заявок</span><strong id="bookImbalance">—</strong><div><i id="bookImbalanceBar"></i></div></div>
+          <div class="book-columns"><span>Цена</span><span>Объём</span><span>Сумма</span></div>
+          <div id="asks" class="book-levels"></div>
+          <div class="book-spread" id="bookSpread">Ожидание данных…</div>
+          <div id="bids" class="book-levels"></div>
+          <p class="fine">Суммы по показанным уровням, не вся ликвидность биржи. Дисбаланс = (покупки − продажи) / сумма.</p>
+        </aside>
+      </section>
+      <footer class="page-footer"><span>Данные для информационных целей · не инвестиционная рекомендация</span><span>Kraken · Hyperliquid · Marketlight · TradingView</span></footer>
+    </div>
   </main>
-  <script src="/orderbook-stream.js"></script>
-  <script src="/flow-core.js"></script>
-  <script src="/data-client.js"></script><script src="/liquidity.js"></script><script src="/historical-heatmap.js"></script>
-<script src="/shell.js"></script>
+</div>
+<nav class="dock glass" aria-label="Разделы">
+  <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Обзор</span></a>
+  <a href="/liquidity" class="active" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Стакан</span></a>
+  <a href="/news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg><span>Новости</span></a>
+  <button type="button" data-open-palette><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Поиск</span></button>
+</nav>
+<script src="/vendor/gsap.min.js"></script>
+<script src="/ui.js"></script>
+<script src="/orderbook-stream.js"></script>
+<script src="/flow-core.js"></script>
+<script src="/liquidity.js"></script>
 </body>
 </html>

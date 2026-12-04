@@ -1,19 +1,18 @@
 {
   "name": "market-pulse-screener",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node --test",
-    "test:browser": "node qa/browser-check.cjs"
+    "test": "node --test"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
   },
   "dependencies": {
-    "lightweight-charts": "4.2.3"
-  },
-  "devDependencies": {
-    "playwright": "1.62.1"
+    "@gsap/react": "^2.1.2",
+    "gsap": "^3.15.1",
+    "liquid-gooey": "^0.2.2",
+    "metal-fx": "^2.0.11"
   }
 }
