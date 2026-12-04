@@ -210,5 +210,41 @@ async function refreshBrief() {
     $('#newsBriefStatus').textContent = 'Не удалось загрузить ленту';
   }
 }
+function renderCalendarBrief(items) {
+  $('#calendarBrief').innerHTML = items.map(item => {
+    const date = new Date(item.date);
+    const when = Number.isNaN(date.getTime()) ? 'Время не указано' : date.toLocaleString('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+    const unit = item.unit ? ` ${item.unit}` : '';
+    const forecast = item.forecast ? `${item.forecast}${unit}` : '—';
+    const previous = item.previous ? `${item.previous}${unit}` : '—';
+    return `<a class="calendar-brief-item" href="/news#calendar"><div class="calendar-brief-meta"><span class="calendar-brief-currency">${escapeHTML(item.currency || '—')}</span><span class="calendar-brief-impact"><i></i> ВЫСОКАЯ</span><span class="calendar-brief-time">${escapeHTML(when)}</span></div><strong title="${escapeHTML(item.originalTitle || '')}">${escapeHTML(item.title)}</strong><div class="calendar-brief-values"><span>Прогноз <b>${escapeHTML(forecast)}</b></span><span>Пред. <b>${escapeHTML(previous)}</b></span></div></a>`;
+  }).join('') || '<p class="calendar-brief-empty">Предстоящих событий высокой важности в доступной ленте пока нет.</p>';
+}
+let calendarBriefLoading = false;
+async function refreshCalendarBrief() {
+  if (calendarBriefLoading) return;
+  calendarBriefLoading = true;
+  try {
+    const response = await fetch('/api/calendar', {cache:'no-store'});
+    if (!response.ok) throw new Error('Календарь недоступен');
+    const data = await response.json();
+    if (!Array.isArray(data.items)) throw new Error('Некорректный ответ');
+    const now = Date.now();
+    const items = data.items.filter(item => item.impact === 'High' && Number.isFinite(Date.parse(item.date)) && Date.parse(item.date) >= now)
+      .sort((a,b) => Date.parse(a.date) - Date.parse(b.date)).slice(0, 3);
+    renderCalendarBrief(items);
+    $('#calendarBriefStatus').textContent = 'Переводим события…';
+    const translated = await window.translateItemsToRussian(items, ['title','unit']);
+    renderCalendarBrief(translated.items);
+    const messages = [`Источник: ${data.source || 'не указан'}`];
+    if (data.source === 'XOOMAR') messages.push('резервная лента — только США');
+    if (data.stale) messages.push('источник недоступен, показаны сохранённые данные');
+    if (translated.failed) messages.push('часть событий не переведена');
+    $('#calendarBriefStatus').textContent = messages.join(' · ');
+  } catch {
+    $('#calendarBrief').innerHTML = '<p class="calendar-brief-empty">Не удалось загрузить события. Попробуйте открыть календарь позже.</p>';
+    $('#calendarBriefStatus').textContent = 'Источник календаря временно недоступен';
+  } finally { calendarBriefLoading = false; }
+}
 $('#today').textContent = new Date().toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
-render(); openChart(); refresh(); refreshBrief(); setInterval(refresh, 60000); setInterval(refreshBrief, 300000);
+render(); openChart(); refresh(); refreshBrief(); refreshCalendarBrief(); setInterval(refresh, 60000); setInterval(refreshBrief, 300000); setInterval(refreshCalendarBrief, 300000);
