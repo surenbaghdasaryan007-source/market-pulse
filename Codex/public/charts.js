@@ -413,7 +413,9 @@
       String(!document.body.classList.contains("sidebar-collapsed")),
     );
   });
-  window.addEventListener("mp:toolthemechange",()=>{if(state.engine==="tradingview")mount()});
+  window.addEventListener("mp:toolthemechange", () => {
+    if (state.engine === "tradingview") mount();
+  });
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) mount();
   });

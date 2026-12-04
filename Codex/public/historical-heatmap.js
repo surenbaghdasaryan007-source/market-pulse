@@ -12,7 +12,8 @@
   panel.id = "historicalHeatmap";
   panel.innerHTML =
     '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. История начинается при первом подписчике; после сна или перезапуска Render теряется. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
-  if(parent.matches(".content"))parent.append(panel);else parent.before(panel);
+  if (parent.matches(".content")) parent.append(panel);
+  else parent.before(panel);
   let rows = [],
     stop = null,
     currentKey = "",
@@ -28,7 +29,14 @@
     canvas.height = height * devicePixelRatio;
     g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     g.clearRect(0, 0, width, height);
-    const palette=window.MPToolTheme?.()||{text:getComputedStyle(document.documentElement).getPropertyValue('--text-2').trim(),strong:getComputedStyle(document.documentElement).getPropertyValue('--text').trim()};
+    const palette = window.MPToolTheme?.() || {
+      text: getComputedStyle(document.documentElement)
+        .getPropertyValue("--text-2")
+        .trim(),
+      strong: getComputedStyle(document.documentElement)
+        .getPropertyValue("--text")
+        .trim(),
+    };
     const n = +field("heatWindow").value,
       offset = +field("heatOffset").value,
       visible = rows.slice(
@@ -64,8 +72,8 @@
           const alpha = Math.min(0.95, Math.sqrt(value / max) * intensity);
           g.fillStyle =
             side === "bid"
-              ? `rgba(${document.documentElement.dataset.theme==='light'?'46,79,255':'166,180,250'},${alpha})`
-              : `rgba(${document.documentElement.dataset.theme==='light'?'29,29,31':'245,245,247'},${alpha})`;
+              ? `rgba(${document.documentElement.dataset.theme === "light" ? "46,79,255" : "166,180,250"},${alpha})`
+              : `rgba(${document.documentElement.dataset.theme === "light" ? "29,29,31" : "245,245,247"},${alpha})`;
           g.fillRect(
             x(s.time),
             y(l.price),
@@ -102,7 +110,11 @@
   }
   function subscribe() {
     const asset = document.querySelector("#liquidityAsset").value,
-      exchange = document.querySelector("#liquidityVenue [data-venue].active")?.dataset.venue || document.querySelector("#liquidityVenue").value || "hyperliquid",
+      exchange =
+        document.querySelector("#liquidityVenue [data-venue].active")?.dataset
+          .venue ||
+        document.querySelector("#liquidityVenue").value ||
+        "hyperliquid",
       key = exchange + asset;
     if (key === currentKey) return;
     currentKey = key;
@@ -181,8 +193,8 @@
     .addEventListener("change", subscribe);
   document
     .querySelector("#liquidityVenue")
-    .addEventListener("click", ()=>requestAnimationFrame(subscribe));
-  addEventListener("mp:toolthemechange",draw);
+    .addEventListener("click", () => requestAnimationFrame(subscribe));
+  addEventListener("mp:toolthemechange", draw);
   subscribe();
   addEventListener("pagehide", () => stop?.(), { once: true });
 })();

@@ -23,7 +23,7 @@ export async function mount() {
     ? ctx.exchange
     : "kraken";
   content.innerHTML = `<div class="tool-toolbar"><label>Шаг цены <input id="flowStep" type="number" min="0.00000001" step="any" value="${ctx.asset === "BTC" ? 10 : ctx.asset === "ETH" ? 1 : ctx.asset === "SOL" ? 0.1 : 0.001}"></label><label>Интервал, сек <select id="flowSeconds"><option>60</option><option>300</option><option>900</option></select></label><label>Крупная сделка от котировки <input id="flowLarge" type="number" min="0" value="100000"></label></div><p id="flowStatus" class="tool-status">OFFLINE · подключение</p><div id="flowStats" class="tool-grid"></div><h2>Цена по наблюдаемым исполнениям</h2><div id="flowPrice" class="tool-chart"></div><h2>CVD · базовый актив</h2><div id="cvdPlot" style="height:180px"></div><div class="tool-grid"><section class="tool-panel"><h2>Volume Delta</h2><div id="deltaRows"></div></section><section class="tool-panel"><h2>DOM · текущие лимитные заявки</h2><div id="domRows"></div></section></div><details class="tool-panel" open><summary>Footprint · buy / sell по цене и времени</summary><div id="footprintMatrix"></div><details><summary>Числовая лента footprint</summary><div id="footprintRows"></div></details></details><details class="tool-panel"><summary>Volume Profile · наблюдаемая выборка</summary><div id="profileRows"></div></details><details class="tool-panel" open><summary>Time & Sales</summary><div id="salesRows"></div></details><p class="tool-note">Источник ${esc(exchange)}, ${exchange === "hyperliquid" ? "perpetual USDC" : exchange === "kraken" ? "spot USD" : "spot USDT"}. Все расчёты только по полученным исполнениям с известной стороной taker. CVD начинается с нуля на первой полученной сделке; не является биржевым CVD за день. До 12000 сделок в браузере; начальный хвост и пропуски не восстанавливаются. При reconnect/потере данных покрытие неполное. POC — ценовой bin с максимальным объёмом; VAH/VAL — соседние bins до ≥70%. Footprint не выводится из OHLCV.</p>`;
-  const theme=()=>window.MPToolTheme();
+  const theme = () => window.MPToolTheme();
   const chart = MPChart.create(document.querySelector("#flowPrice")),
     cvdHost = document.querySelector("#cvdPlot"),
     cvdChart = LightweightCharts.createChart(cvdHost, {
@@ -35,7 +35,15 @@ export async function mount() {
       timeScale: { timeVisible: true },
     }),
     line = cvdChart.addLineSeries({ color: theme().accent, lineWidth: 2 });
-  const updateTheme=()=>{const c=theme();cvdChart.applyOptions({layout:{background:{color:c.bg},textColor:c.text},grid:{vertLines:{color:c.line},horzLines:{color:c.line}}});line.applyOptions({color:c.accent})};addEventListener('mp:toolthemechange',updateTheme);
+  const updateTheme = () => {
+    const c = theme();
+    cvdChart.applyOptions({
+      layout: { background: { color: c.bg }, textColor: c.text },
+      grid: { vertLines: { color: c.line }, horzLines: { color: c.line } },
+    });
+    line.applyOptions({ color: c.accent });
+  };
+  addEventListener("mp:toolthemechange", updateTheme);
   const ro = new ResizeObserver(() =>
     cvdChart.resize(cvdHost.clientWidth, 180),
   );
@@ -247,7 +255,7 @@ export async function mount() {
       chart.destroy();
       cvdChart.remove();
       ro.disconnect();
-    removeEventListener("mp:toolthemechange",updateTheme);
+      removeEventListener("mp:toolthemechange", updateTheme);
     },
     { once: true },
   );

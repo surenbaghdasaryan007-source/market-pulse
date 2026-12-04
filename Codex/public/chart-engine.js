@@ -1,8 +1,20 @@
 /* Market Pulse chart renderer: local Lightweight Charts + our indicators and drawing layer. */
 (function () {
   let loading;
-  const themeColors=()=>window.MPToolTheme?.()||{bg:'#141416',text:'#999',line:'rgba(128,128,128,.15)',accent:'#a6b4fa',up:'#34d27b',down:'#ff5a4f'};
-  const alpha=(color,opacity)=>{if(/^#[0-9a-f]{6}$/i.test(color))return `rgba(${parseInt(color.slice(1,3),16)},${parseInt(color.slice(3,5),16)},${parseInt(color.slice(5,7),16)},${opacity})`;return color};
+  const themeColors = () =>
+    window.MPToolTheme?.() || {
+      bg: "#141416",
+      text: "#999",
+      line: "rgba(128,128,128,.15)",
+      accent: "#a6b4fa",
+      up: "#34d27b",
+      down: "#ff5a4f",
+    };
+  const alpha = (color, opacity) => {
+    if (/^#[0-9a-f]{6}$/i.test(color))
+      return `rgba(${parseInt(color.slice(1, 3), 16)},${parseInt(color.slice(3, 5), 16)},${parseInt(color.slice(5, 7), 16)},${opacity})`;
+    return color;
+  };
   const fmt = (n) =>
     Number.isFinite(n)
       ? new Intl.NumberFormat("en-US", {
@@ -34,7 +46,7 @@
       onHover = () => {},
     } = {},
   ) {
-    let colors=themeColors();
+    let colors = themeColors();
     host.replaceChildren();
     host.classList.add("mp-engine");
     const main = document.createElement("div");
@@ -59,7 +71,10 @@
       layout: {
         background: { type: "solid", color: colors.bg },
         textColor: colors.text,
-        fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font").trim()||"Inter,sans-serif",
+        fontFamily:
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--font")
+            .trim() || "Inter,sans-serif",
         fontSize: 11,
       },
       grid: {
@@ -98,8 +113,8 @@
     });
     const areaSeries = chart.addAreaSeries({
       lineColor: colors.accent,
-      topColor: alpha(colors.accent,.22),
-      bottomColor: alpha(colors.accent,0),
+      topColor: alpha(colors.accent, 0.22),
+      bottomColor: alpha(colors.accent, 0),
       lineWidth: 2,
       priceFormat,
       visible: mode === "line",
@@ -370,7 +385,8 @@
           h.setData(
             math.points(candles, d.histogram).map((p) => ({
               ...p,
-              color: p.value >= 0 ? alpha(colors.up,.5) : alpha(colors.down,.5),
+              color:
+                p.value >= 0 ? alpha(colors.up, 0.5) : alpha(colors.down, 0.5),
             })),
           );
           line.setData(math.points(candles, d.line));
@@ -409,7 +425,10 @@
         data.map((c) => ({
           time: c.time,
           value: c.volume,
-          color: c.close >= c.open ? alpha(colors.up,.22) : alpha(colors.down,.22),
+          color:
+            c.close >= c.open
+              ? alpha(colors.up, 0.22)
+              : alpha(colors.down, 0.22),
         })),
       );
       if (first && data.length) {
@@ -434,9 +453,10 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
-    let structureLines = [],lastStructures=[];
+    let structureLines = [],
+      lastStructures = [];
     function setStructures(events = []) {
-      lastStructures=events;
+      lastStructures = events;
       structureLines.forEach((l) => candleSeries.removePriceLine(l));
       structureLines = [];
       const visible = events.slice(-35);
@@ -448,10 +468,10 @@
                 price,
                 color:
                   e.direction === "bull"
-                    ? alpha(colors.up,.55)
+                    ? alpha(colors.up, 0.55)
                     : e.direction === "bear"
-                      ? alpha(colors.down,.55)
-                      : alpha(colors.accent,.55),
+                      ? alpha(colors.down, 0.55)
+                      : alpha(colors.accent, 0.55),
                 lineWidth: 1,
                 lineStyle: 2,
                 axisLabelVisible: false,
@@ -473,11 +493,32 @@
         [...markers.values()].sort((a, b) => a.time - b.time),
       );
     }
-    const onThemeChange=()=>{
-      if(destroyed)return;colors=themeColors();baseOptions.layout.background.color=colors.bg;baseOptions.layout.textColor=colors.text;baseOptions.grid.vertLines.color=baseOptions.grid.horzLines.color=colors.line;baseOptions.rightPriceScale.borderColor=baseOptions.timeScale.borderColor=colors.line;
-      chart.applyOptions(baseOptions);candleSeries.applyOptions({upColor:colors.up,downColor:colors.down,wickUpColor:colors.up,wickDownColor:colors.down});areaSeries.applyOptions({lineColor:colors.accent,topColor:alpha(colors.accent,.22),bottomColor:alpha(colors.accent,0)});
-      indicators(activeIndicators);setData(candles);setStructures(lastStructures);
-    };window.addEventListener('mp:toolthemechange',onThemeChange);
+    const onThemeChange = () => {
+      if (destroyed) return;
+      colors = themeColors();
+      baseOptions.layout.background.color = colors.bg;
+      baseOptions.layout.textColor = colors.text;
+      baseOptions.grid.vertLines.color = baseOptions.grid.horzLines.color =
+        colors.line;
+      baseOptions.rightPriceScale.borderColor =
+        baseOptions.timeScale.borderColor = colors.line;
+      chart.applyOptions(baseOptions);
+      candleSeries.applyOptions({
+        upColor: colors.up,
+        downColor: colors.down,
+        wickUpColor: colors.up,
+        wickDownColor: colors.down,
+      });
+      areaSeries.applyOptions({
+        lineColor: colors.accent,
+        topColor: alpha(colors.accent, 0.22),
+        bottomColor: alpha(colors.accent, 0),
+      });
+      indicators(activeIndicators);
+      setData(candles);
+      setStructures(lastStructures);
+    };
+    window.addEventListener("mp:toolthemechange", onThemeChange);
     return {
       setStructures,
       syncRange(range) {
@@ -521,7 +562,7 @@
       },
       destroy() {
         destroyed = true;
-        window.removeEventListener("mp:toolthemechange",onThemeChange);
+        window.removeEventListener("mp:toolthemechange", onThemeChange);
         ro.disconnect();
         panes.forEach((p) => p.chart.remove());
         chart.remove();
