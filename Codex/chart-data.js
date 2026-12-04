@@ -92,7 +92,7 @@ async function load(exchange, symbol, timeframe) {
         timeframe
       ] || timeframe;
     const d = await json(
-      `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=600`,
+      `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=600`,
     );
     if (!Array.isArray(d)) throw new Error("Binance: некорректный ответ");
     rows = d.map((r) => candle(Number(r[0]) / 1000, ...r.slice(1, 6)));
