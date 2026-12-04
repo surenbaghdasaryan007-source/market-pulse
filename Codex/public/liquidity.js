@@ -1,6 +1,6 @@
 (() => {
   const $ = selector => document.querySelector(selector);
-  const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0 };
+  const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0 };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   function format(value, max = 2) {
     return Number.isFinite(value) ? new Intl.NumberFormat('en-US', {maximumFractionDigits:max}).format(value) : '—';
@@ -80,6 +80,46 @@
     $('#tradesEmpty').textContent = !state.data ? 'Загружаем сделки…' : !venuesWithTrades ? 'Сделки временно недоступны.' : `В ${all.length} последних полученных сделках нет операций выше выбранного порога. Попробуйте уменьшить порог.`;
   }
   function render() { renderBook(); renderClusters(); renderTrades(); }
+  function clearLiquidations(label) {
+    document.querySelectorAll('[data-liquidation-period]').forEach(card => {
+      card.querySelector('strong').textContent = '—';
+      card.querySelector('small').textContent = label;
+    });
+  }
+  async function refreshLiquidations() {
+    const requestId = ++state.liquidationRequestId;
+    const asset = state.asset;
+    clearLiquidations('Загрузка…');
+    $('#liquidationInfo').textContent = 'Загружаем данные CoinGlass…';
+    try {
+      const response = await fetch(`/api/liquidations?asset=${encodeURIComponent(asset)}`, {cache:'no-store'});
+      if (!response.ok) throw new Error('Запрос не выполнен');
+      const data = await response.json();
+      if (requestId !== state.liquidationRequestId) return;
+      if (data.status !== 'ok') {
+        clearLiquidations('Нет данных');
+        const messages = {
+          not_configured:'API-ключ CoinGlass не настроен на сервере. Исторические ликвидации не отображаются.',
+          unavailable:'CoinGlass временно недоступен или ключ не имеет доступа к этому методу. Данные не подменяются нулями.',
+          not_found:`CoinGlass не вернул данные по ${asset}.`
+        };
+        $('#liquidationInfo').textContent = messages[data.status] || 'Не удалось получить данные CoinGlass.';
+        return;
+      }
+      const money = value => Number.isFinite(value) ? `${format(value)} USD` : '—';
+      document.querySelectorAll('[data-liquidation-period]').forEach(card => {
+        const period = data.periods?.[card.dataset.liquidationPeriod] || {};
+        card.querySelector('strong').textContent = money(period.total);
+        card.querySelector('small').textContent = `Лонги: ${money(period.long)} · Шорты: ${money(period.short)}`;
+      });
+      const date = new Date(data.fetchedAt);
+      $('#liquidationInfo').textContent = `Источник: CoinGlass. Данные агрегированы по поддерживаемым биржам, а не только по выбранной бирже. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.`;
+    } catch {
+      if (requestId !== state.liquidationRequestId) return;
+      clearLiquidations('Нет данных');
+      $('#liquidationInfo').textContent = 'Не удалось загрузить ликвидации CoinGlass. Попробуйте позже.';
+    }
+  }
   async function refresh() {
     const requestId = ++state.requestId, asset = state.asset;
     $('#liquidityRefresh').disabled = true;
@@ -102,9 +142,9 @@
       render();
     } finally { if (requestId === state.requestId) $('#liquidityRefresh').disabled = false; }
   }
-  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; state.data = null; render(); showChart(); refresh(); });
+  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; state.data = null; render(); showChart(); refresh(); refreshLiquidations(); });
   $('#liquidityVenue').addEventListener('change', event => { state.venue = event.target.value; render(); showChart(); });
   $('#tradeThreshold').addEventListener('change', renderTrades);
-  $('#liquidityRefresh').addEventListener('click', refresh);
-  showChart(); render(); refresh(); setInterval(refresh, 15000);
+  $('#liquidityRefresh').addEventListener('click', () => { refresh(); refreshLiquidations(); });
+  showChart(); render(); refresh(); refreshLiquidations(); setInterval(refresh, 15000); setInterval(refreshLiquidations, 60000);
 })();
