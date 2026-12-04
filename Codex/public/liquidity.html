@@ -17,7 +17,7 @@
       <label><span>КРУПНЫЕ СДЕЛКИ ОТ</span><select id="tradeThreshold"><option value="10000">10 000 USD / USDC</option><option value="25000" selected>25 000 USD / USDC</option><option value="50000">50 000 USD / USDC</option><option value="100000">100 000 USD / USDC</option><option value="500000">500 000 USD / USDC</option></select></label>
       <button id="liquidityRefresh" type="button">↻ Обновить</button>
     </section>
-    <div class="liquidity-note">Kraken — спот к USD; Hyperliquid — бессрочные контракты к USDC. Книги, цены и объёмы бирж не объединяются. Данные обновляются каждые 15 секунд.</div>
+    <div class="liquidity-note">Kraken — спот к USD; Hyperliquid — бессрочные контракты к USDC. Книги, цены и объёмы бирж не объединяются. Стакан выбранной биржи обновляется по WebSocket; при обрыве используются снимки раз в 15 секунд.</div>
     <div id="liquidityNotice" class="notice liquidity-notice" hidden></div>
     <section class="liquidity-layout">
       <div class="liquidity-main">
@@ -30,10 +30,11 @@
           <a class="external-data" href="https://marketlight.ai/" target="_blank" rel="noopener noreferrer">Источник: Marketlight ↗</a>
           <a class="external-data" id="derivativesLink" href="https://www.tradingview.com/symbols/BTCUSDC.P/fundamentals-derivatives/?exchange=HYPERLIQUID" target="_blank" rel="noopener noreferrer">Открыть данные о деривативах в TradingView ↗</a></section>
       </div>
-      <aside class="liquidity-panel orderbook-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">ORDER BOOK</div><h2>Стакан заявок</h2><p id="bookMarket">Выберите биржу</p></div><span class="book-indicator">● СНИМОК</span></div><div class="book-summary"><div><span>ПОКУПКИ · ДО 20 УРОВНЕЙ</span><strong class="positive" id="bidTotal">—</strong></div><div><span>ПРОДАЖИ · ДО 20 УРОВНЕЙ</span><strong class="negative" id="askTotal">—</strong></div></div><div class="book-columns"><span>ЦЕНА</span><span>ОБЪЁМ</span><span>СУММА</span></div><div id="asks" class="book-levels"></div><div class="book-spread" id="bookSpread">Ожидание данных…</div><div id="bids" class="book-levels"></div><p class="panel-hint">Суммы по показанным уровням, не вся ликвидность биржи. Направление заявки не гарантирует исполнение.</p></aside>
+      <aside class="liquidity-panel orderbook-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">ORDER BOOK</div><h2>Стакан заявок</h2><p id="bookMarket">Выберите биржу</p></div><span class="book-indicator" id="bookIndicator">● ПОДКЛЮЧЕНИЕ</span></div><div class="book-summary"><div><span>ПОКУПКИ · ДО 20 УРОВНЕЙ</span><strong class="positive" id="bidTotal">—</strong></div><div><span>ПРОДАЖИ · ДО 20 УРОВНЕЙ</span><strong class="negative" id="askTotal">—</strong></div></div><div class="book-columns"><span>ЦЕНА</span><span>ОБЪЁМ</span><span>СУММА</span></div><div id="asks" class="book-levels"></div><div class="book-spread" id="bookSpread">Ожидание данных…</div><div id="bids" class="book-levels"></div><p class="panel-hint">Суммы по показанным уровням, не вся ликвидность биржи. Направление заявки не гарантирует исполнение.</p></aside>
     </section>
     <footer class="page-footer"><span>Данные для информационных целей · не является инвестиционной рекомендацией</span><span>Источники: Kraken, Hyperliquid, Marketlight и TradingView</span></footer>
   </main>
+  <script src="/orderbook-stream.js"></script>
   <script src="/liquidity.js"></script>
 </body>
 </html>

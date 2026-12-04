@@ -1,12 +1,106 @@
 (() => {
   const $ = selector => document.querySelector(selector);
-  const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0 };
+  const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
+  const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0 };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   function format(value, max = 2) {
     return Number.isFinite(value) ? new Intl.NumberFormat('en-US', {maximumFractionDigits:max}).format(value) : '—';
   }
   function price(value) { return format(value, value < 1 ? 6 : value < 100 ? 4 : 2); }
   function unit(venue) { return venue === 'kraken' ? 'USD' : 'USDC'; }
+  function isLive() {
+    return !!stream.book && !!stream.socket && stream.socket.readyState === WebSocket.OPEN && Date.now() - stream.lastUpdate < 25000;
+  }
+  function updateIndicator() {
+    const badge = $('#bookIndicator');
+    const live = isLive();
+    badge.textContent = live ? '● LIVE' : '● СНИМОК · 15 С';
+    badge.classList.toggle('live', live);
+    badge.title = live ? 'Прямое соединение с выбранной биржей' : 'Нет живого потока: используется периодический снимок';
+  }
+  function updateNotice() {
+    const live = isLive();
+    const bookName = state.venue === 'kraken' ? 'Kraken: стакан' : 'Hyperliquid: стакан';
+    const errors = (state.data?.errors || []).filter(error => !(live && error.startsWith(bookName)));
+    if (state.fetchError) errors.push('Серверные данные о сделках и резервном стакане недоступны');
+    $('#liquidityNotice').hidden = !errors.length;
+    $('#liquidityNotice').textContent = errors.length ? `Часть данных недоступна: ${errors.join('; ')}. Попробуйте позже.` : '';
+  }
+  function stopStream() {
+    stream.generation++;
+    clearTimeout(stream.retry); clearInterval(stream.ping); clearTimeout(stream.renderTimer);
+    stream.retry = stream.ping = stream.renderTimer = null;
+    const oldSocket = stream.socket;
+    if (stream.book && state.data?.venues?.[stream.venue]) state.data.venues[stream.venue].book = null;
+    stream.socket = null; stream.book = null; stream.venue = null; stream.lastUpdate = 0; stream.startedAt = 0; stream.attempts = 0;
+    if (oldSocket) { oldSocket.onclose = null; oldSocket.onerror = null; oldSocket.onmessage = null; try { oldSocket.close(); } catch {} }
+    updateIndicator();
+  }
+  function applyStreamBook(book, generation) {
+    if (generation !== stream.generation || !book?.bids?.length || !book?.asks?.length) return;
+    stream.book = book; stream.lastUpdate = Date.now(); stream.attempts = 0;
+    if (!state.data) state.data = {venues:{
+      kraken:{market:`${state.asset}/USD · спот`, book:null, trades:null},
+      hyperliquid:{market:`${state.asset}/USDC · бессрочный фьючерс`, book:null, trades:null}
+    }, errors:[]};
+    if (state.data.venues?.[state.venue]) state.data.venues[state.venue].book = book;
+    updateIndicator();
+    updateNotice();
+    if (!stream.renderTimer) stream.renderTimer = setTimeout(() => {
+      stream.renderTimer = null;
+      if (generation === stream.generation) { renderBook(); renderClusters(); }
+    }, 200);
+  }
+  function startStream() {
+    stopStream();
+    if (document.visibilityState === 'hidden' || typeof WebSocket === 'undefined') return;
+    const generation = stream.generation;
+    const venue = state.venue, asset = state.asset;
+    stream.venue = venue;
+    function connect() {
+      if (generation !== stream.generation || document.visibilityState === 'hidden') return;
+      let socket;
+      try { socket = new WebSocket(venue === 'kraken' ? 'wss://ws.kraken.com/v2' : 'wss://api.hyperliquid.xyz/ws'); }
+      catch { stream.retry = setTimeout(connect, 15000); return; }
+      stream.socket = socket;
+      stream.startedAt = Date.now();
+      const krakenBook = venue === 'kraken' ? OrderBookStream.createKrakenBook(25) : null;
+      socket.onopen = () => {
+        if (generation !== stream.generation) return;
+        if (venue === 'kraken') socket.send(JSON.stringify({method:'subscribe', params:{channel:'book', symbol:[`${asset}/USD`], depth:25, snapshot:true}}));
+        else {
+          socket.send(JSON.stringify({method:'subscribe', subscription:{type:'l2Book', coin:asset}}));
+          stream.ping = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({method:'ping'})); }, 30000);
+        }
+      };
+      socket.onmessage = event => {
+        if (generation !== stream.generation) return;
+        try {
+          const packet = venue === 'kraken' ? OrderBookStream.parseKraken(String(event.data)) : JSON.parse(String(event.data));
+          if (venue === 'kraken') {
+            if (packet.method === 'subscribe' && packet.success === false) { socket.close(); return; }
+            const book = krakenBook.apply(packet);
+            if (book) applyStreamBook(book, generation);
+          } else if (packet.channel === 'l2Book' && packet.data?.coin === asset && Array.isArray(packet.data.levels)) {
+            const levels = list => Array.isArray(list) ? list.map(item => ({price:Number(item.px),size:Number(item.sz)})).filter(item => Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.size) && item.size > 0) : [];
+            applyStreamBook({bids:levels(packet.data.levels[0]), asks:levels(packet.data.levels[1]), updatedAt:new Date().toISOString()}, generation);
+          }
+        } catch { try { socket.close(); } catch {} }
+      };
+      socket.onerror = () => { try { socket.close(); } catch {} };
+      socket.onclose = () => {
+        if (generation !== stream.generation) return;
+        clearInterval(stream.ping); stream.ping = null; stream.socket = null; stream.book = null; stream.lastUpdate = 0;
+        updateIndicator();
+        if (state.data?.venues?.[venue]) state.data.venues[venue].book = null;
+        renderBook(); renderClusters();
+        refresh();
+        stream.attempts++;
+        stream.retry = setTimeout(connect, Math.min(30000, 3000 * 2 ** Math.min(stream.attempts - 1, 4)));
+      };
+    }
+    connect();
+  }
   function showChart() {
     const box = $('#liquidityChart');
     const symbol = state.venue === 'kraken' ? `KRAKEN:${state.asset}USD` : `HYPERLIQUID:${state.asset}USDC.P`;
@@ -23,6 +117,7 @@
     container.append(widget, credit, script); box.append(container);
   }
   function renderBook() {
+    updateIndicator();
     const venue = state.data?.venues?.[state.venue];
     $('#bookMarket').textContent = venue?.market || 'Выберите биржу';
     const book = venue?.book;
@@ -83,13 +178,15 @@
   function clearLiquidations(label) {
     document.querySelectorAll('[data-liquidation-period]').forEach(card => {
       card.querySelector('strong').textContent = '—';
-      card.querySelector('small').textContent = label;
+      const small = card.querySelector('small');
+      small.classList.remove('liquidation-sides');
+      small.textContent = label;
     });
   }
   async function refreshLiquidations() {
     const requestId = ++state.liquidationRequestId;
     const asset = state.asset;
-    clearLiquidations('Загрузка…');
+    if (state.liquidationDisplayedAsset !== asset) clearLiquidations('Загрузка…');
     $('#liquidationInfo').textContent = 'Загружаем данные Marketlight…';
     try {
       const response = await fetch(`/api/liquidations?asset=${encodeURIComponent(asset)}`, {cache:'no-store'});
@@ -109,8 +206,18 @@
       document.querySelectorAll('[data-liquidation-period]').forEach(card => {
         const period = data.periods?.[card.dataset.liquidationPeriod] || {};
         card.querySelector('strong').textContent = money(period.total);
-        card.querySelector('small').textContent = `Лонги: ${money(period.long)} · Шорты: ${money(period.short)}`;
+        const small = card.querySelector('small');
+        small.classList.add('liquidation-sides');
+        const side = (kind, label, value) => {
+          const span = document.createElement('span');
+          span.className = `liquidation-side ${kind}`;
+          const title = document.createElement('span'); title.textContent = `${label}: `;
+          const amount = document.createElement('b'); amount.textContent = money(value);
+          span.append(title, amount); return span;
+        };
+        small.replaceChildren(side('long', 'ЛОНГ', period.long), side('short', 'ШОРТ', period.short));
       });
+      state.liquidationDisplayedAsset = asset;
       const date = new Date(data.fetchedAt);
       const missing = data.failedPeriods?.length ? ` Не загрузились периоды: ${data.failedPeriods.join(', ')}.` : '';
       $('#liquidationInfo').textContent = `Источник: Marketlight. Контракт ${data.symbol}; Binance Futures, Bybit Perpetual и OKX Swap, не Kraken и Hyperliquid. Отсутствие значения не означает ноль. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.${missing}`;
@@ -128,23 +235,36 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (requestId !== state.requestId) return;
+      if (isLive() && stream.venue === state.venue && data.venues?.[state.venue]) data.venues[state.venue].book = stream.book;
       state.data = data;
-      $('#liquidityNotice').hidden = !data.errors?.length;
-      $('#liquidityNotice').textContent = data.errors?.length ? `Часть данных недоступна: ${data.errors.join('; ')}. Попробуйте позже.` : '';
+      state.fetchError = false;
+      updateNotice();
       const date = new Date(data.fetchedAt);
       $('#liquidityStatus').textContent = `Снимок: ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit', second:'2-digit'})}`;
       render();
     } catch {
       if (requestId !== state.requestId) return;
-      $('#liquidityNotice').hidden = false;
-      $('#liquidityNotice').textContent = 'Не удалось обновить данные. Проверьте соединение и повторите попытку.';
+      state.fetchError = true;
+      updateNotice();
       $('#liquidityStatus').textContent = 'Нет соединения';
       render();
     } finally { if (requestId === state.requestId) $('#liquidityRefresh').disabled = false; }
   }
-  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; state.data = null; render(); showChart(); refresh(); refreshLiquidations(); });
-  $('#liquidityVenue').addEventListener('change', event => { state.venue = event.target.value; render(); showChart(); });
+  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; state.data = null; startStream(); render(); showChart(); refresh(); refreshLiquidations(); });
+  $('#liquidityVenue').addEventListener('change', event => { state.venue = event.target.value; startStream(); render(); showChart(); refresh(); });
   $('#tradeThreshold').addEventListener('change', renderTrades);
   $('#liquidityRefresh').addEventListener('click', () => { refresh(); refreshLiquidations(); });
-  showChart(); render(); refresh(); refreshLiquidations(); setInterval(refresh, 15000); setInterval(refreshLiquidations, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { stopStream(); renderBook(); }
+    else { startStream(); refresh(); refreshLiquidations(); }
+  });
+  window.addEventListener('pagehide', stopStream);
+  showChart(); render(); startStream(); refresh(); refreshLiquidations();
+  setInterval(() => { if (document.visibilityState !== 'hidden') refresh(); }, 15000);
+  setInterval(() => { if (document.visibilityState !== 'hidden') refreshLiquidations(); }, 60000);
+  setInterval(() => {
+    if (stream.socket && Date.now() - (stream.lastUpdate || stream.startedAt) > 25000) {
+      try { stream.socket.close(); } catch {}
+    }
+  }, 5000);
 })();
