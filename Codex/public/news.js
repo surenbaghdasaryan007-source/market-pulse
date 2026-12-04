@@ -25,7 +25,11 @@
       state.items = data.items;
       const warnings = [];
       if (data.errors.length) warnings.push(`Временно недоступны источники: ${data.errors.join(', ')}.`);
-      if (data.translationFailed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
+      $('#newsUpdated').textContent = 'Переводим новости…';
+      state.loading = false; render();
+      const translated = await window.translateItemsToRussian(data.items, ['title','description']);
+      state.items = translated.items;
+      if (translated.failed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
       $('#newsNotice').hidden = !warnings.length;
       $('#newsNotice').textContent = warnings.join(' ');
       const date = new Date(data.fetchedAt);
@@ -69,6 +73,10 @@
       if (!Array.isArray(data.items)) throw new Error('некорректный ответ сервера');
       calendar.items = data.items;
       calendar.loaded = true;
+      $('#calendarUpdated').textContent = 'Переводим события…';
+      renderCalendar();
+      const translated = await window.translateItemsToRussian(data.items, ['title','unit']);
+      calendar.items = translated.items;
       $('#calendarScope').textContent = `◷ ${data.scope || 'Экономические события'}`;
       $('#calendarSource').textContent = `Источник: ${data.source || 'не указан'} · Значения могут отсутствовать`;
       $('#calendarAttribution').hidden = data.source !== 'XOOMAR';
@@ -81,7 +89,7 @@
       $('#calendarUpdated').textContent = Number.isNaN(updated.getTime()) ? '' : `Обновлено в ${updated.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
       const warnings = [];
       if (data.stale) warnings.push('Источник временно недоступен. Показаны последние сохранённые данные; расписание могло измениться.');
-      if (data.translationFailed) warnings.push('Часть событий не удалось перевести — показаны оригинальные названия.');
+      if (translated.failed) warnings.push('Часть событий не удалось перевести — показаны оригинальные названия.');
       $('#calendarNotice').hidden = !warnings.length;
       $('#calendarNotice').textContent = warnings.join(' ');
     } catch (error) {

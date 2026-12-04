@@ -198,7 +198,11 @@ async function refreshNews() {
     newsState.items = data.items;
     const warnings = [];
     if (data.errors.length) warnings.push(`Временно недоступны источники: ${data.errors.join(', ')}.`);
-    if (data.translationFailed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
+    $('#newsUpdated').textContent = 'Переводим новости…';
+    newsState.loading = false; renderNews();
+    const translated = await window.translateItemsToRussian(data.items, ['title','description']);
+    newsState.items = translated.items;
+    if (translated.failed) warnings.push('Часть новостей не удалось перевести — показан оригинал.');
     $('#newsNotice').hidden = !warnings.length;
     $('#newsNotice').textContent = warnings.join(' ');
     $('#newsUpdated').textContent = `Обновлено в ${new Date(data.fetchedAt).toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
