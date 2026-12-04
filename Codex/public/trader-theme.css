@@ -26,3 +26,24 @@ h1,h2,h3,h4,.brand,.page-heading,.nav-item,.side-group,.summary-card,.chart-sect
 @media(max-width:1000px) { .trading-widgets { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px) { .trading-widgets { gap:8px; } .tw-card { padding:13px 12px; min-height:112px; } .tw-card strong { font-size:15px; } .tw-card strong span { font-size:12px; } .terminal-clock { display:none; } }
 @media(prefers-reduced-motion:reduce) { .summary-card { transition:none; } .summary-card:hover { transform:none; } }
+
+/* Liquidation totals lead; long and short stay secondary. */
+.liquidation-periods { grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)); gap:10px; }
+.liquidation-periods > div { min-width:0; padding:14px; background:#121b20; border-color:#2c3d3b; }
+.liquidation-periods > div > span { color:#9caca6; letter-spacing:.08em; }
+.liquidation-periods > div > strong {
+  box-sizing:border-box; display:block; margin:10px 0; padding:10px 12px;
+  border:1px solid rgba(182,243,106,.4); border-radius:8px;
+  background:linear-gradient(120deg,rgba(182,243,106,.10),rgba(182,243,106,.025));
+  color:#edf7df; font-family:"IBM Plex Mono",Consolas,monospace;
+  font-size:clamp(16px,1.35vw,20px); line-height:1.2; font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.liquidation-periods > div > strong::before { content:"ОБЩАЯ ЛИКВИДАЦИЯ"; display:block; margin-bottom:6px; color:#a7c48b; font:600 9px "IBM Plex Sans","Segoe UI",sans-serif; letter-spacing:.08em; }
+.liquidation-periods small.liquidation-sides { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.liquidation-periods .liquidation-side { min-width:0; padding:8px; border:1px solid transparent; border-radius:7px; }
+.liquidation-periods .liquidation-side.long { color:#80dca6; background:rgba(80,178,118,.07); border-color:rgba(128,220,166,.17); }
+.liquidation-periods .liquidation-side.short { color:#ed918b; background:rgba(206,95,95,.07); border-color:rgba(237,145,139,.17); }
+.liquidation-periods .liquidation-side span { display:block; font-size:9px; }
+.liquidation-periods .liquidation-side b { display:block; margin-top:4px; font-family:"IBM Plex Mono",Consolas,monospace; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+@media(max-width:340px) { .liquidation-periods small.liquidation-sides { grid-template-columns:1fr; } .liquidation-periods > div > strong { font-size:15px; padding:9px; } }

@@ -178,6 +178,7 @@
   function clearLiquidations(label) {
     document.querySelectorAll('[data-liquidation-period]').forEach(card => {
       card.querySelector('strong').textContent = '—';
+      card.querySelector('strong').title = '';
       const small = card.querySelector('small');
       small.classList.remove('liquidation-sides');
       small.textContent = label;
@@ -205,7 +206,11 @@
       const money = value => Number.isFinite(value) ? `${format(value)} USD` : '—';
       document.querySelectorAll('[data-liquidation-period]').forEach(card => {
         const period = data.periods?.[card.dataset.liquidationPeriod] || {};
-        card.querySelector('strong').textContent = money(period.total);
+        const total = card.querySelector('strong');
+        total.textContent = Number.isFinite(period.total) && Math.abs(period.total) >= 1e9
+          ? `${new Intl.NumberFormat('en-US', {notation:'compact', maximumFractionDigits:2}).format(period.total)} USD`
+          : money(period.total);
+        total.title = Number.isFinite(period.total) ? `Общая сумма: ${money(period.total)}` : 'Нет данных';
         const small = card.querySelector('small');
         small.classList.add('liquidation-sides');
         const side = (kind, label, value) => {
