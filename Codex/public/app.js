@@ -82,6 +82,7 @@ function render() {
   $('#risers').textContent = up; $('#fallers').textContent = down;
   $('#breadthFill').style.width = `${up + down ? up / (up + down) * 100 : 50}%`;
   document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.category === state.category));
+  document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
   summary();
 }
 function setCategory(category) { state.category = category; render(); }
@@ -107,8 +108,8 @@ async function refresh() {
   } finally { $('#refresh').classList.remove('spinning'); render(); }
 }
 document.querySelectorAll('.tab').forEach(el => el.addEventListener('click', () => setCategory(el.dataset.category)));
-document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => setCategory(el.dataset.side)));
-$('#sideFavorites').addEventListener('click', () => setCategory('Избранное'));
+document.querySelectorAll('[data-side]').forEach(el => el.addEventListener('click', () => { setCategory(el.dataset.side); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); }));
+$('#sideFavorites').addEventListener('click', () => { setCategory('Избранное'); $('#screenerSection').scrollIntoView({behavior:'smooth', block:'start'}); });
 $('#rows').addEventListener('click', e => {
   const button = e.target.closest('[data-id]');
   if (!button) {

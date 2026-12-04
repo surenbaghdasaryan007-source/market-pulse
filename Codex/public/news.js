@@ -1,6 +1,7 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   const state = { items: [], category: 'Все', limit: 9, loading: true };
+  const calendar = { items: [], loading: false, loaded: false };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
   function render() {
     const filtered = state.items.filter(item => state.category === 'Все' || item.category === state.category);
@@ -35,5 +36,69 @@
   document.querySelectorAll('.news-tab').forEach(button => button.addEventListener('click', () => { state.category = button.dataset.newsCategory; state.limit = 9; render(); }));
   $('#newsMore').addEventListener('click', () => { state.limit += 9; render(); });
   $('#newsRefresh').addEventListener('click', refresh);
+  const impactLabels = { High:'Высокая', Medium:'Средняя', Low:'Низкая', Holiday:'Выходной', Unknown:'Не указана' };
+  function renderCalendar() {
+    const currency = $('#calendarCurrency').value, impact = $('#calendarImpact').value;
+    const period = $('#calendarPeriod').value, query = $('#calendarSearch').value.trim().toLowerCase();
+    const now = Date.now();
+    const items = calendar.items.filter(item =>
+      (currency === 'all' || item.currency === currency) &&
+      (impact === 'all' || item.impact === impact) &&
+      (period === 'all' || (period === 'upcoming' ? Date.parse(item.date) >= now : Date.parse(item.date) < now)) &&
+      `${item.title} ${item.currency}`.toLowerCase().includes(query));
+    $('#calendarRows').innerHTML = items.map(item => {
+      const date = new Date(item.date);
+      const day = date.toLocaleDateString('ru-RU', {day:'numeric', month:'short', weekday:'short'});
+      const time = date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'});
+      return `<tr><td class="calendar-date"><strong>${escape(day)}</strong><small>${escape(time)}</small></td><td><span class="calendar-currency">${escape(item.currency || '—')}</span></td><td><span class="impact impact-${escape(item.impact.toLowerCase())}"><i></i>${escape(impactLabels[item.impact] || 'Не указана')}</span></td><td class="calendar-event">${escape(item.title)}</td><td>${escape(item.actual || '—')}</td><td>${escape(item.forecast || '—')}</td><td>${escape(item.previous || '—')}</td></tr>`;
+    }).join('');
+    $('#calendarEmpty').hidden = items.length > 0;
+    $('#calendarEmpty').textContent = calendar.loading ? 'Загружаем календарь…' : calendar.items.length ? 'Событий по выбранным фильтрам не найдено.' : 'События не загружены. Попробуйте обновить календарь.';
+    $('#calendarCount').textContent = `Показано ${items.length} из ${calendar.items.length} событий`;
+  }
+  async function refreshCalendar() {
+    const button = $('#calendarRefresh');
+    button.disabled = true; calendar.loading = true; renderCalendar();
+    try {
+      const response = await fetch('/api/calendar', {cache:'no-store'});
+      if (!response.ok) throw new Error(`сервер ответил ${response.status}`);
+      const data = await response.json();
+      if (!Array.isArray(data.items)) throw new Error('некорректный ответ сервера');
+      calendar.items = data.items;
+      calendar.loaded = true;
+      const selector = $('#calendarCurrency'), selected = selector.value;
+      const currencies = [...new Set(calendar.items.map(item => item.currency).filter(Boolean))].sort();
+      selector.innerHTML = '<option value="all">Все валюты</option>' + currencies.map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('');
+      selector.value = currencies.includes(selected) ? selected : 'all';
+      const updated = new Date(data.fetchedAt);
+      $('#calendarUpdated').textContent = Number.isNaN(updated.getTime()) ? '' : `Обновлено в ${updated.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}`;
+      $('#calendarNotice').hidden = !data.stale;
+      $('#calendarNotice').textContent = data.stale ? 'Источник временно недоступен. Показаны последние сохранённые данные; расписание могло измениться.' : '';
+    } catch (error) {
+      $('#calendarNotice').hidden = false;
+      $('#calendarNotice').textContent = `Не удалось загрузить календарь (${error.message}). Проверьте интернет или повторите попытку позже.`;
+      $('#calendarUpdated').textContent = 'Ошибка обновления';
+    } finally { calendar.loading = false; button.disabled = false; renderCalendar(); }
+  }
+  function showView() {
+    const showCalendar = location.hash === '#calendar';
+    document.querySelector('.news-section').hidden = showCalendar;
+    document.querySelector('.calendar-section').hidden = !showCalendar;
+    document.querySelectorAll('.briefing-tab').forEach(button => button.classList.toggle('active', button.dataset.view === (showCalendar ? 'calendar' : 'news')));
+    if (showCalendar && !calendar.loaded && !calendar.loading) refreshCalendar();
+  }
+  document.querySelectorAll('.briefing-tab').forEach(button => button.addEventListener('click', () => {
+    const hash = button.dataset.view === 'calendar' ? '#calendar' : '#news';
+    if (location.hash === hash) showView(); else location.hash = hash;
+  }));
+  window.addEventListener('hashchange', showView);
+  ['calendarCurrency','calendarImpact','calendarPeriod','calendarSearch'].forEach(id => $(`#${id}`).addEventListener(id === 'calendarSearch' ? 'input' : 'change', renderCalendar));
+  $('#calendarReset').addEventListener('click', () => {
+    $('#calendarCurrency').value = 'all'; $('#calendarImpact').value = 'all';
+    $('#calendarPeriod').value = 'all'; $('#calendarSearch').value = ''; renderCalendar();
+  });
+  $('#calendarRefresh').addEventListener('click', refreshCalendar);
+  showView();
+  setInterval(() => { if (calendar.loaded) refreshCalendar(); }, 300000);
   refresh(); setInterval(refresh, 300000);
 })();

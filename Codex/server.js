@@ -38,6 +38,8 @@ let cache = null;
 let pending = null;
 let newsCache = null;
 let newsPending = null;
+let calendarCache = null;
+let calendarPending = null;
 const newsFeeds = [
   { name: 'CNBC', category: 'Экономика', url: 'https://www.cnbc.com/id/20910258/device/rss/rss.html' },
   { name: 'BBC', category: 'Геополитика', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
@@ -81,6 +83,35 @@ async function news() {
     return data;
   }).finally(() => { newsPending = null; });
   return newsPending;
+}
+async function calendar() {
+  if (calendarCache && Date.now() - calendarCache.time < 900000) return calendarCache.data;
+  if (!calendarPending) calendarPending = (async () => {
+    const response = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
+      signal: AbortSignal.timeout(10000),
+      headers: { 'User-Agent':'Mozilla/5.0 MarketPulse/1.0', 'Accept':'application/json' }
+    });
+    if (!response.ok) throw new Error(`Источник календаря: HTTP ${response.status}`);
+    const raw = await response.json();
+    if (!Array.isArray(raw)) throw new Error('Некорректный ответ календаря');
+    const text = (value, limit = 200) => typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, limit) : '';
+    const items = raw.slice(0, 1500).flatMap(event => {
+      const date = new Date(event.date);
+      if (!event.title || Number.isNaN(date.getTime())) return [];
+      return [{title:text(event.title), currency:text(event.country, 12), date:date.toISOString(),
+        impact:['High','Medium','Low','Holiday'].includes(event.impact) ? event.impact : 'Unknown',
+        actual:text(event.actual, 50), forecast:text(event.forecast, 50), previous:text(event.previous, 50)}];
+    }).sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+    const data = { items, source:'Fair Economy', fetchedAt:new Date().toISOString() };
+    calendarCache = { time:Date.now(), data };
+    return data;
+  })().catch(error => {
+    if (!calendarCache) throw error;
+    // Keep the last successful calendar available briefly if the provider is rate-limiting.
+    calendarCache = { time:Date.now() - 600000, data:{ ...calendarCache.data, stale:true } };
+    return calendarCache.data;
+  }).finally(() => { calendarPending = null; });
+  return calendarPending;
 }
 
 async function json(url) {
@@ -160,6 +191,16 @@ const server = http.createServer(async (req, res) => {
       const data = await news();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(data));
+    }
+    if (url.pathname === '/api/calendar') {
+      try {
+        const data = await calendar();
+        res.writeHead(200, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store' });
+        return res.end(JSON.stringify(data));
+      } catch {
+        res.writeHead(503, { 'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store' });
+        return res.end(JSON.stringify({ error:'Календарь временно недоступен. Попробуйте позже.' }));
+      }
     }
     const localLogo = /^\/logos\/([a-z0-9-]+)\.png$/.exec(url.pathname);
     if (localLogo) {
