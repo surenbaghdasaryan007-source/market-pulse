@@ -119,11 +119,9 @@
     chart
       .priceScale("volume")
       .applyOptions({ scaleMargins: { top: 0.83, bottom: 0 }, visible: false });
-    chart
-      .priceScale("right")
-      .applyOptions({
-        scaleMargins: { top: 0.08, bottom: overview ? 0.13 : 0.23 },
-      });
+    chart.priceScale("right").applyOptions({
+      scaleMargins: { top: 0.08, bottom: overview ? 0.13 : 0.23 },
+    });
     if (overview) {
       volume.applyOptions({ visible: false });
       chart.applyOptions({
@@ -375,12 +373,10 @@
         indicatorUpdates.push((v) => {
           const d = math.macd(v);
           h.setData(
-            math
-              .points(candles, d.histogram)
-              .map((p) => ({
-                ...p,
-                color: p.value >= 0 ? "#39c99a80" : "#f4778c80",
-              })),
+            math.points(candles, d.histogram).map((p) => ({
+              ...p,
+              color: p.value >= 0 ? "#39c99a80" : "#f4778c80",
+            })),
           );
           line.setData(math.points(candles, d.line));
           signal.setData(math.points(candles, d.signal));
@@ -423,12 +419,10 @@
       );
       if (first && data.length) {
         first = false;
-        chart
-          .timeScale()
-          .setVisibleLogicalRange({
-            from: Math.max(0, data.length - (overview ? data.length : 130)),
-            to: data.length + 3,
-          });
+        chart.timeScale().setVisibleLogicalRange({
+          from: Math.max(0, data.length - (overview ? data.length : 130)),
+          to: data.length + 3,
+        });
       }
       refreshIndicators();
       syncing = false;
@@ -445,7 +439,62 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
+    let structureLines = [];
+    function setStructures(events = []) {
+      structureLines.forEach((l) => candleSeries.removePriceLine(l));
+      structureLines = [];
+      const visible = events.slice(-35);
+      for (const e of visible) {
+        for (const price of [...new Set([e.low, e.high])])
+          if (Number.isFinite(price) && price > 0)
+            structureLines.push(
+              candleSeries.createPriceLine({
+                price,
+                color:
+                  e.direction === "bull"
+                    ? "#39C99A88"
+                    : e.direction === "bear"
+                      ? "#F4778C88"
+                      : "#A78BFA88",
+                lineWidth: 1,
+                lineStyle: 2,
+                axisLabelVisible: false,
+                title: e.type,
+              }),
+            );
+      }
+      const markers = new Map();
+      for (const e of visible)
+        if (candles.some((c) => c.time === e.time))
+          markers.set(e.time, {
+            time: e.time,
+            position: e.direction === "bull" ? "belowBar" : "aboveBar",
+            color: e.direction === "bull" ? "#39C99A" : "#A78BFA",
+            shape: e.direction === "bull" ? "arrowUp" : "arrowDown",
+            text: e.type,
+          });
+      candleSeries.setMarkers(
+        [...markers.values()].sort((a, b) => a.time - b.time),
+      );
+    }
     return {
+      setStructures,
+      syncRange(range) {
+        if (range && candles.length) chart.timeScale().setVisibleRange(range);
+      },
+      onRange(cb) {
+        chart.timeScale().subscribeVisibleTimeRangeChange(cb);
+        return () => chart.timeScale().unsubscribeVisibleTimeRangeChange(cb);
+      },
+      onCrosshair(cb) {
+        chart.subscribeCrosshairMove(cb);
+        return () => chart.unsubscribeCrosshairMove(cb);
+      },
+      syncCrosshair(time, price) {
+        if (time && price && chart.setCrosshairPosition)
+          chart.setCrosshairPosition(price, time, series());
+        else chart.clearCrosshairPosition?.();
+      },
       setData,
       setMode,
       indicators,

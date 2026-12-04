@@ -1,5 +1,7 @@
 const $ = s => document.querySelector(s);
 const scrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+function favoriteAssets(){try{return JSON.parse(localStorage.getItem('mp-favorite-assets')||'[]')}catch{return []}}
+function isFavorite(r){return state.favorites.has(r.id)||favoriteAssets().includes(r.symbol)}
 function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
   catch { return new Set(); }
@@ -90,7 +92,7 @@ function renderMarketMap() {
 }
 function render() {
   const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value, minimum = Number($('#minChange').value);
-  let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
+  let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? isFavorite(r) : r.category === state.category)) &&
     (!state.krakenOnly || r.source === 'Kraken') && `${r.symbol} ${r.name}`.toLowerCase().includes(q) &&
     (!minimum || (Number.isFinite(r.change) && Math.abs(r.change) >= minimum)) &&
     (direction === 'all' || (Number.isFinite(r.change) && (direction === 'up' ? r.change > 0 : r.change < 0))));
@@ -107,13 +109,13 @@ function render() {
   $('#clearSearch').hidden = !q;
   $('#export').disabled = !visible.length;
   $('#rows').innerHTML = visible.map((r, index) => `<tr class="${r.category === 'Криптовалюты' ? 'clickable-row' : ''}" ${r.category === 'Криптовалюты' ? `data-chart-pair="${escapeHTML(r.symbol)}USDT" title="Открыть график ${escapeHTML(r.symbol)}/USDT"` : ''}>
-    <td><button class="favorite ${state.favorites.has(r.id) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-pressed="${state.favorites.has(r.id)}" aria-label="${state.favorites.has(r.id) ? 'Убрать из избранного' : 'Добавить в избранное'} ${escapeHTML(r.symbol)}">${state.favorites.has(r.id) ? '★' : '☆'}</button></td>
+    <td><button class="favorite ${isFavorite(r) ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-pressed="${isFavorite(r)}" aria-label="${isFavorite(r) ? 'Убрать из избранного' : 'Добавить в избранное'} ${escapeHTML(r.symbol)}">${isFavorite(r) ? '★' : '☆'}</button></td>
     <td><div class="asset">${icon(r)}<div>${r.category === 'Криптовалюты' ? `<button class="asset-chart" data-chart-pair="${escapeHTML(r.symbol)}USDT" aria-label="Открыть график ${escapeHTML(r.symbol)}/USDT">${escapeHTML(r.symbol)}</button>` : `<strong>${escapeHTML(r.symbol)}</strong>`}<small>${escapeHTML(r.name)}</small></div><span class="category-tag">${escapeHTML(r.category)}</span></div></td>
     <td class="price">${price(r.price)}<small class="period">${escapeHTML(r.source)}</small></td><td><span class="change ${cls(r.change)}">${Number.isFinite(r.change) ? (r.change >= 0 ? '↗ ' : '↘ ') : ''}${change(r.change)}</span><small class="period">${escapeHTML(r.period)}</small></td>
     <td class="secondary">${price(r.low)}</td><td class="secondary">${price(r.high)}</td><td class="secondary">${compact(r.volume)}</td><td>${spark(r.spark,r.change)}</td></tr>${cryptoCount > 6 && index === lastCryptoIndex ? `<tr class="crypto-more-row"><td colspan="8"><button type="button" id="cryptoMore" aria-expanded="${state.cryptoExpanded}">${state.cryptoExpanded ? 'Свернуть криптовалюты ↑' : `Показать ещё криптовалюты (${cryptoCount - 6}) ↓`}</button></td></tr>` : ''}`).join('');
   $('#empty').hidden = visible.length > 0;
   const noData = !state.rows.length;
-  const noFavorites = state.category === 'Избранное' && !state.favorites.size;
+  const noFavorites = state.category === 'Избранное' && !state.favorites.size && !favoriteAssets().length;
   $('#emptyTitle').textContent = state.loading ? 'Загружаем котировки' : noData ? 'Не удалось получить котировки' : noFavorites ? 'Сохраните нужные инструменты' : 'Нет подходящих инструментов';
   $('#emptyDescription').textContent = state.loading ? 'Подключаемся к источникам рыночных данных…' : noData ? 'Проверьте подключение и повторите запрос.' : noFavorites ? 'Нажмите на звезду рядом с тикером — он появится в избранном.' : 'Измените запрос или сбросьте фильтры, чтобы увидеть все рынки.';
   $('#emptyAction').hidden = state.loading;
@@ -121,7 +123,7 @@ function render() {
   $('#rows').closest('table').setAttribute('aria-busy', String(state.loading));
   $('#shown').textContent = `Показано ${visible.length} из ${matchedCount} подходящих инструментов`;
   $('#totalCount').textContent = state.rows.length;
-  $('#favCount').textContent = state.favorites.size;
+  if($('#favCount'))$('#favCount').textContent = state.favorites.size;
   const up = state.rows.filter(r => Number.isFinite(r.change) && r.change > 0).length;
   const down = state.rows.filter(r => Number.isFinite(r.change) && r.change < 0).length;
   $('#risers').textContent = up; $('#fallers').textContent = down;
@@ -187,7 +189,9 @@ $('#rows').addEventListener('click', e => {
     return;
   }
   const id = button.dataset.id;
-  state.favorites.has(id) ? state.favorites.delete(id) : state.favorites.add(id);
+  const item=state.rows.find(r=>r.id===id),selected=item?isFavorite(item):state.favorites.has(id);
+  selected ? state.favorites.delete(id) : state.favorites.add(id);
+  if(item){const assets=favoriteAssets().filter(x=>x!==item.symbol);if(!selected)assets.push(item.symbol);localStorage.setItem('mp-favorite-assets',JSON.stringify(assets))}
   try { localStorage.setItem('mp-favorites', JSON.stringify([...state.favorites])); } catch { /* Storage may be disabled. */ }
   render();
 });

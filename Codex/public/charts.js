@@ -16,13 +16,85 @@
       ? query.get("exchange") || saved.exchange
       : "kraken",
     symbol: query.get("symbol") || saved.symbol || "BTCUSD",
-    timeframe: allowedTF.includes(saved.timeframe) ? saved.timeframe : "1H",
+    timeframe: allowedTF.includes(query.get("timeframe") || saved.timeframe)
+      ? query.get("timeframe") || saved.timeframe
+      : "1H",
     type: saved.type === "line" ? "line" : "candles",
     indicators: Array.isArray(saved.indicators)
       ? saved.indicators.filter((v) =>
           ["EMA", "SMA", "RSI", "MACD", "VWAP"].includes(v),
         )
       : [],
+  };
+  let structureEnabled = [];
+  try {
+    structureEnabled = JSON.parse(
+      localStorage.getItem("mp-chart-structures") || "[]",
+    );
+  } catch {}
+  const structureDetails = document.createElement("details");
+  structureDetails.innerHTML =
+    '<summary>Smart Money разметка</summary><div class="tool-toolbar">' +
+    StructureCore.types
+      .map(
+        (t) =>
+          '<label><input type="checkbox" data-smc="' +
+          t +
+          '" ' +
+          (structureEnabled.includes(t) ? "checked" : "") +
+          ">" +
+          t +
+          "</label>",
+      )
+      .join("") +
+    "</div>";
+  $("#pulseTools").append(structureDetails);
+  let smcCacheKey = "";
+  const drawStructures = () => {
+    if (!engine) return;
+    let rules = {};
+    try {
+      rules = JSON.parse(localStorage.getItem("mp-structure-rules") || "{}");
+    } catch {}
+    const seconds = {
+      "1m": 60,
+      "5m": 300,
+      "15m": 900,
+      "30m": 1800,
+      "1H": 3600,
+      "4H": 14400,
+      "12H": 43200,
+      "1D": 86400,
+      "1W": 604800,
+    }[state.timeframe];
+    const cacheKey =
+      state.exchange +
+      state.symbol +
+      state.timeframe +
+      engine.candles.at(-2)?.time +
+      structureEnabled.join(",");
+    if (smcCacheKey === cacheKey) return;
+    smcCacheKey = cacheKey;
+    engine.setStructures(
+      structureEnabled.length
+        ? StructureCore.scan(engine.candles, {
+            ...rules,
+            seconds,
+          }).events.filter(
+            (e) => structureEnabled.includes(e.type) && e.status === "active",
+          )
+        : [],
+    );
+  };
+  structureDetails.onchange = () => {
+    structureEnabled = [
+      ...structureDetails.querySelectorAll("input:checked"),
+    ].map((x) => x.dataset.smc);
+    localStorage.setItem(
+      "mp-chart-structures",
+      JSON.stringify(structureEnabled),
+    );
+    drawStructures();
   };
   let engine = null,
     feed = null,
@@ -44,6 +116,16 @@
   normalize();
   if (state.exchange === "bingx") state.engine = "tradingview";
   function save() {
+    try {
+      localStorage.setItem(
+        "mp-context",
+        JSON.stringify({
+          asset: state.symbol.replace(/(USDT|USD)$/, ""),
+          exchange: state.exchange,
+          timeframe: state.timeframe,
+        }),
+      );
+    } catch {}
     try {
       localStorage.setItem("mp-terminal", JSON.stringify(state));
     } catch {}
@@ -108,6 +190,7 @@
   }
   async function mount() {
     const token = ++generation;
+    smcCacheKey = "";
     feed?.stop();
     feed = null;
     engine?.destroy();
@@ -184,6 +267,7 @@
         onData(rows) {
           if (token !== generation) return;
           engine.setData(rows);
+          drawStructures();
           host.setAttribute("aria-busy", "false");
         },
         onStatus(kind, text) {
