@@ -6,6 +6,7 @@ const { createMarketlightService } = require('./marketlight');
 const { parseHyperliquid } = require('./public/derivatives-core');
 const marketlight = createMarketlightService();
 
+const { history } = require('./chart-data');
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, 'public');
 const instruments = [
@@ -246,6 +247,16 @@ async function markets() {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/chart') {
+      try {
+        const data = await history((url.searchParams.get('exchange') || 'kraken').toLowerCase(), (url.searchParams.get('symbol') || 'BTCUSD').toUpperCase(), url.searchParams.get('timeframe') || '1H');
+        res.writeHead(200, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+        return res.end(JSON.stringify(data));
+      } catch (error) {
+        res.writeHead(error.status || 503, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+        return res.end(JSON.stringify({error:error.status ? error.message : 'Биржа временно недоступна или не предоставляет эту пару. Выберите другую биржу либо повторите запрос.'}));
+      }
+    }
     if (url.pathname === '/api/derivatives') {
       try {
         const data = await derivatives();
@@ -309,7 +320,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(data));
     }
-    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/flow-core.js': ['flow-core.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/overview.css': ['overview.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
+    const files = { '/chart-license.txt':['third-party.txt','text/plain'], '/market-feed.js':['market-feed.js','text/javascript'], '/charts':['charts.html','text/html'], '/chart-math.js':['chart-math.js','text/javascript'], '/chart-engine.js':['chart-engine.js','text/javascript'], '/charts.js':['charts.js','text/javascript'], '/overview-chart.js':['overview-chart.js','text/javascript'], '/terminal.css':['terminal.css','text/css'], '/shell.js':['shell.js','text/javascript'], '/chart-vendor.js':['../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js','text/javascript'], '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/flow-core.js': ['flow-core.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/overview.css': ['overview.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
     const file = files[url.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
     const content = await fs.readFile(path.join(root, file[0]));

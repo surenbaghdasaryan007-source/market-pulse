@@ -4,13 +4,12 @@ function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved : []); }
   catch { return new Set(); }
 }
-const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false, krakenOnly: false, preset: 'all' };
+const state = { rows: [], filtered: [], category: new URLSearchParams(location.search).get('favorites')==='1'?'Избранное':(['Криптовалюты','Индексы','Forex'].includes(new URLSearchParams(location.search).get('category'))?new URLSearchParams(location.search).get('category'):'Все'), favorites: loadFavorites(), loading: true, cryptoExpanded: false, krakenOnly: false, preset: 'all' };
 function updateTerminalClock() {
   document.querySelector('#terminalClock b').textContent = new Date().toISOString().slice(11, 19);
 }
 updateTerminalClock();
 setInterval(updateTerminalClock, 1000);
-const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
 document.addEventListener('error', e => {
   if (!(e.target instanceof HTMLImageElement) || !e.target.closest('.logo-icon, .flag-icon, .pair-icon')) return;
   if (e.target.dataset.coinId && !e.target.dataset.fallback) {
@@ -184,7 +183,7 @@ $('#rows').addEventListener('click', e => {
   const button = e.target.closest('[data-id]');
   if (!button) {
     const row = e.target.closest('[data-chart-pair]');
-    if (row) { openChart(row.dataset.chartPair); $('#chartSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); }
+    if (row) { openChart(row.dataset.chartPair); }
     return;
   }
   const id = button.dataset.id;
@@ -192,42 +191,14 @@ $('#rows').addEventListener('click', e => {
   try { localStorage.setItem('mp-favorites', JSON.stringify([...state.favorites])); } catch { /* Storage may be disabled. */ }
   render();
 });
-let chartInitialized = false;
-function openChart(pair = chartState.pair) {
-  const clean = pair.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!clean) { $('#chartSymbol').focus(); return; }
-  chartInitialized = true;
-  chartState.pair = clean;
-  $('#chartSymbol').value = clean;
-  document.querySelectorAll('.exchange').forEach(el => el.classList.toggle('active', el.dataset.exchange === chartState.exchange));
-  document.querySelectorAll('[data-pair]').forEach(el => el.classList.toggle('selected', el.dataset.pair === clean));
-  const widget = $('#chartWidget');
-  widget.replaceChildren();
-  const container = document.createElement('div');
-  container.className = 'tradingview-widget-container';
-  container.style.cssText = 'height:100%;width:100%';
-  const content = document.createElement('div');
-  content.className = 'tradingview-widget-container__widget';
-  content.style.cssText = 'height:calc(100% - 32px);width:100%';
-  const credit = document.createElement('div');
-  credit.className = 'tradingview-widget-copyright';
-  const link = document.createElement('a');
-  link.href = 'https://www.tradingview.com/'; link.target = '_blank'; link.rel = 'noopener noreferrer nofollow';
-  link.textContent = 'Графики от TradingView';
-  credit.append(link);
-  const script = document.createElement('script');
-  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-  script.async = true;
-  script.textContent = JSON.stringify({ autosize:true, symbol:`${chartState.exchange}:${clean}`, interval:'60', timezone:'exchange', theme:'dark', style:'1', locale:'ru', backgroundColor:'#101620', gridColor:'rgba(42, 52, 65, 0.35)', allow_symbol_change:true, hide_side_toolbar:false, withdateranges:true, support_host:'https://www.tradingview.com' });
-  container.append(content, credit, script); widget.append(container);
+function openChart(pair) {
+  const symbol=String(pair || 'BTCUSDT').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/USDT$/,'USD');
+  location.href=`/charts?exchange=kraken&symbol=${encodeURIComponent(symbol)}`;
 }
-document.querySelectorAll('.exchange').forEach(el => el.addEventListener('click', () => { chartState.exchange = el.dataset.exchange; openChart(); }));
-document.querySelectorAll('[data-pair]').forEach(el => el.addEventListener('click', () => openChart(el.dataset.pair)));
-$('#chartForm').addEventListener('submit', e => { e.preventDefault(); openChart($('#chartSymbol').value); });
 ['search','direction','minChange','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', () => { state.preset = ''; render(); }));
 $('#marketMap').addEventListener('click', event => {
   const tile = event.target.closest('[data-map-symbol]');
-  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); $('#chartSection').scrollIntoView({behavior:scrollBehavior(), block:'start'}); }
+  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); }
 });
 document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
   const preset = button.dataset.preset;
@@ -417,15 +388,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', marketTick);
 render();
-if ('IntersectionObserver' in window) {
-  const chartObserver = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) {
-      if (!chartInitialized) openChart();
-      chartObserver.disconnect();
-    }
-  }, {rootMargin:'300px'});
-  chartObserver.observe($('#chartSection'));
-} else openChart();
 refresh(); refreshDerivatives(); refreshBrief(); refreshCalendarBrief();
 setInterval(marketTick, 5000);
 setInterval(() => { if (document.visibilityState !== 'hidden' && navigator.onLine !== false) { refreshBrief(); refreshCalendarBrief(); } }, 300000);

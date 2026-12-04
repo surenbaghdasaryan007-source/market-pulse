@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#09090F" />
+    <title>Графики — Market Pulse</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/trader-theme.css" />
+    <link rel="stylesheet" href="/overview.css" />
+    <link rel="stylesheet" href="/terminal.css" />
+  </head>
+  <body class="charts-page">
+    <a class="skip-link" href="#chartWorkspace">Перейти к графику</a>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">✳</span
+          ><span
+            >market<span class="brand-light">pulse</span
+            ><small>MARKET INTELLIGENCE</small></span
+          >
+        </div>
+        <div class="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <nav aria-label="Основная навигация">
+          <a class="nav-item" href="#screenerSection"
+            ><span>▦</span> Обзор рынка <b>↗</b></a
+          ><button class="nav-item" id="sideFavorites">
+            <span>☆</span> Избранное <em id="favCount">0</em></button
+          ><a class="nav-item" href="/liquidity"
+            ><span>≋</span> Ликвидность <b>↗</b></a
+          ><a class="nav-item" href="/news"><span>▤</span> Новости <b>↗</b></a>
+        </nav>
+        <div class="side-label markets-label">РЫНКИ</div>
+        <div class="side-markets">
+          <details class="side-group" open>
+            <summary>
+              <span class="side-icon futures-icon">↗</span
+              ><span>Классы активов</span><span class="side-chevron">⌄</span>
+            </summary>
+            <div class="side-submenu">
+              <button data-side="Криптовалюты">
+                <span class="side-icon crypto-icon">₿</span> Криптовалюты
+                <span>›</span></button
+              ><button data-side="Индексы">
+                <span class="side-icon index-icon">◫</span> Индексы США
+                <span>›</span></button
+              ><button data-side="Forex">
+                <span class="side-icon forex-icon">⇄</span> Forex <span>›</span>
+              </button>
+            </div>
+          </details>
+        </div>
+        <div class="sidebar-bottom">
+          <div class="side-info">
+            <span>✧</span>
+            <div>
+              <strong>Весь рынок в фокусе</strong>
+              <p>Данные и движение цен в одном месте.</p>
+            </div>
+          </div>
+          <div class="side-footer">
+            <span class="avatar">M</span
+            ><span
+              ><strong>Market Pulse</strong
+              ><small>Ваш рыночный терминал</small></span
+            ><span class="footer-dots">···</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main chart-main">
+        <header class="terminal-header">
+          <div class="terminal-title">
+            <button
+              id="chartSidebar"
+              class="square-btn"
+              aria-label="Свернуть меню"
+              aria-expanded="true"
+            >
+              ☰
+            </button>
+            <h1>Графики <span>Market Pulse</span></h1>
+          </div>
+          <div
+            class="engine-switch"
+            role="group"
+            aria-label="Графический движок"
+          >
+            <button data-engine="pulse" aria-pressed="true">Market Pulse</button
+            ><button data-engine="tradingview" aria-pressed="false">
+              TradingView
+            </button>
+          </div>
+          <div class="header-chart-actions">
+            <button
+              id="chartFit"
+              class="square-btn"
+              title="Вся история"
+              aria-label="Показать всю историю"
+            >
+              ⊡</button
+            ><button
+              id="chartFullscreen"
+              class="square-btn"
+              title="Полный экран"
+              aria-label="Полноэкранный режим"
+            >
+              ⛶
+            </button>
+          </div>
+          <a class="mobile-home" href="/">Обзор рынка</a>
+        </header>
+        <nav class="terminal-mobile-nav" aria-label="Разделы">
+          <a href="/">Обзор</a><a href="/charts" aria-current="page">Графики</a
+          ><a href="/liquidity">Ликвидность</a><a href="/news">Новости</a>
+        </nav>
+        <section
+          class="terminal-workspace"
+          id="chartWorkspace"
+          aria-label="Технический анализ"
+        >
+          <div class="terminal-controls">
+            <button
+              id="chartExitFullscreen"
+              class="square-btn"
+              aria-label="Выйти из полного экрана"
+              title="Выйти из полного экрана"
+            >
+              ×
+            </button>
+            <form id="pairForm" class="pair-form">
+              <label class="sr-only" for="terminalPair">Торговая пара</label
+              ><input
+                id="terminalPair"
+                value="BTCUSD"
+                maxlength="24"
+                autocomplete="off"
+                spellcheck="false"
+                pattern="[A-Za-z0-9]{4,24}"
+                required
+                aria-describedby="chartMessage"
+              /><button type="submit">Открыть</button>
+            </form>
+            <label class="sr-only" for="terminalExchange">Биржа</label
+            ><select id="terminalExchange">
+              <option value="kraken">Kraken · Spot</option>
+              <option value="binance">Binance · Spot</option>
+              <option value="bybit">Bybit · Spot</option>
+            </select>
+            <div class="timeframes" role="group" aria-label="Таймфрейм">
+              <button data-timeframe="1m" aria-pressed="false">1m</button
+              ><button data-timeframe="5m" aria-pressed="false">5m</button
+              ><button data-timeframe="15m" aria-pressed="false">15m</button
+              ><button data-timeframe="30m" aria-pressed="false">30m</button
+              ><button data-timeframe="1H" aria-pressed="true">1H</button
+              ><button data-timeframe="4H" aria-pressed="false">4H</button
+              ><button data-timeframe="12H" aria-pressed="false">12H</button
+              ><button data-timeframe="1D" aria-pressed="false">1D</button
+              ><button data-timeframe="1W" aria-pressed="false">1W</button>
+            </div>
+            <label class="sr-only" for="terminalType">Тип графика</label
+            ><select id="terminalType">
+              <option value="candles">Свечи</option>
+              <option value="line">Линия</option>
+            </select>
+          </div>
+          <div class="terminal-indicators" id="pulseTools">
+            <details id="chartToolsDetails" open>
+              <summary>Инструменты анализа</summary>
+              <div class="analysis-controls">
+                <div
+                  class="indicator-toggles"
+                  role="group"
+                  aria-label="Индикаторы"
+                >
+                  <button data-indicator="EMA" aria-pressed="false">EMA</button
+                  ><button data-indicator="SMA" aria-pressed="false">SMA</button
+                  ><button data-indicator="RSI" aria-pressed="false">RSI</button
+                  ><button data-indicator="MACD" aria-pressed="false">
+                    MACD</button
+                  ><button data-indicator="VWAP" aria-pressed="false">
+                    VWAP
+                  </button>
+                </div>
+                <span class="toolbar-divider"></span>
+                <div
+                  class="drawing-tools"
+                  role="group"
+                  aria-label="Инструменты рисования"
+                >
+                  <button data-tool="cursor" aria-pressed="true">Курсор</button
+                  ><button data-tool="horizontal" aria-pressed="false">
+                    Уровень</button
+                  ><button data-tool="trend" aria-pressed="false">Тренд</button
+                  ><button data-tool="measure" aria-pressed="false">
+                    Измерить</button
+                  ><button id="drawingUndo" title="Удалить последний рисунок">
+                    Отменить рисунок
+                  </button>
+                </div>
+              </div>
+            </details>
+          </div>
+          <div class="chart-readout">
+            <div>
+              <strong id="readoutSymbol">BTC / USD</strong
+              ><span id="ohlcReadout">Ожидание данных</span>
+            </div>
+            <span id="chartFeedStatus" role="status">Подключение</span>
+          </div>
+          <div
+            class="chart-message"
+            id="chartMessage"
+            role="status"
+            hidden
+          ></div>
+          <div class="terminal-canvas" id="terminalCanvas">
+            <div class="chart-placeholder">Загрузка Market Pulse Chart…</div>
+          </div>
+          <div class="terminal-bottom">
+            <span id="chartMethod"
+              >Spot · объём в базовом активе · время UTC · последняя свеча не
+              завершена</span
+            ><button id="chartRetry">Обновить</button
+            ><a
+              href="https://www.tradingview.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Charts powered by TradingView Lightweight Charts™</a
+            >
+          </div>
+        </section>
+      </main>
+    </div>
+    <script src="/shell.js"></script>
+    <script src="/chart-math.js"></script>
+    <script src="/chart-engine.js"></script>
+    <script src="/market-feed.js"></script>
+    <script src="/charts.js"></script>
+  </body>
+</html>
