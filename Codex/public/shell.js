@@ -60,42 +60,27 @@
       '<span class="brand-mark">' +
       pulseMark +
       "</span><span><strong>market</strong>pulse</span>";
-  const nav = aside.querySelector("nav"),
-    overview = nav.querySelector("a");
-  if (overview) {
-    overview.href = "/";
-    overview.innerHTML = icon("overview") + "<span>Обзор рынка</span>";
+  const nav = aside.querySelector("nav"), current = location.pathname;
+  function buildNav() {
+    const model=window.MPNav;if(!model)return;
+    let pinned=[],closed=[];
+    try{pinned=JSON.parse(localStorage.getItem('mp-pinned-sections')||'[]');closed=JSON.parse(localStorage.getItem('mp-closed-categories')||'[]')}catch{}
+    const navIcon=(id)=>icon(paths[id]?id:id==='liquidity'?'depth':id==='favorites'?'star':id==='calendar'?'calendar':'charts');
+    const item=([id,label,href],pin=true)=>`<div class="nav-row"><a class="nav-item ${id==='charts'?'nav-charts':''} ${(location.pathname+location.hash===href || href===current && !location.hash)?'active':''}" href="${href}" ${(href===current&&!location.hash)?'aria-current="page"':''}>${navIcon(id)}<span>${label}</span></a>${pin?`<button class="nav-pin" data-pin="${id}" aria-label="Закрепить ${label}" aria-pressed="${pinned.includes(id)}">☆</button>`:''}</div>`;
+    nav.innerHTML=`<div class="nav-pinned">${model.items.filter(i=>pinned.includes(i[0])).map(i=>item(i,false)).join('')}</div>`+model.groups.map(([title,items],i)=>`<details class="nav-category" data-category="${i}" ${closed.includes(i)?'':'open'}><summary>${title}</summary>${items.map(x=>item(x)).join('')}</details>`).join('');
+    nav.querySelectorAll('[data-pin]').forEach(b=>b.onclick=()=>{const id=b.dataset.pin;pinned=pinned.includes(id)?pinned.filter(x=>x!==id):[...pinned,id];localStorage.setItem('mp-pinned-sections',JSON.stringify(pinned));buildNav()});
+    nav.querySelectorAll('details').forEach(d=>d.ontoggle=()=>{closed=[...nav.querySelectorAll('details:not([open])')].map(x=>Number(x.dataset.category));localStorage.setItem('mp-closed-categories',JSON.stringify(closed))});
   }
-  if (!nav.querySelector('a[href="/charts"]')) {
-    const a = document.createElement("a");
-    a.href = "/charts";
-    a.className = "nav-item nav-charts";
-    a.innerHTML = icon("charts") + "<span>Графики</span>";
-    overview?.after(a);
+  function search(){
+    if(!window.MPNav)return;
+    let dialog=document.querySelector('#commandPalette');
+    if(!dialog){dialog=document.createElement('dialog');dialog.id='commandPalette';dialog.className='search-dialog';dialog.innerHTML='<button type="button" aria-label="Закрыть поиск">×</button><h2>Быстрый переход</h2><input aria-label="Поиск актива или инструмента" placeholder="BTC, ликвидность, журнал…"><div class="search-results"></div>';document.body.append(dialog);dialog.querySelector('button').onclick=()=>dialog.close();const input=dialog.querySelector('input');const render=()=>{const q=input.value.toLowerCase();const list=[...MPNav.items.map(i=>[i[1],i[2]]),...MPNav.assets.map(a=>[a,'/charts?exchange=kraken&symbol='+a+'USD'])];dialog.querySelector('.search-results').replaceChildren(...list.filter(x=>x[0].toLowerCase().includes(q)).map(([label,href])=>{const a=document.createElement('a');a.href=href;a.textContent=label;return a}))};input.oninput=render;render()}
+    dialog.showModal();dialog.querySelector('input').focus();
   }
-  for (const [href, name, label] of [
-    ["/charts", "charts", "Графики"],
-    ["/liquidity", "depth", "Ликвидность"],
-    ["/news", "news", "Новости"],
-  ]) {
-    const a = nav.querySelector(`a[href="${href}"]`);
-    if (a) {
-      a.innerHTML = icon(name) + `<span>${label}</span>`;
-      if (name === "charts") a.classList.add("nav-charts");
-    }
-  }
-  const calendar = document.createElement("a");
-  calendar.href = "/news#calendar";
-  calendar.className = "nav-item";
-  calendar.innerHTML = icon("calendar") + "<span>Календарь</span>";
-  nav.append(calendar);
-  const current = location.pathname;
-  for (const a of nav.querySelectorAll("a")) {
-    const active = a.getAttribute("href") === current && !a.hash;
-    a.classList.toggle("active", active);
-    if (active) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  }
+  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}});
+  document.querySelector('#globalSearch')?.addEventListener('click',search);
+  if(window.MPNav)buildNav();else{const script=document.createElement('script');script.src='/navigation.js';script.onload=buildNav;document.head.append(script)}
+  if(!document.querySelector('link[href="/expansion.css"]')){const css=document.createElement('link');css.rel='stylesheet';css.href='/expansion.css';document.head.append(css)}
   if (current !== "/") {
     document
       .querySelector("#sideFavorites")

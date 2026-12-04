@@ -1,0 +1,20 @@
+export const $=(s)=>document.querySelector(s);
+export const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export const fmt=(n,d=2)=>n===null||n===undefined||!Number.isFinite(Number(n))?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:d});
+export const store={get(k,f){try{return JSON.parse(localStorage.getItem('mp-'+k))??f}catch{return f}},set(k,v){localStorage.setItem('mp-'+k,JSON.stringify(v))}};
+export const ctx=MPNav.context(location.search);
+export const content=$('#toolContent');
+export const status=(s)=>`<p class="tool-status">${esc(s)}</p>`;
+export const table=(heads,rows)=>`<div class="table-scroll"><table class="tool-table"><thead><tr>${heads.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${heads.length}">Нет наблюдаемых данных по выбранным условиям</td></tr>`}</tbody></table></div>`;
+export const row=values=>'<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+export const link=(route,asset=ctx.asset,extra={})=>route+'?'+new URLSearchParams({...ctx,asset,...extra});
+export async function api(path,options){const r=await fetch(path,{...options,signal:AbortSignal.timeout(20000)});const data=await r.json();if(!r.ok)throw new Error(data.error||`HTTP ${r.status}`);return data}
+export function error(e){content.innerHTML=`<p class="tool-error">${esc(e.message)}. <button onclick="location.reload()">Повторить</button></p>`}
+export async function script(src){if(document.querySelector(`script[src="${src}"]`))return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.onload=resolve;s.onerror=()=>reject(new Error('Не удалось загрузить '+src));document.head.append(s)})}
+export function actions(asset=ctx.asset){return [['/charts','График'],['/liquidity','Ликвидность'],['/orderflow','Order Flow'],['/structure','Структура'],['/#derivativesSection','Деривативы'],['/alerts','Уведомление'],['/intelligence','AI-анализ']].map(([p,t])=>`<a href="${p.includes('#')?p:link(p,asset,p==='/charts'?{symbol:asset+(ctx.exchange==='kraken'?'USD':'USDT')}:{})}">${t}</a>`).join('')+`<button data-favorite="${asset}">☆ ${asset}</button>`}
+const route=location.pathname.slice(1),item=MPNav.items.find(i=>i[0]===route);document.title=(item?.[1]||'Инструменты')+' — Market Pulse';$('#pageTitle').textContent=item?.[1]||'Инструменты';
+$('#contextControls').innerHTML=`<label>Актив <select id="contextAsset">${MPNav.assets.map(a=>`<option ${a===ctx.asset?'selected':''}>${a}</option>`).join('')}</select></label><label>Биржа <select id="contextExchange">${['kraken','binance','bybit','hyperliquid','okx'].map(a=>`<option ${a===ctx.exchange?'selected':''}>${a}</option>`).join('')}</select></label><label>Таймфрейм <select id="contextTF">${['1m','5m','15m','30m','1H','4H','12H','1D','1W'].map(a=>`<option ${a===ctx.timeframe?'selected':''}>${a}</option>`).join('')}</select></label>`;
+$('#assetActions').innerHTML=actions();for(const id of ['contextAsset','contextExchange','contextTF'])$('#'+id).onchange=()=>location.href=link(location.pathname,$('#contextAsset').value,{exchange:$('#contextExchange').value,timeframe:$('#contextTF').value});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-favorite]');if(!b)return;let a=store.get('favorite-assets',[]);a=a.includes(b.dataset.favorite)?a.filter(x=>x!==b.dataset.favorite):[...a,b.dataset.favorite];store.set('favorite-assets',a);b.textContent=(a.includes(b.dataset.favorite)?'★ ':'☆ ')+b.dataset.favorite});
+const history=store.get('recent-assets',[]).filter(x=>x!==ctx.asset);store.set('recent-assets',[ctx.asset,...history].slice(0,12));
+try{const mod=await import(`/modules/${route}.js`);await mod.mount()}catch(e){error(e)}
