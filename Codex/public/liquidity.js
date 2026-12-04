@@ -123,6 +123,7 @@
     const book = venue?.book;
     if (!book || !book.bids.length || !book.asks.length) {
       $('#bidTotal').textContent = '—'; $('#askTotal').textContent = '—';
+      $('#bookImbalance').textContent = '—'; $('#bookImbalanceBar').style.width = '50%';
       $('#asks').innerHTML = ''; $('#bids').innerHTML = '';
       $('#bookSpread').textContent = state.data ? 'Стакан этой биржи недоступен' : 'Ожидание данных…';
       return;
@@ -130,8 +131,12 @@
     const bids = book.bids.slice().sort((a,b) => b.price - a.price).slice(0,20);
     const asks = book.asks.slice().sort((a,b) => a.price - b.price).slice(0,20);
     const sum = rows => rows.reduce((total, row) => total + row.price * row.size, 0);
-    $('#bidTotal').textContent = `${format(sum(bids))} ${unit(state.venue)}`;
-    $('#askTotal').textContent = `${format(sum(asks))} ${unit(state.venue)}`;
+    const bidValue = sum(bids), askValue = sum(asks), totalDepth = bidValue + askValue;
+    $('#bidTotal').textContent = `${format(bidValue)} ${unit(state.venue)}`;
+    $('#askTotal').textContent = `${format(askValue)} ${unit(state.venue)}`;
+    const imbalance = totalDepth ? (bidValue - askValue) / totalDepth * 100 : null;
+    $('#bookImbalance').textContent = imbalance === null ? '—' : `${imbalance > 0 ? '+' : ''}${format(imbalance, 1)}%`;
+    $('#bookImbalanceBar').style.width = `${totalDepth ? Math.max(0, Math.min(100, bidValue / totalDepth * 100)) : 50}%`;
     const maximum = Math.max(...bids.map(row => row.price * row.size), ...asks.map(row => row.price * row.size), 1);
     const line = (row, side) => `<div class="book-row ${side}" style="--depth:${Math.min(100, row.price * row.size / maximum * 100).toFixed(2)}%"><span>${price(row.price)}</span><span>${format(row.size, 6)}</span><span>${format(row.price * row.size)}</span></div>`;
     $('#asks').innerHTML = asks.slice().reverse().map(row => line(row, 'sell')).join('');
@@ -174,7 +179,25 @@
     const venuesWithTrades = Object.values(state.data?.venues || {}).filter(venue => Array.isArray(venue.trades)).length;
     $('#tradesEmpty').textContent = !state.data ? 'Загружаем сделки…' : !venuesWithTrades ? 'Сделки временно недоступны.' : `В ${all.length} последних полученных сделках нет операций выше выбранного порога. Попробуйте уменьшить порог.`;
   }
-  function render() { renderBook(); renderClusters(); renderTrades(); }
+  function renderFlow() {
+    const result = FlowCore.analyze(state.data?.venues?.[state.venue]?.trades);
+    const delta = $('#flowDelta');
+    delta.classList.remove('positive', 'negative');
+    if (!result) {
+      delta.textContent = '—'; $('#flowSides').textContent = '—'; $('#flowPoc').textContent = '—'; $('#flowArea').textContent = '—';
+      $('#flowCoverage').textContent = 'Сделки выбранной биржи пока недоступны.';
+      return;
+    }
+    const known = result.buy + result.sell;
+    delta.textContent = known ? `${result.delta > 0 ? '+' : ''}${format(result.delta, 6)} ${state.asset}` : '—';
+    if (known && result.delta !== 0) delta.classList.add(result.delta > 0 ? 'positive' : 'negative');
+    $('#flowSides').textContent = known ? `${format(result.buy, 6)} / ${format(result.sell, 6)} ${state.asset}` : '—';
+    $('#flowPoc').textContent = result.pocLow === result.pocHigh ? `${price(result.pocLow)} ${unit(state.venue)}` : `${price(result.pocLow)} – ${price(result.pocHigh)} ${unit(state.venue)}`;
+    $('#flowArea').textContent = `${price(result.val)} – ${price(result.vah)} ${unit(state.venue)}`;
+    const date = ms => new Date(ms).toLocaleString('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    $('#flowCoverage').textContent = `Выборка: ${result.count} сделок · ${date(result.earliest)} — ${date(result.latest)} · неизвестная сторона: ${format(result.unknown, 6)} ${state.asset} · value area ${format(result.valueAreaShare * 100, 1)}% объёма. Снимок обновляется примерно раз в 15 секунд.`;
+  }
+  function render() { renderBook(); renderClusters(); renderTrades(); renderFlow(); }
   function clearLiquidations(label) {
     document.querySelectorAll('[data-liquidation-period]').forEach(card => {
       card.querySelector('strong').textContent = '—';

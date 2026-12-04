@@ -228,7 +228,8 @@ document.querySelectorAll('[data-preset]').forEach(button => button.addEventList
 }));
 $('#clearSearch').addEventListener('click', () => { $('#search').value = ''; $('#search').focus(); render(); });
 document.addEventListener('keydown', e => {
-  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+  if ((e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) ||
+      (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey) && !e.altKey)) {
     e.preventDefault(); $('#search').focus(); $('#search').scrollIntoView({behavior:'smooth', block:'center'});
   }
   if (e.key === 'Escape' && document.activeElement === $('#search')) { $('#search').value = ''; render(); $('#search').blur(); }
@@ -315,6 +316,70 @@ async function refreshCalendarBrief() {
   } finally { calendarBriefLoading = false; }
 }
 $('#today').textContent = new Date().toLocaleDateString('ru-RU', {day:'numeric', month:'long', year:'numeric'});
+const sidebarToggle = $('#sidebarToggle');
+function updateSidebar() {
+  const collapsed = document.body.classList.contains('sidebar-collapsed');
+  sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+  sidebarToggle.setAttribute('aria-label', collapsed ? 'Открыть боковое меню' : 'Свернуть боковое меню');
+}
+try { document.body.classList.toggle('sidebar-collapsed', localStorage.getItem('mp-sidebar-collapsed') === '1'); } catch {}
+updateSidebar();
+sidebarToggle.addEventListener('click', () => {
+  document.body.classList.toggle('sidebar-collapsed'); updateSidebar();
+  try { localStorage.setItem('mp-sidebar-collapsed', document.body.classList.contains('sidebar-collapsed') ? '1' : '0'); } catch {}
+});
+const derivativesState = {rows:[], limit:25, loading:false, lastAttempt:0, fetchedAt:null};
+function renderDerivatives() {
+  const query = $('#derivativesSearch').value.trim().toLowerCase();
+  const funding = $('#derivativesFunding').value, minimum = Number($('#derivativesOI').value), sort = $('#derivativesSort').value;
+  const rows = derivativesState.rows.filter(row => row.symbol.toLowerCase().includes(query) &&
+    (!minimum || (Number.isFinite(row.openInterestValue) && row.openInterestValue >= minimum)) &&
+    (funding === 'all' || (Number.isFinite(row.funding) && (funding === 'positive' ? row.funding > 0 : funding === 'negative' ? row.funding < 0 : Math.abs(row.funding) >= .01))));
+  const key = sort === 'volume' ? 'volume' : sort === 'oi' ? 'openInterestValue' : sort.startsWith('funding') ? 'funding' : 'change';
+  const ascending = sort.endsWith('Low');
+  rows.sort((a,b) => {
+    if (!Number.isFinite(a[key])) return Number.isFinite(b[key]) ? 1 : 0;
+    if (!Number.isFinite(b[key])) return -1;
+    return ascending ? a[key] - b[key] : b[key] - a[key];
+  });
+  const money = value => Number.isFinite(value) ? `${compact(value) === '—' ? '0' : compact(value)} USDC` : '—';
+  const markPrice = value => Number.isFinite(value) && value > 0 && value < .01
+    ? number(value, Math.min(12, Math.max(6, Math.ceil(-Math.log10(value)) + 3))) : price(value);
+  $('#derivativesRows').innerHTML = rows.slice(0, derivativesState.limit).map(row => `<tr>
+    <td><strong>${escapeHTML(row.symbol)}</strong><small>PERP · USDC</small></td>
+    <td>${markPrice(row.mark)}</td><td class="${cls(row.change)}">${change(row.change)}</td>
+    <td>${money(row.volume)}</td><td>${money(row.openInterestValue)}</td>
+    <td class="${cls(row.funding)}">${Number.isFinite(row.funding) ? `${row.funding >= 0 ? '+' : ''}${number(row.funding, 4)}%` : '—'}</td></tr>`).join('');
+  $('#derivativesEmpty').hidden = rows.length > 0;
+  $('#derivativesEmpty').textContent = derivativesState.loading ? 'Загружаем контракты…' : derivativesState.rows.length ? 'Контракты по выбранным фильтрам не найдены.' : 'Данные Hyperliquid недоступны.';
+  $('#derivativesCount').textContent = `Показано ${Math.min(rows.length, derivativesState.limit)} из ${rows.length}`;
+  $('#derivativesMore').hidden = rows.length <= derivativesState.limit;
+}
+async function refreshDerivatives() {
+  if (derivativesState.loading) return;
+  derivativesState.loading = true; derivativesState.lastAttempt = Date.now();
+  $('#derivativesRefresh').disabled = true;
+  if (!derivativesState.rows.length) renderDerivatives();
+  try {
+    const response = await fetch('/api/derivatives', {cache:'no-store', signal:AbortSignal.timeout(20000)});
+    if (!response.ok) throw new Error('Источник недоступен');
+    const data = await response.json();
+    if (!Array.isArray(data.rows) || !data.rows.length || !Number.isFinite(Date.parse(data.fetchedAt))) throw new Error('Нет данных');
+    derivativesState.rows = data.rows;
+    derivativesState.fetchedAt = data.fetchedAt;
+    const time = new Date(data.fetchedAt).toLocaleString('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    $('#derivativesStatus').textContent = data.stale ? `Нет связи · сохранённый снимок ${time}` : `Снимок ${time}`;
+    $('#derivativesStatus').classList.toggle('warning', Boolean(data.stale));
+  } catch {
+    $('#derivativesStatus').textContent = derivativesState.fetchedAt ? `Нет связи · снимок ${new Date(derivativesState.fetchedAt).toLocaleString('ru-RU')}` : 'Источник недоступен';
+    $('#derivativesStatus').classList.add('warning');
+  } finally {
+    derivativesState.loading = false; derivativesState.lastAttempt = Date.now(); $('#derivativesRefresh').disabled = false; renderDerivatives();
+  }
+}
+['derivativesSearch','derivativesFunding','derivativesOI','derivativesSort'].forEach(id => $(`#${id}`).addEventListener(id === 'derivativesSearch' ? 'input' : 'change', () => { derivativesState.limit = 25; renderDerivatives(); }));
+$('#derivativesMore').addEventListener('click', () => { derivativesState.limit += 25; renderDerivatives(); });
+$('#derivativesRefresh').addEventListener('click', refreshDerivatives);
 const refreshRate = $('#refreshRate');
 try { const saved = localStorage.getItem('mp-refresh-rate'); if (['0','60000','120000','300000'].includes(saved)) refreshRate.value = saved; } catch {}
 function describeRefresh() { $('#refreshDescription').textContent = Number(refreshRate.value) ? `Автообновление: ${Number(refreshRate.value) / 60000} мин` : 'Обновление вручную'; }
@@ -323,6 +388,7 @@ refreshRate.addEventListener('change', () => { describeRefresh(); try { localSto
 function marketTick() {
   const interval = Number(refreshRate.value);
   if (document.visibilityState !== 'hidden' && navigator.onLine !== false && interval && Date.now() - lastMarketAttempt >= interval) refresh();
+  if (document.visibilityState !== 'hidden' && navigator.onLine !== false && interval && Date.now() - derivativesState.lastAttempt >= interval) refreshDerivatives();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') {
@@ -341,6 +407,6 @@ if ('IntersectionObserver' in window) {
   }, {rootMargin:'300px'});
   chartObserver.observe($('#chartSection'));
 } else openChart();
-refresh(); refreshBrief(); refreshCalendarBrief();
+refresh(); refreshDerivatives(); refreshBrief(); refreshCalendarBrief();
 setInterval(marketTick, 5000);
 setInterval(() => { if (document.visibilityState !== 'hidden' && navigator.onLine !== false) { refreshBrief(); refreshCalendarBrief(); } }, 300000);

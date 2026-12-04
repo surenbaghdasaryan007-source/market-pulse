@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { liquidity } = require('./liquidity');
 const { createMarketlightService } = require('./marketlight');
+const { parseHyperliquid } = require('./public/derivatives-core');
 const marketlight = createMarketlightService();
 
 const PORT = Number(process.env.PORT || 3000);
@@ -41,6 +42,8 @@ let cache = null;
 let pending = null;
 let krakenPairsCache = null;
 let krakenSparksCache = null;
+let derivativesCache = null;
+let derivativesPending = null;
 let newsCache = null;
 let newsPending = null;
 let calendarCache = null;
@@ -145,6 +148,27 @@ async function json(url) {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
+async function derivatives() {
+  if (derivativesCache && Date.now() - derivativesCache.time < 60000) return derivativesCache.data;
+  if (!derivativesPending) derivativesPending = (async () => {
+    try {
+      const response = await fetch('https://api.hyperliquid.xyz/info', {
+        method:'POST', headers:{'Content-Type':'application/json', 'Accept':'application/json'},
+        body:JSON.stringify({type:'metaAndAssetCtxs'}), signal:AbortSignal.timeout(9000)
+      });
+      if (!response.ok) throw new Error('Источник недоступен');
+      const rows = parseHyperliquid(await response.json());
+      if (!rows.length) throw new Error('Пустой ответ источника');
+      const data = {rows, fetchedAt:new Date().toISOString(), source:'Hyperliquid', stale:false};
+      derivativesCache = {time:Date.now(), data};
+      return data;
+    } catch (error) {
+      if (derivativesCache) return {...derivativesCache.data, stale:true};
+      throw error;
+    }
+  })().finally(() => { derivativesPending = null; });
+  return derivativesPending;
+}
 async function getCrypto() {
   if (!krakenPairsCache || Date.now() - krakenPairsCache.time >= 6 * 60 * 60 * 1000) {
     try {
@@ -222,6 +246,16 @@ async function markets() {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/derivatives') {
+      try {
+        const data = await derivatives();
+        res.writeHead(200, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
+        return res.end(JSON.stringify(data));
+      } catch {
+        res.writeHead(503, {'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'no-store'});
+        return res.end(JSON.stringify({error:'Данные Hyperliquid временно недоступны'}));
+      }
+    }
     if (url.pathname === '/api/liquidations') {
       const asset = (url.searchParams.get('asset') || 'BTC').toUpperCase();
       const data = await marketlight(asset);
@@ -275,7 +309,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify(data));
     }
-    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
+    const files = { '/': ['index.html','text/html'], '/news': ['news.html','text/html'], '/news.js': ['news.js','text/javascript'], '/liquidity': ['liquidity.html','text/html'], '/liquidity.js': ['liquidity.js','text/javascript'], '/flow-core.js': ['flow-core.js','text/javascript'], '/orderbook-stream.js': ['orderbook-stream.js','text/javascript'], '/translate.js': ['translate.js','text/javascript'], '/app.js': ['app.js','text/javascript'], '/styles.css': ['styles.css','text/css'], '/trader-theme.css': ['trader-theme.css','text/css'] };
     const file = files[url.pathname];
     if (!file) { res.writeHead(404); return res.end('Not found'); }
     const content = await fs.readFile(path.join(root, file[0]));

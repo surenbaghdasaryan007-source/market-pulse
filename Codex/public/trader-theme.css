@@ -74,3 +74,43 @@ h1,h2,h3,h4,.brand,.page-heading,.nav-item,.side-group,.summary-card,.chart-sect
 .filter-disclaimer { margin:0; padding:0 18px 12px; color:#879890; font-size:11px; line-height:1.5; }
 @media(max-width:600px) { .market-map { padding:14px; } .market-map-heading { align-items:flex-start; } .market-map-heading h2 { font-size:18px; } .market-map-grid { grid-template-columns:repeat(auto-fit,minmax(78px,1fr)); } .workspace-tools { padding-inline:12px; } }
 @media(prefers-reduced-motion:reduce) { .map-tile { transition:none; } .map-tile:hover { transform:none; } }
+
+/* Derivatives scanner */
+.derivatives-panel { margin:0 0 20px; border:1px solid #2d3839; border-radius:12px; background:#10171c; overflow:hidden; }
+.derivatives-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:20px 20px 15px; }
+.derivatives-heading h2 { margin:7px 0 4px; font-size:20px; color:#e3e9e6; }
+.derivatives-heading p,.derivatives-method { margin:0; color:#94a19b; font-size:11px; line-height:1.5; }
+.derivatives-status { white-space:nowrap; color:#9dbba8; font:11px "IBM Plex Mono",monospace; }
+.derivatives-status.warning { color:#e0bc7a; }
+.derivatives-controls { display:flex; flex-wrap:wrap; gap:7px; padding:0 20px 14px; }
+.derivatives-controls input,.derivatives-controls select,.derivatives-controls button,.derivatives-footer button { min-width:0; padding:8px 10px; border:1px solid #35413f; border-radius:6px; color:#d8e1dc; background:#19231f; font:12px "IBM Plex Sans","Segoe UI",sans-serif; }
+.derivatives-controls input { flex:1 1 150px; } .derivatives-controls button,.derivatives-footer button { cursor:pointer; }
+.derivatives-controls button:disabled { opacity:.5; cursor:wait; }
+.derivatives-table-wrap { overflow-x:auto; }
+.derivatives-table { width:100%; min-width:760px; border-collapse:collapse; text-align:right; font-variant-numeric:tabular-nums; }
+.derivatives-table th { color:#8d9c96; font-size:10px; font-weight:600; letter-spacing:.035em; padding:10px 16px; background:#151e20; }
+.derivatives-table td { padding:10px 16px; border-top:1px solid #273130; color:#d6dfdb; font:12px "IBM Plex Mono",monospace; white-space:nowrap; }
+.derivatives-table td:first-child,.derivatives-table th:first-child { text-align:left; }
+.derivatives-table td small { color:#83938c; font:10px "IBM Plex Sans",sans-serif; margin-left:8px; }
+.derivatives-table td.positive { color:#86cea0; } .derivatives-table td.negative { color:#df928d; }
+.derivatives-table tbody tr:hover { background:#1a2725; }
+.derivatives-empty { padding:15px 20px; color:#9baaa3; font-size:12px; }
+.derivatives-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; color:#9aa9a2; font-size:11px; }
+.derivatives-method { padding:0 20px 17px; }
+@media(max-width:600px) { .derivatives-heading { flex-direction:column; gap:8px; padding:16px; } .derivatives-controls { padding-inline:16px; } .derivatives-method { padding-inline:16px; } }
+.flow-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 18px; }
+.flow-grid > div { min-width:0; padding:12px; background:#17211f; border:1px solid #30403a; border-radius:7px; }
+.flow-grid span { display:block; color:#93a49b; font-size:10px; letter-spacing:.04em; }
+.flow-grid strong { display:block; margin-top:8px; color:#dfe9e1; font:600 12px "IBM Plex Mono",monospace; overflow-wrap:anywhere; }
+.flow-grid strong.positive { color:#80dca6; } .flow-grid strong.negative { color:#ed918b; }
+@media(max-width:400px) { .flow-grid { grid-template-columns:1fr; } }
+.book-imbalance { padding:0 18px 13px; display:grid; grid-template-columns:1fr auto; align-items:center; gap:7px; }
+.book-imbalance span { color:#91a39a; font-size:9px; letter-spacing:.04em; }
+.book-imbalance strong { color:#d6e3dc; font:600 12px "IBM Plex Mono",monospace; }
+.book-imbalance div { grid-column:1/-1; height:4px; border-radius:5px; background:#a75e62; overflow:hidden; }
+.book-imbalance i { display:block; width:50%; height:100%; background:#80dca6; transition:width .2s; }
+@media(prefers-reduced-motion:reduce) { .book-imbalance i { transition:none; } }
+.sidebar-collapsed .sidebar { display:none; }
+.sidebar-toggle { margin-right:10px; border:1px solid #34403e; border-radius:6px; background:#17211e; color:#afc2b6; padding:5px 7px; cursor:pointer; }
+.sidebar-toggle:focus-visible { outline:2px solid #b6f36a; outline-offset:2px; }
+@media(max-width:700px) { .sidebar-toggle { display:none; } }
