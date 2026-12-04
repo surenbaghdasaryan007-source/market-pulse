@@ -10,7 +10,7 @@
   const query = new URLSearchParams(location.search);
   const state = {
     engine: saved.engine === "tradingview" ? "tradingview" : "pulse",
-    exchange: ["kraken", "binance", "bybit"].includes(
+    exchange: ["kraken", "binance", "bybit", "bingx"].includes(
       query.get("exchange") || saved.exchange,
     )
       ? query.get("exchange") || saved.exchange
@@ -42,6 +42,7 @@
   mobileQuery.addEventListener("change", adaptTools);
   adaptTools();
   normalize();
+  if (state.exchange === "bingx") state.engine = "tradingview";
   function save() {
     try {
       localStorage.setItem("mp-terminal", JSON.stringify(state));
@@ -58,6 +59,8 @@
   function ui() {
     $("#terminalPair").value = state.symbol;
     $("#terminalExchange").value = state.exchange;
+    $('#terminalExchange option[value="bingx"]').disabled =
+      state.engine !== "tradingview";
     $("#terminalType").value = state.type;
     $("#readoutSymbol").textContent =
       `${state.symbol} · ${state.exchange.toUpperCase()}`;
@@ -238,6 +241,12 @@
   document.querySelectorAll("[data-engine]").forEach((b) =>
     b.addEventListener("click", () => {
       if (state.engine === b.dataset.engine) return;
+      if (b.dataset.engine === "pulse" && state.exchange === "bingx") {
+        message(
+          "BingX доступен в TradingView. Для Market Pulse выберите Kraken, Binance или Bybit.",
+        );
+        return;
+      }
       state.engine = b.dataset.engine;
       mount();
     }),
