@@ -1,6 +1,7 @@
 (() => {
   const $ = selector => document.querySelector(selector);
-  const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
+  const params=new URLSearchParams(location.search);
+  const state = { data:null, asset:['BTC','ETH','SOL','XRP','DOGE'].includes(params.get('asset'))?params.get('asset'):'BTC', venue:['kraken','hyperliquid'].includes(params.get('exchange'))?params.get('exchange'):'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
   const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0 };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   function format(value, max = 2) {
@@ -53,6 +54,7 @@
   }
   function startStream() {
     stopStream();
+    if(window.MPData){const generation=stream.generation;stream.venue=state.venue;stream.startedAt=Date.now();const handle={readyState:0,close(){stop()}};stream.socket=handle;const stop=MPData.subscribe({exchange:state.venue,asset:state.asset,kind:'book'},d=>{handle.readyState=d.status==='LIVE'?1:0;if(d.book&&d.status==='LIVE')applyStreamBook(d.book,generation);updateIndicator()});return;}
     if (document.visibilityState === 'hidden' || typeof WebSocket === 'undefined') return;
     const generation = stream.generation;
     const venue = state.venue, asset = state.asset;
