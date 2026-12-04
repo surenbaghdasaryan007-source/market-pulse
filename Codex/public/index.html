@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090d14">
+  <meta name="theme-color" content="#09090F">
   <title>Market Pulse — обзор рынков</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/trader-theme.css">
   <link rel="stylesheet" href="/overview.css">
+  <link rel="stylesheet" href="/terminal.css">
 </head>
 <body class="overview-page">
 <a class="skip-link" href="#screenerSection">Перейти к скринеру</a>
@@ -29,6 +30,11 @@
     <div class="content">
       <div class="page-heading"><div><div class="eyebrow"><span></span> MARKET OVERVIEW</div><h1>Пульс рынка</h1><p>Котировки, движение цен и объёмы — в одном рабочем пространстве.</p></div><div class="heading-right"><div class="date-label">СЕГОДНЯ</div><strong id="today"></strong><span id="updateTime">Ожидание данных</span></div></div>
       <section class="summary" id="summary" aria-label="Обзор ключевых рынков"></section>
+      <section class="overview-chart-panel" aria-label="Обзорный график рынка">
+        <div class="overview-chart-header"><div><div class="eyebrow">MARKET OVERVIEW</div><div class="overview-quote"><h2 id="overviewAsset">Bitcoin</h2><strong id="overviewPrice">—</strong><span id="overviewChange">—</span></div><span class="overview-source" id="overviewSource">Kraken · BTC/USD · спот</span></div><a class="primary-link" id="overviewOpen" href="/charts?exchange=kraken&symbol=BTCUSD">Открыть терминал</a></div>
+        <div class="overview-chart-controls"><div class="overview-assets" role="group" aria-label="Актив обзорного графика"><button data-overview-asset="BTC" aria-pressed="true">BTC</button><button data-overview-asset="ETH" aria-pressed="false">ETH</button><button data-overview-asset="SOL" aria-pressed="false">SOL</button><button data-overview-asset="XRP" aria-pressed="false">XRP</button><button data-overview-asset="DOGE" aria-pressed="false">DOGE</button></div><div class="overview-periods" role="group" aria-label="Период обзорного графика"><button data-overview-period="1D" aria-pressed="true">1Д</button><button data-overview-period="1W" aria-pressed="false">1Н</button><button data-overview-period="1M" aria-pressed="false">1М</button><button data-overview-period="1Y" aria-pressed="false">1Г</button></div></div>
+        <div class="overview-chart-canvas" id="overviewChart"></div><div class="overview-chart-footer"><span id="overviewStatus" role="status">Загрузка истории…</span><span id="overviewHover">Изменение за выбранный период</span><button id="overviewRetry" hidden>Повторить</button><a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Lightweight Charts™</a></div>
+      </section>
       <section class="trading-widgets" id="tradingWidgets" aria-label="Индикаторы крипторынка Kraken"></section>
       <div class="section-heading" id="screenerSection"><div><div class="eyebrow muted">ВАШ ОБЗОР</div><h2>Скринер рынков <span id="totalCount">0</span></h2><p>Крипто — спот Kraken; индексы и Forex — справочные данные, не фьючерсные контракты</p></div><div class="section-note"><span>◉</span> <span id="refreshDescription">Автообновление: 1 мин</span></div></div>
       <section class="panel screener-panel" aria-label="Котировки и фильтры">
@@ -59,19 +65,6 @@
         <div class="derivatives-footer"><span id="derivativesCount"></span><button type="button" id="derivativesMore" hidden>Показать ещё ↓</button></div>
         <p class="derivatives-method">Источник: Hyperliquid, публичный снимок, не поток сделок. Объём за 24 ч — оборот биржи; OI ≈ количество контрактов в базовом активе × mark price, в USDC. Funding — текущая часовая ставка, а не прогноз выплаты. Изменение — mark относительно prevDayPx биржи. Данные могут запаздывать; не инвестиционная рекомендация.</p>
       </section>
-      <section class="chart-section" id="chartSection" aria-label="График криптовалют">
-        <div class="chart-header">
-          <div><div class="eyebrow"><span></span> ТОРГОВЫЙ ГРАФИК</div><h2>График инструмента</h2><p>Свечи, индикаторы и инструменты технического анализа</p></div>
-          <div class="chart-live"><i></i> ADVANCED CHART</div>
-        </div>
-        <div class="chart-controls">
-          <div class="exchange-tabs" role="group" aria-label="Выбор биржи"><button class="exchange active" data-exchange="BINANCE">Binance</button><button class="exchange" data-exchange="BYBIT">Bybit</button><button class="exchange" data-exchange="BINGX">BingX</button></div>
-          <form id="chartForm" class="chart-form"><label for="chartSymbol">ПАРА</label><input id="chartSymbol" value="BTCUSDT" maxlength="24" autocomplete="off" aria-label="Торговая пара, например BTCUSDT"><button type="submit">Открыть график <span>↗</span></button></form>
-        </div>
-        <div class="quick-pairs"><span>БЫСТРЫЙ ВЫБОР</span><button data-pair="BTCUSDT">BTC / USDT</button><button data-pair="ETHUSDT">ETH / USDT</button><button data-pair="SOLUSDT">SOL / USDT</button><button data-pair="XRPUSDT">XRP / USDT</button><button data-pair="BNBUSDT">BNB / USDT</button><span class="chart-tip">Нажмите на криптовалюту в таблице, чтобы открыть её график</span></div>
-        <div id="chartWidget" class="chart-widget"><div class="chart-loading">Загрузка графика TradingView…</div></div>
-        <div class="chart-disclaimer">График предоставлен TradingView. Криптокотировки в таблице — Kraken (или резервный Yahoo Finance), поэтому цены могут отличаться от выбранной биржи. Не все пары доступны на каждой бирже.</div>
-      </section>
       <section class="market-insights" aria-label="Настроение рынка"><div class="insight-intro"><span class="insight-orb">◈</span><div><strong>Настроение рынка</strong><small>По загруженным инструментам</small></div></div><div class="breadth"><div class="breadth-label"><span>Растут <b id="risers">—</b></span><span>Падают <b id="fallers">—</b></span></div><div class="breadth-bar"><span id="breadthFill"></span></div></div><div class="insight-note">Изменение за разные периоды в зависимости от рынка</div></section>
       <div class="briefing-grid">
       <section class="calendar-brief" aria-label="Важные события календаря">
@@ -91,5 +84,7 @@
 </div>
 <script src="/translate.js"></script>
 <script src="/app.js"></script>
+<script src="/chart-engine.js"></script><script src="/market-feed.js"></script><script src="/overview-chart.js"></script>
+<script src="/shell.js"></script>
 </body>
 </html>

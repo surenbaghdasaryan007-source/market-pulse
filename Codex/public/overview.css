@@ -1,9 +1,9 @@
 /* Overview workspace. Scoped to keep the news and liquidity pages independent. */
 .overview-page {
-  --bg: #0b1016;
-  --panel: #111820;
-  --line: #29333e;
-  --muted: #a0adb8;
+  --bg: #09090F;
+  --panel: #11111B;
+  --line: #242433;
+  --muted: #8B8B9E;
   background: var(--bg);
   font-size: 16px;
   line-height: 1.5;
@@ -24,7 +24,7 @@
 .overview-page .nav-item { height: 44px; font-size: 14px; margin-bottom: 4px; }
 .overview-page .nav-item b { display: none; }
 .overview-page .nav-item:hover { background: #19232c; color: var(--text); }
-.overview-page .nav-item.active { background: #243126; color: var(--green); }
+.overview-page .nav-item.active { background: #28203E; color: var(--green); }
 .overview-page .markets-label { margin-top: 28px; }
 .overview-page .side-group summary { font-size: 13px; }
 .overview-page .side-markets button { font-size: 13px; min-height: 44px; }
@@ -78,7 +78,7 @@
 .overview-page .tabs { gap: 24px; }
 .overview-page .tab { min-height: 52px; padding-block: 14px; font-size: 14px; }
 .overview-page .toolbar { display: grid; grid-template-columns: 1fr; padding: 18px 20px 14px; gap: 14px; }
-.overview-page .search-wrap { width: 100%; min-width: 0; max-width: none; height: 44px; background: #0d141c; }
+.overview-page .search-wrap { width: 100%; min-width: 0; max-width: none; height: 44px; background: #0D0D16; }
 .overview-page .search-wrap:focus-within { border-color: var(--green); outline: 1px solid var(--green); }
 .overview-page .search-wrap input { min-width: 0; font-size: 14px; height: 42px; }
 .overview-page .search-wrap input::placeholder { color: #96a4b1; }
@@ -93,21 +93,21 @@
 .overview-page .workspace-tools { padding: 0 20px 14px; gap: 14px; }
 .overview-page .quick-filters { gap: 8px; }
 .overview-page .quick-filters > span { display: none; }
-.overview-page .quick-filters button { min-height: 36px; padding: 6px 10px; font-size: 13px; background: #151e27; border-color: var(--line); color: #b8c4ce; }
-.overview-page .quick-filters button.active { color: #d9f9b6; background: #243126; border-color: #6d9150; }
+.overview-page .quick-filters button { min-height: 36px; padding: 6px 10px; font-size: 13px; background: #181823; border-color: var(--line); color: #A8A8BA; }
+.overview-page .quick-filters button.active { color: #E9DEFF; background: #28203E; border-color: #66518E; }
 .overview-page .refresh-setting { font-size: 11px; }
 .overview-page .refresh-setting select { font-size: 13px; min-height: 36px; }
 .overview-page .filter-disclaimer { color: var(--muted); font-size: 12px; padding-inline: 20px; }
 .overview-page .notice { font-size: 13px; }
 .overview-page .table-scroll { max-height: 620px; scroll-padding-top: 44px; }
 .overview-page .screener-panel table { min-width: 1040px; table-layout: auto; }
-.overview-page .screener-panel th { position: sticky; top: 0; z-index: 10; height: 44px; font-size: 11px; background: #19232e; color: #acbac7; padding: 10px 14px; }
+.overview-page .screener-panel th { position: sticky; top: 0; z-index: 10; height: 44px; font-size: 11px; background: #171723; color: #acbac7; padding: 10px 14px; }
 .overview-page .screener-panel th small { color: var(--muted); font-size: 10px; display: block; }
-.overview-page .screener-panel td { padding: 12px 14px; height: 72px; font-size: 14px; border-color: #25303b; }
+.overview-page .screener-panel td { padding: 12px 14px; height: 72px; font-size: 14px; border-color: #242433; }
 .overview-page .screener-panel th:nth-child(n+3), .overview-page .screener-panel td:nth-child(n+3) { text-align: right; }
 .overview-page .screener-panel th:first-child, .overview-page .screener-panel td:first-child { position: sticky; left: 0; width: 44px; min-width: 44px; padding: 0; background: var(--panel); z-index: 10; }
 .overview-page .screener-panel th:nth-child(2), .overview-page .screener-panel td:nth-child(2) { position: sticky; left: 44px; background: var(--panel); z-index: 10; border-right: 1px solid var(--line); }
-.overview-page .screener-panel th:first-child, .overview-page .screener-panel th:nth-child(2) { z-index: 20; background: #19232e; }
+.overview-page .screener-panel th:first-child, .overview-page .screener-panel th:nth-child(2) { z-index: 20; background: #171723; }
 .overview-page .screener-panel tbody tr:hover td { background: #18242d; }
 .overview-page .screener-panel .favorite { width: 40px; height: 40px; margin: 0 2px; font-size: 22px; }
 .overview-page .favorite:hover { transform: none; }
@@ -121,13 +121,13 @@
 .overview-page .period { font-size: 12px; color: var(--muted); font-family: "IBM Plex Sans", sans-serif; }
 .overview-page .secondary { color: #b7c4cf; }
 .overview-page .panel-footer { font-size: 12px; flex-direction: column; gap: 6px; color: var(--muted); padding: 14px 20px; }
-.overview-page #shown { color: #d6dfe7; font-weight: 500; }
-.overview-page .crypto-more-row td { position: static !important; background: #111a22 !important; }
+.overview-page #shown { color: #F4F4F8; font-weight: 500; }
+.overview-page .crypto-more-row td { position: static !important; background: #11111B !important; }
 .overview-page .crypto-more-row button { font-size: 13px; min-height: 40px; }
 .overview-page .empty { padding: 40px 20px; white-space: normal; }
 .overview-page .empty strong { display: block; color: var(--text); font-size: 18px; }
 .overview-page .empty p { color: var(--muted); font-size: 14px; margin: 8px auto 18px; max-width: 420px; }
-.overview-page .empty button { padding: 10px 16px; font-size: 14px; background: #253626; border: 1px solid #6d9150; border-radius: 6px; color: #d9f9b6; }
+.overview-page .empty button { padding: 10px 16px; font-size: 14px; background: #302047; border: 1px solid #66518E; border-radius: 6px; color: #E9DEFF; }
 .overview-page .table-scroll-hint { font-size: 12px; color: var(--muted); padding: 0 20px 12px; }
 .overview-page .market-map, .overview-page .derivatives-panel, .overview-page .chart-section, .overview-page .market-insights, .overview-page .calendar-brief, .overview-page .news-brief { border-color: var(--line); border-radius: 10px; background: var(--panel); box-shadow: none; }
 .overview-page .market-map { margin-bottom: 28px; }

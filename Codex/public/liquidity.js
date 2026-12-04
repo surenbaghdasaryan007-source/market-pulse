@@ -113,7 +113,7 @@
     const credit = document.createElement('div'); credit.className = 'tradingview-widget-copyright';
     const link = document.createElement('a'); link.href = 'https://www.tradingview.com/'; link.target = '_blank'; link.rel = 'noopener noreferrer nofollow'; link.textContent = 'Графики от TradingView'; credit.append(link);
     const script = document.createElement('script'); script.async = true; script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-    script.textContent = JSON.stringify({autosize:true,symbol,interval:'60',timezone:'exchange',theme:'dark',style:'1',locale:'ru',backgroundColor:'#101620',gridColor:'rgba(42,52,65,.35)',allow_symbol_change:true,hide_side_toolbar:false,withdateranges:true});
+    script.textContent = JSON.stringify({autosize:true,symbol,interval:'60',timezone:'exchange',theme:'dark',style:'1',locale:'ru',backgroundColor:'#11111B',gridColor:'#242433',allow_symbol_change:true,hide_side_toolbar:false,withdateranges:true});
     container.append(widget, credit, script); box.append(container);
   }
   function renderBook() {
@@ -124,7 +124,7 @@
     if (!book || !book.bids.length || !book.asks.length) {
       $('#bidTotal').textContent = '—'; $('#askTotal').textContent = '—';
       $('#bookImbalance').textContent = '—'; $('#bookImbalanceBar').style.width = '50%';
-      $('#asks').innerHTML = ''; $('#bids').innerHTML = '';
+      $('#asks').innerHTML = ''; $('#bids').innerHTML = ''; $('#depthHeatmap').textContent='Ожидаем стакан выбранной биржи…';
       $('#bookSpread').textContent = state.data ? 'Стакан этой биржи недоступен' : 'Ожидание данных…';
       return;
     }
@@ -141,6 +141,8 @@
     const line = (row, side) => `<div class="book-row ${side}" style="--depth:${Math.min(100, row.price * row.size / maximum * 100).toFixed(2)}%"><span>${price(row.price)}</span><span>${format(row.size, 6)}</span><span>${format(row.price * row.size)}</span></div>`;
     $('#asks').innerHTML = asks.slice().reverse().map(row => line(row, 'sell')).join('');
     $('#bids').innerHTML = bids.map(row => line(row, 'buy')).join('');
+    const heatRows=[...asks.slice(0,12).reverse().map(r=>({...r,side:'sell'})),...bids.slice(0,12).map(r=>({...r,side:'buy'}))];
+    $('#depthHeatmap').innerHTML=heatRows.map(r=>`<div class="depth-heatmap-row ${r.side}" title="${r.side==='buy'?'Покупка':'Продажа'} · ${price(r.price)} · ${format(r.price*r.size)} ${unit(state.venue)}"><span>${price(r.price)}</span><i style="width:${Math.max(1,r.price*r.size/maximum*100).toFixed(2)}%"></i><span>${format(r.price*r.size)}</span></div>`).join('');
     const spread = asks[0].price - bids[0].price, mid = (asks[0].price + bids[0].price) / 2;
     $('#bookSpread').textContent = `Спред ${price(spread)} ${unit(state.venue)} · ${format(mid ? spread / mid * 100 : 0, 3)}%`;
   }

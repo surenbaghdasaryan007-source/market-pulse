@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090d14">
+  <meta name="theme-color" content="#09090F">
   <title>Ликвидность и стакан — Market Pulse</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/trader-theme.css">
+  <link rel="stylesheet" href="/terminal.css">
 </head>
 <body class="liquidity-page">
   <header class="news-page-header"><a class="news-page-brand" href="/">✳ <strong>market</strong>pulse</a><nav class="liquidity-nav"><a href="/news">Новости</a><a class="news-back" href="/">← К скринеру</a></nav></header>
@@ -26,6 +27,7 @@
     <section class="liquidity-layout">
       <div class="liquidity-main">
         <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">TRADINGVIEW</div><h2>График инструмента</h2></div><span id="chartMarket" class="market-chip">—</span></div><div id="liquidityChart" class="liquidity-chart"><div class="chart-loading">Загружаем график…</div></div><p class="panel-hint">График предоставлен TradingView; отображение зависит от доступности символа у провайдера.</p></section>
+        <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">DEPTH HEATMAP · SNAPSHOT</div><h2>Карта глубины</h2><p>Интенсивность текущих лимитных заявок выбранной биржи</p></div></div><div id="depthHeatmap" class="depth-heatmap"></div><p class="panel-hint">До 20 уровней с каждой стороны. Цвет и длина показывают стоимость заявок, не вероятность исполнения. Это текущий снимок, а не историческая тепловая карта.</p></section>
         <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">ORDER BOOK CLUSTERS</div><h2>Скопления заявок</h2><p>Крупнейшие ценовые уровни в полученном снимке стакана</p></div></div><div id="clusters" class="liquidity-clusters"></div><p class="panel-hint">Это текущие лимитные заявки, а не DeFi-пулы, история ордеров или карта ликвидаций. Заявки могут быть сняты до исполнения.</p></section>
         <section class="liquidity-panel"><div class="liquidity-panel-heading"><div><div class="eyebrow muted">EXECUTED TRADES · SAMPLE</div><h2>Поток сделок и профиль объёма</h2><p>Только выбранная биржа · последние доступные исполнения</p></div></div>
           <div class="flow-grid"><div><span>DELTA · ОБЪЁМ АКТИВА</span><strong id="flowDelta">—</strong></div><div><span>ПОКУПКИ / ПРОДАЖИ</span><strong id="flowSides">—</strong></div><div><span>POC · ЦЕНОВОЙ ИНТЕРВАЛ</span><strong id="flowPoc">—</strong></div><div><span>VALUE AREA · VAL — VAH</span><strong id="flowArea">—</strong></div></div>
@@ -45,5 +47,6 @@
   <script src="/orderbook-stream.js"></script>
   <script src="/flow-core.js"></script>
   <script src="/liquidity.js"></script>
+<script src="/shell.js"></script>
 </body>
 </html>

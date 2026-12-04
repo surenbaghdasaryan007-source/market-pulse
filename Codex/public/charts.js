@@ -1,0 +1,332 @@
+(function () {
+  const $ = (s) => document.querySelector(s),
+    allowedTF = ["1m", "5m", "15m", "30m", "1H", "4H", "12H", "1D", "1W"];
+  let saved = {};
+  try {
+    const value = JSON.parse(localStorage.getItem("mp-terminal") || "{}");
+    if (value && typeof value === "object" && !Array.isArray(value))
+      saved = value;
+  } catch {}
+  const query = new URLSearchParams(location.search);
+  const state = {
+    engine: saved.engine === "tradingview" ? "tradingview" : "pulse",
+    exchange: ["kraken", "binance", "bybit"].includes(
+      query.get("exchange") || saved.exchange,
+    )
+      ? query.get("exchange") || saved.exchange
+      : "kraken",
+    symbol: query.get("symbol") || saved.symbol || "BTCUSD",
+    timeframe: allowedTF.includes(saved.timeframe) ? saved.timeframe : "1H",
+    type: saved.type === "line" ? "line" : "candles",
+    indicators: Array.isArray(saved.indicators)
+      ? saved.indicators.filter((v) =>
+          ["EMA", "SMA", "RSI", "MACD", "VWAP"].includes(v),
+        )
+      : [],
+  };
+  let engine = null,
+    feed = null,
+    generation = 0,
+    tool = "cursor";
+  function normalize() {
+    state.symbol = String(state.symbol)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
+    const base = state.symbol.replace(/(USDT|USD)$/, "");
+    state.symbol = base + (state.exchange === "kraken" ? "USD" : "USDT");
+  }
+  const mobileQuery = window.matchMedia("(max-width:700px)");
+  const adaptTools = () => {
+    $("#chartToolsDetails").open = !mobileQuery.matches;
+  };
+  mobileQuery.addEventListener("change", adaptTools);
+  adaptTools();
+  normalize();
+  function save() {
+    try {
+      localStorage.setItem("mp-terminal", JSON.stringify(state));
+    } catch {}
+  }
+  function message(text) {
+    $("#chartMessage").hidden = !text;
+    $("#chartMessage").textContent = text;
+  }
+  const effectiveIndicators = () =>
+    state.indicators.filter(
+      (v) => v !== "VWAP" || !["1D", "1W"].includes(state.timeframe),
+    );
+  function ui() {
+    $("#terminalPair").value = state.symbol;
+    $("#terminalExchange").value = state.exchange;
+    $("#terminalType").value = state.type;
+    $("#readoutSymbol").textContent =
+      `${state.symbol} · ${state.exchange.toUpperCase()}`;
+    $('[data-engine="pulse"]').setAttribute(
+      "aria-pressed",
+      String(state.engine === "pulse"),
+    );
+    $('[data-engine="tradingview"]').setAttribute(
+      "aria-pressed",
+      String(state.engine === "tradingview"),
+    );
+    document
+      .querySelectorAll("[data-timeframe]")
+      .forEach((b) =>
+        b.setAttribute(
+          "aria-pressed",
+          String(b.dataset.timeframe === state.timeframe),
+        ),
+      );
+    document
+      .querySelectorAll("[data-indicator]")
+      .forEach((b) =>
+        b.setAttribute(
+          "aria-pressed",
+          String(effectiveIndicators().includes(b.dataset.indicator)),
+        ),
+      );
+    const vwap = $('[data-indicator="VWAP"]');
+    vwap.disabled = ["1D", "1W"].includes(state.timeframe);
+    vwap.title = vwap.disabled
+      ? "Сессионный VWAP доступен на внутридневных таймфреймах"
+      : "VWAP · сброс в 00:00 UTC";
+    $("#pulseTools").hidden = state.engine !== "pulse";
+    $("#chartFit").hidden = state.engine !== "pulse";
+    $("#chartMethod").textContent =
+      state.engine === "pulse"
+        ? "Spot · объём в базовом активе · UTC · последняя свеча не завершена"
+        : "График TradingView · выбранная биржа и пара";
+  }
+  const price = MPChart.fmt;
+  function readout(c) {
+    if (!c) return;
+    $("#ohlcReadout").textContent =
+      `O ${price(c.open)}  H ${price(c.high)}  L ${price(c.low)}  C ${price(c.close)}  V ${price(c.volume)}`;
+  }
+  async function mount() {
+    const token = ++generation;
+    feed?.stop();
+    feed = null;
+    engine?.destroy();
+    engine = null;
+    const host = $("#terminalCanvas");
+    host.replaceChildren();
+    message("");
+    ui();
+    save();
+    $("#ohlcReadout").textContent = "";
+    $("#chartFeedStatus").textContent = "Загрузка…";
+    host.setAttribute("aria-busy", "true");
+    if (state.engine === "tradingview") {
+      const container = document.createElement("div");
+      container.className = "tradingview-widget-container";
+      container.style.cssText = "height:100%;width:100%";
+      const widget = document.createElement("div");
+      widget.className = "tradingview-widget-container__widget";
+      widget.style.cssText = "height:100%;width:100%";
+      const script = document.createElement("script");
+      script.src =
+        "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+      script.async = true;
+      const interval = {
+        "1m": "1",
+        "5m": "5",
+        "15m": "15",
+        "30m": "30",
+        "1H": "60",
+        "4H": "240",
+        "12H": "720",
+        "1D": "D",
+        "1W": "W",
+      }[state.timeframe];
+      script.textContent = JSON.stringify({
+        autosize: true,
+        symbol: `${state.exchange.toUpperCase()}:${state.symbol}`,
+        interval,
+        timezone: "Etc/UTC",
+        theme: "dark",
+        style: state.type === "line" ? "2" : "1",
+        locale: "ru",
+        backgroundColor: "#11111B",
+        gridColor: "#242433",
+        allow_symbol_change: false,
+        hide_side_toolbar: false,
+        withdateranges: true,
+        support_host: "https://www.tradingview.com",
+      });
+      script.onerror = () => {
+        if (token === generation)
+          message(
+            "TradingView не загрузился. Повторите запрос или переключитесь на Market Pulse.",
+          );
+      };
+      container.append(widget, script);
+      host.append(container);
+      $("#chartFeedStatus").textContent = "Внешний график · TradingView";
+      host.setAttribute("aria-busy", "false");
+      return;
+    }
+    try {
+      await MPChart.load();
+      if (token !== generation) return;
+      engine = MPChart.create(host, {
+        storageKey: `mp-draw:${state.exchange}:${state.symbol}:${state.timeframe}`,
+        onHover: readout,
+      });
+      engine.setMode(state.type);
+      engine.indicators(effectiveIndicators());
+      engine.setTool(tool);
+      feed = MPFeed.start({
+        ...state,
+        onData(rows) {
+          if (token !== generation) return;
+          engine.setData(rows);
+          host.setAttribute("aria-busy", "false");
+        },
+        onStatus(kind, text) {
+          if (token !== generation) return;
+          $("#chartFeedStatus").textContent = text;
+          $("#chartFeedStatus").dataset.state = kind;
+          host.setAttribute("aria-busy", String(kind === "loading"));
+          if (kind === "error") message(text);
+          else
+            message(
+              tool === "cursor"
+                ? ""
+                : tool === "horizontal"
+                  ? "Уровень: нажмите на нужную цену на графике."
+                  : "Выберите две точки на графике. Объекты сохраняются для этой пары и таймфрейма.",
+            );
+        },
+      });
+    } catch (e) {
+      if (token === generation) {
+        message(e.message);
+        host.setAttribute("aria-busy", "false");
+      }
+    }
+  }
+  $("#pairForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const value = $("#terminalPair").value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,24}$/.test(value)) {
+      message("Введите пару, например BTCUSD или ETHUSDT.");
+      return;
+    }
+    state.symbol = value;
+    normalize();
+    mount();
+  });
+  $("#terminalExchange").addEventListener("change", () => {
+    state.exchange = $("#terminalExchange").value;
+    normalize();
+    mount();
+  });
+  $("#terminalType").addEventListener("change", () => {
+    state.type = $("#terminalType").value;
+    save();
+    if (state.engine === "pulse") engine?.setMode(state.type);
+    else mount();
+  });
+  document.querySelectorAll("[data-timeframe]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (state.timeframe === b.dataset.timeframe) return;
+      state.timeframe = b.dataset.timeframe;
+      mount();
+    }),
+  );
+  document.querySelectorAll("[data-engine]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (state.engine === b.dataset.engine) return;
+      state.engine = b.dataset.engine;
+      mount();
+    }),
+  );
+  document.querySelectorAll("[data-indicator]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const name = b.dataset.indicator;
+      state.indicators = state.indicators.includes(name)
+        ? state.indicators.filter((v) => v !== name)
+        : [...state.indicators, name];
+      engine?.indicators(effectiveIndicators());
+      ui();
+      save();
+    }),
+  );
+  function setTool(value) {
+    tool = value;
+    engine?.setTool(value);
+    document
+      .querySelectorAll("[data-tool]")
+      .forEach((b) =>
+        b.setAttribute("aria-pressed", String(b.dataset.tool === value)),
+      );
+    message(
+      value === "cursor"
+        ? ""
+        : value === "horizontal"
+          ? "Уровень: нажмите на нужную цену на графике."
+          : "Выберите две точки на графике.",
+    );
+  }
+  document
+    .querySelectorAll("[data-tool]")
+    .forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  $("#terminalCanvas").addEventListener("drawingcomplete", () =>
+    setTool("cursor"),
+  );
+  $("#drawingUndo").addEventListener("click", () => engine?.undo());
+  $("#chartFit").addEventListener("click", () => engine?.fit());
+  $("#chartRetry").addEventListener("click", () => {
+    if (feed) feed.refresh();
+    else mount();
+  });
+  $("#chartFullscreen").addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if ($("#chartWorkspace").requestFullscreen)
+        await $("#chartWorkspace").requestFullscreen();
+      else {
+        $("#chartWorkspace").classList.toggle("expanded-chart");
+        $("#chartFullscreen").setAttribute(
+          "aria-pressed",
+          String($("#chartWorkspace").classList.contains("expanded-chart")),
+        );
+      }
+    } catch {
+      message("Браузер не разрешил полный экран. Можно свернуть боковое меню.");
+    }
+  });
+  $("#chartExitFullscreen").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    $("#chartWorkspace").classList.remove("expanded-chart");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      setTool("cursor");
+      $("#chartWorkspace").classList.remove("expanded-chart");
+    }
+  });
+  $("#chartSidebar").addEventListener("click", () => {
+    document.body.classList.toggle("sidebar-collapsed");
+    try {
+      localStorage.setItem(
+        "mp-sidebar-collapsed",
+        document.body.classList.contains("sidebar-collapsed") ? "1" : "0",
+      );
+    } catch {}
+    $("#chartSidebar").setAttribute(
+      "aria-expanded",
+      String(!document.body.classList.contains("sidebar-collapsed")),
+    );
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) mount();
+  });
+  window.addEventListener("pagehide", () => {
+    generation++;
+    feed?.stop();
+    engine?.destroy();
+  });
+  mount();
+})();
