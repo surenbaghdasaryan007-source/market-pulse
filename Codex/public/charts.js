@@ -10,7 +10,7 @@
   const query = new URLSearchParams(location.search);
   const state = {
     engine: saved.engine === "tradingview" ? "tradingview" : "pulse",
-    exchange: ["kraken", "binance", "bybit", "bingx"].includes(
+    exchange: ["kraken", "binance", "bybit", "okx", "bitget", "bingx"].includes(
       query.get("exchange") || saved.exchange,
     )
       ? query.get("exchange") || saved.exchange
@@ -582,7 +582,7 @@
       if (state.engine === b.dataset.engine) return;
       if (b.dataset.engine === "pulse" && state.exchange === "bingx") {
         message(
-          "BingX доступен в TradingView. Для Market Pulse выберите Kraken, Binance или Bybit.",
+          "BingX доступен в TradingView. Для Market Pulse выберите Kraken, Binance, Bybit, OKX или Bitget.",
         );
         return;
       }
