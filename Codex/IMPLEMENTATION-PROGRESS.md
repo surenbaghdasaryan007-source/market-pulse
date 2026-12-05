@@ -177,3 +177,9 @@ Still outstanding: the complete ICT taxonomy (internal/external hierarchy, mitig
 ### Follow-up validation checkpoint
 
 Expanded suite: **62 passed / 0 failed (5.1s)**. Authored main/style/UI files remain byte-identical to prior published baseline. Browser rerun includes CSV downloads and actual running Web Audio state, not just visible buttons. Verified-model calendar and restricted Bitcoin flow have explicit coverage limitations. This continuation's summary is in `FOLLOW-UP-REPORT.md`.
+
+### Production source recovery
+
+PR #10 deployed successfully (`f2441c9`), but production verification found Aptos Foundation HTTP 429 from Render. Binance PoR + Bitcoin explorer returned HTTP 200. Added an auditable official-document fact snapshot (captured 2026-12-05 10:53 UTC, SHA-256 retained) for temporary fetch failures only. The calendar displays **STALE**, original verification time and the HTTP error. No market quote is fabricated; market fields keep separate freshness. A successful response with changed allocation/vesting rules still blocks the model; snapshot older than 30 days is rejected. Source checks and market fields are cached separately across year filters to reduce requests.
+
+Validation: **63 tests pass**, including blocked source, changed document and expired snapshot. Chromium with only the official-document HTTP429 simulated verified STALE text, year switching, CSV and mobile without mocking market/explorer values. Remaining production flow and native historical chart checks are repeated after the recovery deploy.

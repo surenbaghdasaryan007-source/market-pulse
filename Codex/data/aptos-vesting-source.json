@@ -1,0 +1,13 @@
+{
+  "source": "https://aptosfoundation.org/currents/aptos-tokenomics-overview",
+  "capturedAt": "2026-12-05T10:53:29.625Z",
+  "sha256": "cffb690c2cb9a43775703aeffd1f28313e492cb4dc3dc6d34e973fd59364c73f",
+  "facts": [
+    "Mainnet was launched on October 12, 2022.",
+    "Community 510,217,359.767; Core Contributors 190,000,000.000; Foundation 165,000,000.000; Investors 134,782,640.233.",
+    "125,000,000 APT available initially for Community; 5,000,000 APT available initially for Foundation.",
+    "1/120 of the remaining tokens anticipated to unlock each month.",
+    "No APT first twelve months for contributors/investors; 3/48 on the 13th month through 18th; 1/48 from the 19th month through 48th."
+  ],
+  "modelVersion": 1
+}
