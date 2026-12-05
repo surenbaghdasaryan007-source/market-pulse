@@ -57,3 +57,7 @@ Validation: 49 tests passed including exact controlled bullish FVG boundaries, p
 Added correlation (aligned log returns, gap rejection, six periods), common-window relative-strength ranks (not RSI), ATR/HV/relative-volume scanner, DST-aware session OHLCV and breakout/sweep tables, nine-interval closed-candle structure/RSI/ATR matrix, and Hyperliquid funding/OI tables with normalized funding and observed history. The five-asset universe remains intentionally bounded. Manual refresh is used for expensive scans; derivatives refresh every 30s only in visible tabs.
 
 Validation: real Kraken and Hyperliquid responses displayed in Chromium. Correlation BTC/ETH matrix populated from 167 closed hourly observations in the 7D request; pages and mobile workspace had no JS errors. No cap/market-wide benchmark weighting, rolling correlation history, exchange-wide funding comparison or funding/OI history backfill is claimed. OI horizon changes remain unknown until a sufficiently close real historical observation exists.
+
+### P1 — Radar integration
+
+Radar now reuses StructureCore for recent BOS/CHoCH/MSS/FVG/OB/sweep/compression events instead of inventing another algorithm. Added transparent structural score components, local bounded 300-event history and chart links that enable the selected structure type. Scan remains cached and bounded to five instruments. Existing radar unit tests passed. CVD divergence, order-book anomalies, rolling relative-strength signal alerts and all section31 lifecycle alerts remain unimplemented.

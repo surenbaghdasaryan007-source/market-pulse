@@ -32,6 +32,8 @@
       localStorage.getItem("mp-chart-structures") || "[]",
     );
   } catch {}
+  if (StructureCore.types.includes(query.get("event")))
+    structureEnabled = [...new Set([...structureEnabled, query.get("event")])];
   const structureDetails = document.createElement("details");
   structureDetails.innerHTML =
     '<summary>Smart Money разметка</summary><div class="tool-toolbar">' +

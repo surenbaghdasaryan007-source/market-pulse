@@ -1,6 +1,8 @@
 const { history, TF } = require("./chart-data");
 const { ASSETS, derivativeSnapshot, cached, stream } = require("./data-hub");
 const core = require("./public/radar-core");
+const structures = require("./public/structure-core"),
+  pro = require("./public/pro-core");
 async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
   const rules = {
     volumeRatio: Math.max(1, Math.min(20, Number(options.volumeRatio) || 2)),
@@ -37,6 +39,56 @@ async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
                   .scan(d.candles, { ...rules, seconds: TF[timeframe] * 60 })
                   .map((x) => ({ ...x, asset, exchange, market: "spot" })),
               );
+              const closed = d.candles.filter(
+                (c) => c.time * 1000 + TF[timeframe] * 60000 <= Date.now(),
+              );
+              const stats = pro.volatility(closed, TF[timeframe] * 60),
+                last = closed.at(-1);
+              const found = structures
+                .scan(closed, { seconds: TF[timeframe] * 60, timeframe })
+                .events.filter(
+                  (e) =>
+                    [
+                      "BOS",
+                      "CHoCH",
+                      "MSS",
+                      "FVG",
+                      "Order Block",
+                      "Liquidity Sweep",
+                      "Compression",
+                    ].includes(e.type) &&
+                    last &&
+                    e.time >= last.time - TF[timeframe] * 60 * 2,
+                );
+              for (const e of found) {
+                const range = stats.atr > 0 ? (e.high - e.low) / stats.atr : 0,
+                  volume = stats.volumeRatio || 0,
+                  score = Math.round(
+                    50 +
+                      25 * Math.min(range / 3, 1) +
+                      25 * Math.min(volume / 3, 1),
+                  );
+                events.push({
+                  id: e.id,
+                  asset,
+                  exchange,
+                  market: "spot",
+                  type: e.type,
+                  time: (e.time + TF[timeframe] * 60) * 1000,
+                  originTime: e.originTime,
+                  score,
+                  low: e.low,
+                  high: e.high,
+                  reason: e.reason,
+                  components: {
+                    method:
+                      "50 structural confirmation + 25*min(zoneRange/ATR/3,1) + 25*min(relativeVolume/3,1)",
+                    rangeATR: range,
+                    relativeVolume: volume,
+                  },
+                  timeframe,
+                });
+              }
               coverage.push({
                 asset,
                 exchange,
