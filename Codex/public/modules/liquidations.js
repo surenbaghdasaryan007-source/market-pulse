@@ -39,7 +39,7 @@ export async function mount() {
       ["Биржа", "Актив", "Статус", "Начало наблюдения", "Последнее сообщение"],
       [...states.values()].map((s) =>
         row([
-          "Bybit",
+          esc(s.exchange),
           esc(s.asset),
           esc(s.status),
           new Date(s.startedAt).toLocaleString(),
@@ -54,7 +54,7 @@ export async function mount() {
         "Актив",
         "Позиция",
         "Размер",
-        "Bankruptcy price",
+        "Цена (метод зависит от биржи)",
         "≈ USDT",
       ],
       [...events]
@@ -63,7 +63,7 @@ export async function mount() {
         .map((e) =>
           row([
             new Date(e.time).toLocaleTimeString(),
-            "Bybit",
+            esc(e.exchange),
             e.asset,
             e.side,
             fmt(e.size, 5),
@@ -101,7 +101,17 @@ export async function mount() {
         ),
       );
   }
-  for(const exchange of ['bybit','binance'])for(const asset of MPNav.assets)stops.push(MPData.subscribe({exchange,asset,kind:'liquidations'},s=>{states.set(exchange+asset,s);if(Date.now()-lastRender>1000){lastRender=Date.now();render()}}));
+  for (const exchange of ["bybit", "binance"])
+    for (const asset of MPNav.assets)
+      stops.push(
+        MPData.subscribe({ exchange, asset, kind: "liquidations" }, (s) => {
+          states.set(exchange + asset, s);
+          if (Date.now() - lastRender > 1000) {
+            lastRender = Date.now();
+            render();
+          }
+        }),
+      );
   for (const el of content.querySelectorAll("input,select"))
     el.onchange = render;
   render();

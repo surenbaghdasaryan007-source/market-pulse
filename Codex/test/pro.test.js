@@ -1,0 +1,54 @@
+const { test } = require("node:test");
+const a = require("node:assert/strict");
+const p = require("../public/pro-core");
+test("risk sizes after both fees/slippage and handles inverse/short signs", () => {
+  const r = p.risk({
+    deposit: 10000,
+    riskPct: 1,
+    entry: 100,
+    stop: 95,
+    take: 110,
+  });
+  a(r.loss <= 100);
+  a(r.quantity < 20);
+  a(r.rr > 1);
+  a.throws(() => p.risk({ entry: 100, stop: 110, take: 120 }));
+  const inv = p.risk({
+    entry: 100,
+    stop: 110,
+    take: 80,
+    side: "Short",
+    model: "inverse",
+  });
+  a(inv.loss > 0 && inv.profit > 0);
+  a.equal(p.liquidation(100, 1, "Short", "inverse"), null);
+});
+test("correlation aligns returns and rejects constant price series", () => {
+  const x = [1, 2, 3, 4].map((v, i) => ({ time: i, value: v }));
+  a.equal(p.pearson(x, x).value, 1);
+  a.equal(
+    p.pearson(
+      x,
+      x.map((v) => ({ ...v, value: -v.value })),
+    ).value,
+    -1,
+  );
+  a.equal(
+    p.pearson(
+      x,
+      x.map((v) => ({ ...v, value: 0 })),
+    ).value,
+    null,
+  );
+});
+test("session clock uses London DST rather than fixed UTC offsets", () => {
+  const rows = [Date.UTC(2026, 0, 5, 8), Date.UTC(2026, 6, 5, 7)].map((t) => ({
+    time: t / 1000,
+    open: 100,
+    close: 101,
+    high: 102,
+    low: 99,
+    volume: 1,
+  }));
+  a.equal(p.sessions(rows).filter((x) => x.name === "London").length, 2);
+});

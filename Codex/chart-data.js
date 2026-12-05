@@ -77,12 +77,14 @@ function validate(exchange, symbol, timeframe) {
     });
 }
 async function json(url) {
-  const r = await fetch(url, {
-    signal: AbortSignal.timeout(12000),
-    headers: { Accept: "application/json" },
+  return require("./source-health").monitored(url, async () => {
+    const r = await fetch(url, {
+      signal: AbortSignal.timeout(12000),
+      headers: { Accept: "application/json" },
+    });
+    if (!r.ok) throw new Error(`Источник вернул HTTP ${r.status}`);
+    return r.json();
   });
-  if (!r.ok) throw new Error(`Источник вернул HTTP ${r.status}`);
-  return r.json();
 }
 async function load(exchange, symbol, timeframe) {
   let rows;
