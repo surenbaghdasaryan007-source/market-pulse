@@ -104,6 +104,7 @@
             <button type="button" class="chip" data-preset="losers">Падение</button>
             <button type="button" class="chip" data-preset="movers">Движение от 3%</button>
             <button type="button" class="chip" data-preset="volume">Объём Kraken</button>
+            <button type="button" class="chip" data-preset="alts">Активные альткоины</button>
           </div>
           <div class="filters">
             <label class="select"><span class="sr-only">Направление</span><select id="direction"><option value="all">Любое направление</option><option value="up">Растут</option><option value="down">Падают</option></select></label>
@@ -114,6 +115,7 @@
             <button class="btn ghost" id="reset" type="button" title="Сбросить фильтры"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5"/></svg>Сбросить</button>
           </div>
         </div>
+        <p class="fine" id="altMethod" hidden>Отбор на 5 декабря 2026, 12:00 UTC · Kraken USD. Оборот от $5 млн за 24 часа, волатильность от 1,5× BTC и модуль корреляции с BTC до 0,55. Расчёт по часовым лог-доходностям за 14 дней.</p>
         <div id="notice" class="notice" role="status" hidden></div>
         <div class="table-scroll">
           <table class="screener-table">

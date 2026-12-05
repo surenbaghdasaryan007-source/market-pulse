@@ -4,7 +4,8 @@ function loadFavorites() {
   try { const saved = JSON.parse(localStorage.getItem('mp-favorites') || '[]'); return new Set(Array.isArray(saved) ? saved.filter(x => typeof x === 'string') : []); }
   catch { return new Set(); }
 }
-const CATEGORIES = ['Все', 'Криптовалюты', 'Индексы', 'Forex', 'Избранное'];
+const ALT_CATEGORY = 'Активные альткоины';
+const CATEGORIES = ['Все', 'Криптовалюты', 'Индексы', 'Forex', 'Избранное', ALT_CATEGORY];
 const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false, krakenOnly: false, preset: 'all', flash: new Map(), firstPaint: true };
 const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
 const STABLE = new Set(['USDT', 'USDC', 'DAI', 'USDE', 'PYUSD', 'FDUSD']);
@@ -66,8 +67,17 @@ function icon(row) {
 document.addEventListener('error', e => {
   if (e.target instanceof HTMLImageElement && e.target.closest('.asset-icon, .pair-icon')) e.target.remove();
 }, true);
-const chartPairFor = row => row.category === 'Криптовалюты' && !STABLE.has(row.symbol) ? `${row.symbol}USDT` : row.symbol === 'USDC' ? 'USDCUSDT' : null;
+const chartPairFor = row => row.altSelection ? row.symbol + 'USD' : row.category === 'Криптовалюты' && !STABLE.has(row.symbol) ? `${row.symbol}USDT` : row.symbol === 'USDC' ? 'USDCUSDT' : null;
 const categoryLabel = {'Криптовалюты':'Крипта', 'Индексы':'Индекс', 'Forex':'Forex'};
+
+function openMarketPair(pair) {
+  if (pair.endsWith('USD')) {
+    location.assign('/charts?' + new URLSearchParams({exchange:'kraken', symbol:pair}));
+    return;
+  }
+  openChart(pair);
+  scrollToChart();
+}
 
 /* ---------- Summary + stats ---------- */
 const summaryCards = [
@@ -147,7 +157,9 @@ function applySort(rows, sort) {
 }
 function render() {
   const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value, minimum = Number($('#minChange').value);
-  let rows = state.rows.filter(r => (state.category === 'Все' || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
+  const selectedAlts = state.category === ALT_CATEGORY;
+  $('#altMethod').hidden = !selectedAlts;
+  let rows = state.rows.filter(r => (state.category === 'Все' || (selectedAlts && r.altSelection) || (state.category === 'Избранное' ? state.favorites.has(r.id) : r.category === state.category)) &&
     (!state.krakenOnly || r.source === 'Kraken') && `${r.symbol} ${r.name}`.toLowerCase().includes(q) &&
     (!minimum || (Number.isFinite(r.change) && Math.abs(r.change) >= minimum)) &&
     (direction === 'all' || (Number.isFinite(r.change) && (direction === 'up' ? r.change > 0 : r.change < 0))));
@@ -165,9 +177,12 @@ function render() {
     const fav = state.favorites.has(r.id);
     const pair = chartPairFor(r);
     const flash = state.flash.get(r.id);
+    const detail = selectedAlts && r.altSelection
+      ? `Корр. ${number(r.altSelection.correlation)} · σ ${number(r.altSelection.volatilityRatio)}× BTC`
+      : r.name;
     return `<tr class="${pair ? 'clickable-row' : ''}" ${pair ? `data-chart-pair="${escapeHTML(pair)}"` : ''}>
     <td class="star-col"><button type="button" class="favorite ${fav ? 'selected' : ''}" data-id="${escapeHTML(r.id)}" aria-pressed="${fav}" aria-label="${fav ? 'Убрать из избранного' : 'Добавить в избранное'}: ${escapeHTML(r.symbol)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/></svg></button></td>
-    <td><div class="asset">${icon(r)}<div class="asset-name">${pair ? `<button type="button" class="asset-open" data-open-pair="${escapeHTML(pair)}" aria-label="Открыть график ${escapeHTML(r.symbol)}">${escapeHTML(r.symbol)}</button>` : `<strong>${escapeHTML(r.symbol)}</strong>`}<small>${escapeHTML(r.name)}</small></div><span class="tag">${escapeHTML(categoryLabel[r.category] || r.category)}</span></div></td>
+    <td><div class="asset">${icon(r)}<div class="asset-name">${pair ? `<button type="button" class="asset-open" data-open-pair="${escapeHTML(pair)}" aria-label="Открыть график ${escapeHTML(r.symbol)}">${escapeHTML(r.symbol)}</button>` : `<strong>${escapeHTML(r.symbol)}</strong>`}<small title="${escapeHTML(detail)}">${escapeHTML(detail)}</small></div><span class="tag">${escapeHTML(categoryLabel[r.category] || r.category)}</span></div></td>
     <td class="num"><span class="price-cell ${flash ? `flash-${flash}` : ''}">${price(r.price)}</span><small>${escapeHTML(r.source)}</small></td>
     <td class="num"><span class="delta ${cls(r.change)}">${change(r.change)}</span><small>${escapeHTML(r.period)}</small></td>
     <td class="num secondary hide-md">${price(r.low)}</td><td class="num secondary hide-md">${price(r.high)}</td><td class="num secondary hide-sm">${compact(r.volume)}</td><td class="spark-col hide-sm">${spark(r.spark, r.change)}</td></tr>${collapse && cryptoCount > 8 && index === lastCryptoIndex ? `<tr class="more-row"><td colspan="8"><button type="button" class="btn ghost" id="cryptoMore" aria-expanded="${state.cryptoExpanded}">${state.cryptoExpanded ? 'Свернуть криптовалюты' : `Ещё криптовалюты · ${cryptoCount - 8}`}</button></td></tr>` : ''}`;
@@ -183,7 +198,7 @@ function render() {
   $('#breadthFill').style.width = `${up + down ? up / (up + down) * 100 : 50}%`;
   document.querySelectorAll('.tab').forEach(el => { const on = el.dataset.category === state.category; el.classList.toggle('active', on); el.setAttribute('aria-selected', String(on)); });
   document.querySelectorAll('[data-side]').forEach(el => el.classList.toggle('selected', el.dataset.side === state.category));
-  document.querySelectorAll('[data-preset]').forEach(el => { const on = el.dataset.preset === state.preset; el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on)); });
+  document.querySelectorAll('[data-preset]').forEach(el => { const on = selectedAlts ? el.dataset.preset === 'alts' : el.dataset.preset === state.preset; el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on)); });
   const spec = sortKeys[sort];
   document.querySelectorAll('.sort-heading').forEach(btn => {
     const th = btn.closest('th');
@@ -198,7 +213,8 @@ function render() {
 }
 function syncURL() {
   const params = new URLSearchParams();
-  if (state.category !== 'Все') params.set('market', state.category);
+  if (state.category === ALT_CATEGORY) params.set('preset', 'alts');
+  else if (state.category !== 'Все') params.set('market', state.category);
   const q = $('#search').value.trim(); if (q) params.set('q', q);
   if ($('#sort').value !== 'default') params.set('sort', $('#sort').value);
   if ($('#direction').value !== 'all') params.set('dir', $('#direction').value);
@@ -208,13 +224,14 @@ function syncURL() {
 }
 function readURL() {
   const params = new URLSearchParams(location.search);
+  if (params.get('preset') === 'alts') { state.category = ALT_CATEGORY; $('#sort').value = 'volume'; }
   const market = params.get('market'); if (CATEGORIES.includes(market)) state.category = market;
   const setIf = (id, value) => { const el = $(id); if (value && [...el.options].some(o => o.value === value)) el.value = value; };
   if (params.get('q')) $('#search').value = params.get('q').slice(0, 40);
   setIf('#sort', params.get('sort')); setIf('#direction', params.get('dir')); setIf('#minChange', params.get('min'));
   if (params.size) state.preset = '';
 }
-function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; state.krakenOnly = false; state.preset = category === 'Все' ? state.preset : ''; render(); }
+function setCategory(category) { if (state.category !== category) state.cryptoExpanded = false; state.category = category; state.krakenOnly = false; state.preset = category === 'Все' && state.preset !== 'alts' ? state.preset : ''; render(); }
 const scrollToScreener = () => $('#screenerSection').scrollIntoView({behavior: MP.reducedMotion?.() ? 'auto' : 'smooth', block:'start'});
 const scrollToChart = () => $('#chartSection').scrollIntoView({behavior: MP.reducedMotion?.() ? 'auto' : 'smooth', block:'start'});
 
@@ -285,7 +302,7 @@ $('#rows').addEventListener('click', e => {
     return;
   }
   const row = e.target.closest('[data-open-pair], [data-chart-pair]');
-  if (row) { openChart(row.dataset.openPair || row.dataset.chartPair); scrollToChart(); }
+  if (row) openMarketPair(row.dataset.openPair || row.dataset.chartPair);
 });
 $('#summary').addEventListener('click', e => openSummary(e.target.closest('[data-summary]')));
 $('#summary').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSummary(e.target.closest('[data-summary]')); } });
@@ -294,7 +311,7 @@ function openSummary(card) {
   const row = state.rows.find(r => r.id === card.dataset.summary);
   if (!row) return;
   const pair = chartPairFor(row);
-  if (pair) { openChart(pair); scrollToChart(); return; }
+  if (pair) { openMarketPair(pair); return; }
   $('#search').value = row.symbol; setCategory('Все'); scrollToScreener();
 }
 
@@ -336,18 +353,21 @@ $('#chartForm').addEventListener('submit', e => { e.preventDefault(); openChart(
 ['search','direction','minChange','sort'].forEach(id => $(`#${id}`).addEventListener(id === 'search' ? 'input' : 'change', () => { state.preset = ''; render(); }));
 $('#marketMap').addEventListener('click', event => {
   const tile = event.target.closest('[data-map-symbol]');
-  if (tile) { openChart(`${tile.dataset.mapSymbol}USDT`); scrollToChart(); }
+  if (tile) {
+    const asset = state.rows.find(row => row.symbol === tile.dataset.mapSymbol);
+    if (asset) openMarketPair(chartPairFor(asset) || asset.symbol + 'USDT');
+  }
 });
 document.querySelectorAll('[data-preset]').forEach(button => button.addEventListener('click', () => {
   const preset = button.dataset.preset;
   state.preset = preset;
-  state.category = preset === 'volume' ? 'Криптовалюты' : 'Все';
+  state.category = preset === 'alts' ? ALT_CATEGORY : preset === 'volume' ? 'Криптовалюты' : 'Все';
   state.krakenOnly = preset === 'volume';
   state.cryptoExpanded = preset !== 'all';
   $('#search').value = '';
   $('#direction').value = preset === 'gainers' ? 'up' : preset === 'losers' ? 'down' : 'all';
   $('#minChange').value = preset === 'movers' ? '3' : '0';
-  $('#sort').value = preset === 'gainers' ? 'changeDesc' : preset === 'losers' ? 'changeAsc' : preset === 'volume' ? 'volume' : preset === 'movers' ? 'changeDesc' : 'default';
+  $('#sort').value = preset === 'gainers' ? 'changeDesc' : preset === 'losers' ? 'changeAsc' : ['volume', 'alts'].includes(preset) ? 'volume' : preset === 'movers' ? 'changeDesc' : 'default';
   render();
 }));
 $('#clearSearch').addEventListener('click', () => { $('#search').value = ''; $('#search').focus(); render(); });
@@ -551,7 +571,7 @@ MP.palette?.register(() => [
     group:'Инструменты', label:r.symbol, hint:r.name, keywords:`${r.name} ${r.category}`,
     meta:change(r.change), metaTone:cls(r.change),
     logo:r.category === 'Криптовалюты' && /^[a-z0-9-]+$/.test(r.id) ? `/logos/${r.id}.png` : '', icon:'coin',
-    run:() => { const pair = chartPairFor(r); if (pair) { openChart(pair); scrollToChart(); } else { $('#search').value = r.symbol; setCategory('Все'); scrollToScreener(); } }
+    run:() => { const pair = chartPairFor(r); if (pair) { openMarketPair(pair); } else { $('#search').value = r.symbol; setCategory('Все'); scrollToScreener(); } }
   })),
   { group:'Действия', label:'Обновить котировки', hint:'Сейчас', icon:'action', run:() => { refresh(); refreshDerivatives(); } },
   { group:'Действия', label:'Только избранное', hint:'Скринер', icon:'action', run:() => { setCategory('Избранное'); scrollToScreener(); } },
