@@ -101,6 +101,7 @@ const { chromium } = require("playwright"),
       null,
       { timeout: 30000 },
     );
+    await p.locator("#chartToolsDetails > summary").click();
     await p.locator("#chartOlder").click();
     await p.waitForFunction(
       () => !document.querySelector("#chartOlder")?.disabled,

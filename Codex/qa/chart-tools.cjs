@@ -30,6 +30,9 @@ const { chromium } = require("playwright"),
       });
     await p.waitForTimeout(300);
   };
+  const initialPlot = await p.locator(".mp-plot").boundingBox();
+  assert(initialPlot.height >= p.viewportSize().height * 0.55);
+  await p.locator("#chartToolsDetails > summary").click();
   await p.locator("[data-tool=vertical]").click();
   await click(0.4, 0.4);
   assert.equal(await host.getAttribute("data-drawing-count"), "1");

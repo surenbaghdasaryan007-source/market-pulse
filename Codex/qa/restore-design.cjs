@@ -41,6 +41,7 @@ const fs = require("node:fs/promises");
         { timeout: 25000 },
       );
       await p.screenshot({ path: out + "/charts-light.jpg" });
+      await p.locator("#chartToolsDetails > summary").click();
       await p.locator("[data-indicator=RSI]").click();
       await p.locator("[data-theme-choice=dark]").click();
       await p.waitForFunction(
