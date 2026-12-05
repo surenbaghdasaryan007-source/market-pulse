@@ -41,7 +41,7 @@ function valid(exchange, asset, kind) {
     ASSETS.includes(asset) &&
     ["kraken", "hyperliquid", "bybit", "binance"].includes(exchange) &&
     ["book", "trades", "liquidations"].includes(kind) &&
-    (kind !== "liquidations" || exchange === "bybit")
+    (kind !== "liquidations" || ["bybit","binance"].includes(exchange))
   );
 }
 function normalizeTrade(p, exchange, asset) {
@@ -100,7 +100,7 @@ function createStream(exchange, asset, kind) {
     retry: null,
     heartbeat: null,
     idle: null,
-    attempt: 0,
+    attempt: 0, connectedAt:null,lastMessageAt:null,error:null,gaps:0,
   };
   const key = `${exchange}:${asset}:${kind}`;
   const emit = (data) => {
@@ -112,6 +112,7 @@ function createStream(exchange, asset, kind) {
     kind,
     status: state.status,
     startedAt: state.startedAt,
+    connectedAt:state.connectedAt,lastMessageAt:state.lastMessageAt,attempt:state.attempt,error:state.error,partial:kind==='liquidations'&&exchange==='binance',gaps:state.gaps,
     lastAt: state.lastAt,
     retention:
       "RAM · до 900 снимков / 12000 событий · без восстановления истории",
@@ -160,7 +161,8 @@ function createStream(exchange, asset, kind) {
             time,
             side: p.S === "Buy" ? "long" : "short",
             notional: price * size,
-            priceType: "bankruptcy",
+            priceType: exchange==='bybit'?"bankruptcy":"average-fill",
+            partial:exchange==='binance',
           };
         } else event = normalizeTrade(p, exchange, asset);
         if (!event || state.seen.has(event.id)) continue;
@@ -196,14 +198,14 @@ function createStream(exchange, asset, kind) {
         : exchange === "hyperliquid"
           ? "wss://api.hyperliquid.xyz/ws"
           : exchange === "binance"
-            ? `wss://data-stream.binance.vision/ws/${asset.toLowerCase()}usdt@${kind === "book" ? "depth20@100ms" : "aggTrade"}`
+            ? kind==='liquidations'?`wss://fstream.binance.com/ws/${asset.toLowerCase()}usdt@forceOrder`:`wss://data-stream.binance.vision/ws/${asset.toLowerCase()}usdt@${kind === "book" ? "depth20@100ms" : "aggTrade"}`
             : `wss://stream.bybit.com/v5/public/${kind === "liquidations" ? "linear" : "spot"}`;
     const ws = (state.socket = new WebSocket(url));
     let builder = createKrakenBook(25),
       byBids = new Map(),
       byAsks = new Map();
     ws.onopen = () => {
-      state.attempt = 0;
+      state.attempt = 0;state.connectedAt=Date.now();state.error=null;if(exchange==='binance'){state.status='LIVE';emit(envelope())}
       const pair = (asset === "DOGE" ? "DOGE" : asset) + "/USD";
       if (exchange === "kraken")
         ws.send(
@@ -252,6 +254,7 @@ function createStream(exchange, asset, kind) {
       emit(envelope());
     };
     ws.onmessage = (e) => {
+      state.lastMessageAt=Date.now();
       try {
         const d =
           exchange === "kraken" ? parseKraken(e.data) : JSON.parse(e.data);
@@ -278,6 +281,7 @@ function createStream(exchange, asset, kind) {
           } else if (d.channel === "trades" && !d.data?.isSnapshot)
             accept(Array.isArray(d.data) ? d.data : []);
         } else if (exchange === "binance") {
+          if(kind==='liquidations'){const o=d.o;if(o&&+o.z>0)accept([{T:o.T,S:o.S==='SELL'?'Buy':o.S==='BUY'?'Sell':'unknown',p:o.ap,v:o.z}]);return}
           if (kind === "book") {
             const levels = (x) => x.map(([p, q]) => ({ price: +p, size: +q }));
             accept({
@@ -312,18 +316,19 @@ function createStream(exchange, asset, kind) {
             });
           } else accept(d.data);
         }
-      } catch {
+      } catch(error) {
+        state.error=error.message;state.gaps++;
         state.status = state.lastAt ? "STALE" : "OFFLINE";
         emit(envelope());
         ws.close();
       }
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {state.error="WebSocket connection failed";ws.close()};
     ws.onclose = () => {
       clearInterval(state.heartbeat);
       state.status = state.lastAt ? "STALE" : "OFFLINE";
       emit(envelope());
-      state.socket = null;
+      state.socket = null;state.gaps++;
       if (state.listeners.size)
         state.retry = setTimeout(
           connect,
@@ -475,4 +480,5 @@ module.exports = {
   derivativeSnapshot,
   wallet,
   normalizeTrade,
+  health(){const now=Date.now();return {time:now,uptime:process.uptime(),memory:process.memoryUsage().rss,clients,streams:[...streams.values()].map(s=>({exchange:s.exchange,asset:s.asset,kind:s.kind,status:s.socket?.readyState===1?(s.kind==='book'&&s.lastAt&&now-s.lastAt>30000?'Delayed':s.kind==='liquidations'&&s.exchange==='binance'?'Partial':'Live'):s.listeners.size&&s.retry?'Reconnecting':s.lastAt?'Delayed':'Offline',connectedAt:s.connectedAt,lastMessageAt:s.lastMessageAt,lastEventAt:s.lastAt,ageMs:s.lastAt?now-s.lastAt:null,startedAt:s.startedAt,count:s.rows.length,snapshots:s.history.length,consumers:s.listeners.size,gaps:s.gaps,attempt:s.attempt,error:s.error,coverage:s.kind==='liquidations'&&s.exchange==='binance'?'Sampled: last order per symbol per 1000ms':'Observed only; gaps and RAM loss possible'}))}} ,
 };

@@ -4,7 +4,7 @@ export async function mount() {
   content.innerHTML =
     '<div class="tool-toolbar"><label>Период <select id="liqPeriod"><option>1</option><option>4</option><option>12</option><option>24</option></select> часов</label><label>Актив <select id="liqAsset"><option value="all">Все 5</option>' +
     MPNav.assets.map((a) => `<option>${a}</option>`).join("") +
-    '</select></label><label>От суммы USDT <input id="liqMin" type="number" min="0" value="0"></label></div><div id="liqSummary" class="tool-grid"></div><div id="liqCoverage" class="tool-panel"></div><div id="liqDistribution"></div><h2>Крупнейшие наблюдаемые ликвидации</h2><div id="liqTape"></div><details class="tool-panel"><summary>Существующая агрегированная статистика Marketlight · отдельное покрытие</summary><div id="aggregateLiq">Загрузка…</div></details><p class="tool-note">Прямой поток Bybit allLiquidation: реальные принудительные закрытия USDT linear пяти активов. Buy = ликвидирован Long; Sell = Short. Стоимость ≈ размер × bankruptcy price из сообщения, а не точная цена исполнения. Покрытие только за наблюдаемый интервал; отсутствие событий не означает отсутствие ликвидаций рынка. Binance/OKX не включены в прямую ленту. История ограничена 12000 событий на актив, 24ч и жизнью процесса Render.</p>';
+    '</select></label><label>От суммы USDT <input id="liqMin" type="number" min="0" value="0"></label></div><p class="tool-note">PARTIAL · наблюдаемое окно, не полная статистика рынка. Binance и Bybit имеют разное покрытие. Цена события указана в методике ниже.</p><div id="liqSummary" class="tool-grid"></div><div id="liqCoverage" class="tool-panel"></div><div id="liqDistribution"></div><h2>Крупнейшие наблюдаемые ликвидации</h2><div id="liqTape"></div><details class="tool-panel"><summary>Существующая агрегированная статистика Marketlight · отдельное покрытие</summary><div id="aggregateLiq">Загрузка…</div></details><p class="tool-note">Binance forceOrder: выборка последнего события символа за 1000мс, average fill × executed size; поэтому совокупная статистика неполная. Прямой поток Bybit allLiquidation: реальные принудительные закрытия USDT linear пяти активов. Buy = ликвидирован Long; Sell = Short. Стоимость ≈ размер × bankruptcy price из сообщения, а не точная цена исполнения. Покрытие только за наблюдаемый интервал; отсутствие событий не означает отсутствие ликвидаций рынка. OKX не включён: публичная документация недоступна из среды (403), поток не подтверждён. История ограничена 12000 событий на актив, 24ч и жизнью процесса Render.</p>';
   const states = new Map(),
     stops = [];
   let lastRender = 0;
@@ -101,19 +101,7 @@ export async function mount() {
         ),
       );
   }
-  for (const asset of MPNav.assets)
-    stops.push(
-      MPData.subscribe(
-        { exchange: "bybit", asset, kind: "liquidations" },
-        (s) => {
-          states.set(asset, s);
-          if (Date.now() - lastRender > 1000) {
-            lastRender = Date.now();
-            render();
-          }
-        },
-      ),
-    );
+  for(const exchange of ['bybit','binance'])for(const asset of MPNav.assets)stops.push(MPData.subscribe({exchange,asset,kind:'liquidations'},s=>{states.set(exchange+asset,s);if(Date.now()-lastRender>1000){lastRender=Date.now();render()}}));
   for (const el of content.querySelectorAll("input,select"))
     el.onchange = render;
   render();

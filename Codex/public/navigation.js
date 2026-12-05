@@ -9,6 +9,7 @@
         ["overview", "Обзор рынка", "/"],
         ["charts", "Графики", "/charts"],
         ["multichart", "Multichart", "/multichart"],
+        ["workspace","Workspace","/workspace"],["watchlists","Smart Watchlist","/watchlists"],
         ["favorites", "Избранное", "/?favorites=1"],
       ],
     ],
@@ -19,6 +20,7 @@
         ["structure", "Smart Money Scanner", "/structure"],
         ["derivatives", "Деривативы", "/#derivativesSection"],
         ["arbitrage", "Арбитраж", "/arbitrage"],
+        ...[["correlation","Корреляции"],["strength","Relative Strength"],["sessions","Сессии"],["funding","Funding Heatmap"],["open-interest","Open Interest"],["volatility","Волатильность"],["multi-timeframe","Multi-Timeframe"]].map(([id,label])=>[id,label,"/"+id]),
       ],
     ],
     [
@@ -36,6 +38,7 @@
         ["intelligence", "AI Intelligence", "/intelligence"],
         ["alerts", "Уведомления", "/alerts"],
         ["journal", "Торговый журнал", "/journal"],
+        ...[["risk","Риск и позиция"],["replay","Market Replay"],["backtest","Backtesting"],["paper","Paper Trading"]].map(([id,label])=>[id,label,"/"+id]),
       ],
     ],
     [
@@ -44,6 +47,7 @@
         ["calendar", "Экономический календарь", "/news#calendar"],
         ["news", "Новости", "/news"],
         ["settings", "Настройки", "/settings"],
+        ["data-health","Data Health","/data-health"],["unlocks","Token Unlocks","/unlocks"],["netflow","CEX Netflow","/netflow"],
       ],
     ],
   ];
