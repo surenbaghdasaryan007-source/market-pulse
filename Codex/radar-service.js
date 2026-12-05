@@ -127,6 +127,13 @@ async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
           const s = stream(exchange, asset, kind).envelope();
           const recent = s.rows.filter((x) => x.time > Date.now() - 60000);
           if (kind === "trades") {
+            if (s.status === "LIVE") {
+              events.push(...core.executionPatterns(recent).map((e) => ({
+                ...e, asset, exchange,
+                market: exchange === "hyperliquid" ? "perpetual USDC" : "spot",
+                components: { ...e.components, coverage: "recent observed stream, up to 200 trades", gaps: s.gaps },
+              })));
+            }
             for (const t of recent
               .filter((x) => x.price * x.size >= 100000)
               .slice(-3))
@@ -166,7 +173,7 @@ async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
         time: Date.now(),
         universe: ASSETS,
         method:
-          "OHLCV: только закрытые свечи. Окно 20. Score = 25×min(volumeRatio/4,1) + 25×min(|move%|/3,1) + 25×min(rangeRatio/4,1) + 25×breakout. Деривативы/потоки имеют отдельную оценку силы, не вероятность доходности. OI/funding — только Hyperliquid; сделки/ликвидации — с запуска наблюдения.",
+          "OHLCV: только закрытые свечи. Окно 20. Score = 25×min(volumeRatio/4,1) + 25×min(|move%|/3,1) + 25×min(rangeRatio/4,1) + 25×breakout. Деривативы/потоки имеют отдельную оценку силы, не вероятность доходности. OI/funding — только Hyperliquid; сделки/ликвидации — с запуска наблюдения. Algo patterns — эвристика регулярности исполнений по наблюдаемому потоку, не идентификация ботов и не вероятность пампа/дампа.",
       };
     },
   );
