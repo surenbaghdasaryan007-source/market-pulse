@@ -22,8 +22,8 @@ Baseline: a423cf8. Existing design, main page, fonts and palette are protected. 
 | P3 | Replay with step/speed/seek/date/indicators/drawings/structures | LIMITED | Real history; prefix-only rendering |
 | P3 | Backtest AND/OR, next-bar fills, costs, stops, metrics and equity | LIMITED | Pure simulation engine; ambiguous bars conservative |
 | P3 | Paper Trading: orders, leverage, partial close, balance/journal | LIMITED | Explicit Simulation; isolated local account |
-| P4 | Token Unlocks | TODO | Only verifiable free data; otherwise Unavailable, no invented events |
-| P4 | CEX Netflow | TODO | Verified address labels required; restricted coverage only |
+| P4 | Token Unlocks | LIMITED | Only verifiable free data; otherwise Unavailable, no invented events |
+| P4 | CEX Netflow | LIMITED | Verified address labels required; restricted coverage only |
 | P4 | PWA/offline/static cache/update/local backup | LIMITED | Never cache API market data as live |
 | P4 | Portable settings, density, sound, localization, UX cleanup | LIMITED | No unsafe unauthenticated cloud storage |
 | Final | Unit/browser/real API/performance/screenshots, commits, GitHub/Render, report | IN PROGRESS | Measure and report actual results |
@@ -147,3 +147,17 @@ Codex/test/structure.test.js
 ```
 
 Transport rerun: Replay/paper/journal/backtest, shortcut/persistence/offline and seven new mobile routes also passed against multiplexed SSE without JS errors.
+
+## Follow-up release — remaining functions, 2026-12-05
+
+Baseline for this continuation: `9314ea6` (PR #9, already online). Current design and original homepage files remain protected.
+
+### Historical data, Token Unlocks and CEX Netflow
+
+Implemented bounded backwards pagination for Binance/Bybit spot OHLCV: up to 5000 closed candles, deduplication, explicit gaps/limits/partial coverage, shared caches and fixed exchange endpoints. Replay and Backtesting accept UTC date ranges; backtests remain in a Worker. Main native chart can prepend 600 older candles at a time and retain up to 5000 while live bars continue. Kraken's actual limited recent OHLC window is explicitly retained, without fake backfill.
+
+Added two functional navigation sections. **Token Unlocks** verifies the official Aptos Foundation allocation/vesting document and derives a monthly scheduled model for APT, including historical years and future months through 2032, recipient filters and CSV. Exact dates are explicitly unknown; it is not a report of actual on-chain releases. Optional current CoinGecko price/circulating supply remains unknown when unavailable. The generic emissions API returned 402 (paid), and was not connected.
+
+**CEX Netflow** resolves BTC addresses dynamically from Binance's official PoR API and loads actual Bitcoin transactions from mempool.space. It displays observed in/out/net flow, history, fees, pending state and CSV for one selected address. Internal transfers within the known set are separated; mixed inputs and pre-label ownership are unknown/excluded, not zero-filled. Counterparties outside the known set can still be other unpublished exchange wallets. This is explicitly partial address monitoring, not total exchange netflow.
+
+Validation: real public API requests returned 5000 historical candles across nine pages with zero timestamp gaps, 24 planned APT category rows for 2027 with current market fields, and 50 observed Bitcoin transaction records. Browser verified date-range Replay/Backtesting, main-chart backfill, both new sections, filters/CSV controls and mobile layout. Unit tests cover pagination/no fabrication, future-date rejection, limited Kraken coverage, vesting conservation/source-change guard and internal/ambiguous flow classification.

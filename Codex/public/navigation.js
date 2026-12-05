@@ -38,6 +38,7 @@
         ["liquidity", "Liquidity Heatmap", "/liquidity"],
         ["liquidations", "Liquidation Monitor", "/liquidations"],
         ["orderflow", "Order Flow", "/orderflow"],
+        ["netflow", "CEX Netflow · BTC", "/netflow"],
         ["whales", "Whale Tracker", "/whales"],
       ],
     ],
@@ -62,6 +63,7 @@
         ["news", "Новости", "/news"],
         ["settings", "Настройки", "/settings"],
         ["data-health", "Data Health", "/data-health"],
+        ["unlocks", "Token Unlocks · APT", "/unlocks"],
       ],
     ],
   ];

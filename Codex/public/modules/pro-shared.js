@@ -11,6 +11,28 @@ export async function candles(
 ) {
   if (!["kraken", "binance", "bybit"].includes(exchange))
     throw new Error("Для OHLCV выберите Kraken, Binance или Bybit");
+  const query = new URLSearchParams(location.search);
+  if (
+    ["/replay", "/backtest"].includes(location.pathname) &&
+    query.has("start") &&
+    query.has("end")
+  ) {
+    const response = await fetch(
+      "/api/chart/range?" +
+        new URLSearchParams({
+          exchange,
+          symbol: asset + (exchange === "kraken" ? "USD" : "USDT"),
+          timeframe,
+          start: query.get("start"),
+          end: query.get("end"),
+          limit: query.get("limit") || 3000,
+        }),
+      { signal: AbortSignal.timeout(90000) },
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
   return api(
     "/api/chart?" +
       new URLSearchParams({
@@ -81,5 +103,40 @@ export function bindBackup(key, button, restore) {
     } catch (e) {
       alert(e.message);
     }
+  };
+}
+export function rangeControls(data) {
+  if (!["/replay", "/backtest"].includes(location.pathname)) return;
+  const q = new URLSearchParams(location.search),
+    seconds = ProCore.TF[ctx.timeframe],
+    end = +q.get("end") || Math.floor(Date.now() / 1000),
+    start = +q.get("start") || end - seconds * 1200;
+  const panel = document.createElement("section");
+  panel.className = "tool-panel";
+  panel.innerHTML = `<h2>Исторический диапазон · UTC</h2><form id="historyRangeForm" class="tool-toolbar"><label>С <input name="start" type="datetime-local" value="${new Date(start * 1000).toISOString().slice(0, 16)}" required></label><label>До <input name="end" type="datetime-local" value="${new Date(end * 1000).toISOString().slice(0, 16)}" required></label><label>Лимит свечей <input name="limit" type="number" min="50" max="5000" value="${Math.min(5000, Math.max(50, +q.get("limit") || 3000))}"></label><button>Загрузить диапазон</button><button type="button" id="latestHistory">Последние свечи</button></form><p class="tool-note">Binance/Bybit: постраничная история до 5000 свечей за запрос. Kraken: только доступное последнее окно, старые свечи не восстанавливаются искусственно. ${data?.coverage ? esc(data.coverage.reason) + " · " + data.coverage.returned + " свечей / " + data.coverage.pages + " запросов · пропусков " + data.coverage.gaps : ""}</p>`;
+  document.querySelector("#toolContent").prepend(panel);
+  panel.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target),
+      from = Date.parse(f.get("start") + "Z") / 1000,
+      to = Date.parse(f.get("end") + "Z") / 1000;
+    if (
+      !Number.isFinite(from) ||
+      !Number.isFinite(to) ||
+      from >= to ||
+      to > Date.now() / 1000
+    )
+      return alert("Проверьте даты UTC; будущая история недоступна");
+    for (const [k, v] of Object.entries({
+      start: from,
+      end: to,
+      limit: f.get("limit"),
+    }))
+      q.set(k, v);
+    location.search = q.toString();
+  };
+  panel.querySelector("#latestHistory").onclick = () => {
+    for (const k of ["start", "end", "limit"]) q.delete(k);
+    location.search = q.toString();
   };
 }

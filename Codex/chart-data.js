@@ -86,7 +86,7 @@ async function json(url) {
     return r.json();
   });
 }
-async function load(exchange, symbol, timeframe) {
+async function load(exchange, symbol, timeframe, before = null) {
   let rows;
   if (exchange === "binance") {
     const interval =
@@ -94,14 +94,14 @@ async function load(exchange, symbol, timeframe) {
         timeframe
       ] || timeframe;
     const d = await json(
-      `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=600`,
+      `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=600${before ? `&endTime=${before * 1000 - 1}` : ""}`,
     );
     if (!Array.isArray(d)) throw new Error("Binance: некорректный ответ");
     rows = d.map((r) => candle(Number(r[0]) / 1000, ...r.slice(1, 6)));
   } else if (exchange === "bybit") {
     const interval = { "1D": "D", "1W": "W" }[timeframe] || TF[timeframe];
     const d = await json(
-      `https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${interval}&limit=600`,
+      `https://api.bybit.com/v5/market/kline?category=spot&symbol=${symbol}&interval=${interval}&limit=600${before ? `&end=${before * 1000 - 1}` : ""}`,
     );
     if (d.retCode !== 0 || !Array.isArray(d.result?.list))
       throw new Error("Bybit: пара или источник недоступны");
@@ -137,9 +137,17 @@ async function load(exchange, symbol, timeframe) {
     candles: rows,
   };
 }
-async function history(exchange, symbol, timeframe) {
+async function history(exchange, symbol, timeframe, options = {}) {
+  const before = options.before ?? null;
+  if (
+    before !== null &&
+    (!Number.isSafeInteger(before) ||
+      before < 1262304000 ||
+      before > Date.now() / 1000 + 1)
+  )
+    throw Object.assign(new Error("Неверная граница истории"), { status: 400 });
   validate(exchange, symbol, timeframe);
-  const key = `${exchange}:${symbol}:${timeframe}`,
+  const key = `${exchange}:${symbol}:${timeframe}:${before ?? "latest"}`,
     saved = cache.get(key);
   if (saved && Date.now() - saved.time < 10000) return saved.data;
   if (pending.has(key)) return pending.get(key);
@@ -148,7 +156,7 @@ async function history(exchange, symbol, timeframe) {
       new Error("Слишком много запросов. Повторите через несколько секунд."),
       { status: 429 },
     );
-  const promise = load(exchange, symbol, timeframe)
+  const promise = load(exchange, symbol, timeframe, before)
     .then((data) => {
       if (cache.size >= 128) cache.delete(cache.keys().next().value);
       cache.set(key, { time: Date.now(), data });
