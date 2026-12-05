@@ -46,7 +46,7 @@ export async function api(path, options) {
   return data;
 }
 export function error(e) {
-  content.innerHTML = `<p class="tool-error">${esc(e.message)}. <button onclick="location.reload()">Повторить</button></p>`;
+  content.innerHTML = `<p class="tool-error">${esc(e.message)}. ${["/replay", "/backtest"].includes(location.pathname) ? '<a href="' + location.pathname + "?" + new URLSearchParams(ctx) + '">Сбросить диапазон</a>' : ""} <button onclick="location.reload()">Повторить</button></p>`;
 }
 const scriptLoads = new Map();
 export function script(src) {
@@ -105,7 +105,7 @@ if (capabilities[route] && !capabilities[route].includes(ctx.exchange)) {
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (["journal", "settings"].includes(route)) {
+if (["journal", "settings", "unlocks", "netflow"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }

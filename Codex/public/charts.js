@@ -49,7 +49,7 @@
           "</label>",
       )
       .join("") +
-    `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Opacity <input id="smcOpacity" type="range" min=".08" max=".15" step=".01" value=".11"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span></div>`;
+    `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Opacity <input id="smcOpacity" type="range" min=".08" max=".15" step=".01" value=".11"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span><label><input id="sessionOverlay" type="checkbox">Trading Sessions (≤1H)</label></div>`;
   $("#pulseTools").append(structureDetails);
   let htfEvents = [];
   const smcPresets = {
@@ -91,6 +91,7 @@
   $("#smcOpacity").value = smcPrefs.opacity || 0.11;
   $("#smcColor").value = smcPrefs.color || "#8b5cf6";
   $("#smcHideFilled").checked = smcPrefs.hideFilled !== false;
+  $("#sessionOverlay").checked = !!smcPrefs.sessions;
   $("#smcHTF").value = "4H";
   $("#smcPreset").onchange = () => {
     const selected = smcPresets[$("#smcPreset").value];
@@ -126,12 +127,19 @@
         d = await response.json();
       if (!response.ok) throw new Error(d.error);
       if (token !== generation) return;
-      htfEvents = StructureCore.scan(d.candles, {
-        seconds: sec[tf],
-        timeframe: tf,
-      }).events;
+      htfEvents = htfEvents
+        .filter((e) => e.timeframe !== tf)
+        .concat(
+          StructureCore.scan(d.candles, {
+            seconds: sec[tf],
+            timeframe: tf,
+          }).events,
+        );
       $("#smcHTFStatus").textContent =
-        "REST " + tf + " · " + new Date(d.fetchedAt).toLocaleTimeString();
+        "REST · " +
+        [...new Set(htfEvents.map((e) => e.timeframe))].join(", ") +
+        " · " +
+        new Date(d.fetchedAt).toLocaleTimeString();
       smcCacheKey = "";
       drawStructures();
     } catch (e) {
@@ -172,23 +180,48 @@
       structureEnabled.join(",");
     if (smcCacheKey === cacheKey) return;
     smcCacheKey = cacheKey;
-    engine.setStructures(
-      structureEnabled.length
-        ? StructureCore.scan(engine.candles, {
-            ...rules,
-            seconds,
-            timeframe: state.timeframe,
-          })
-            .events.concat(htfEvents)
-            .filter(
-              (e) =>
-                structureEnabled.includes(e.type) &&
-                e.status === "active" &&
-                (!$("#smcHideFilled").checked ||
-                  e.lifecycle !== "Fully Mitigated"),
-            )
-        : [],
-    );
+    const events = structureEnabled.length
+      ? StructureCore.scan(engine.candles, {
+          ...rules,
+          seconds,
+          timeframe: state.timeframe,
+        })
+          .events.concat(htfEvents)
+          .filter(
+            (e) =>
+              structureEnabled.includes(e.type) &&
+              e.status === "active" &&
+              (!$("#smcHideFilled").checked ||
+                e.lifecycle !== "Fully Mitigated"),
+          )
+      : [];
+    if ($("#sessionOverlay").checked && seconds <= 3600) {
+      const closed = engine.candles.filter(
+        (c) => c.time + seconds <= Date.now() / 1000,
+      );
+      events.push(
+        ...ProCore.sessions(closed, seconds)
+          .slice(-12)
+          .map((s) => ({
+            id: s.name + ":" + s.start,
+            type: s.name + " Session" + (s.partial ? " (Partial)" : ""),
+            time: s.start,
+            originTime: s.start,
+            endTime: s.end + seconds,
+            low: s.low,
+            high: s.high,
+            direction: "neutral",
+            status: "active",
+            lifecycle: s.partial ? "Forming" : "Confirmed",
+            reason:
+              s.zone +
+              " · " +
+              s.date +
+              " · закрытые свечи; сессии — аналитические окна крипторынка 24/7",
+          })),
+      );
+    }
+    engine.setStructures(events.sort((a, b) => a.time - b.time));
   };
   structureDetails.onchange = () => {
     structureEnabled = [
@@ -209,6 +242,7 @@
         opacity: +$("#smcOpacity").value,
         color: $("#smcColor").value,
         hideFilled: $("#smcHideFilled").checked,
+        sessions: $("#sessionOverlay").checked,
       }),
     );
     drawStructures();
@@ -217,6 +251,12 @@
     feed = null,
     generation = 0,
     tool = "cursor";
+  let olderRows = [],
+    liveRows = [];
+  const mergeRows = (a, b) =>
+    [...new Map([...a, ...b].map((c) => [c.time, c])).values()]
+      .sort((a, b) => a.time - b.time)
+      .slice(-5000);
   function normalize() {
     state.symbol = String(state.symbol)
       .toUpperCase()
@@ -303,7 +343,7 @@
   const extra = document.createElement("div");
   extra.className = "tool-toolbar";
   extra.innerHTML =
-    '<button id="chartPNG" type="button">PNG</button><span>Риск:</span><button data-risk="entry" type="button">Вход</button><button data-risk="stop" type="button">Stop</button><button data-risk="take" type="button">Take</button><a href="/risk">Калькулятор</a>';
+    '<button id="chartPNG" type="button">PNG</button><button id="chartOlder" type="button">Загрузить раньше</button><span>Риск:</span><button data-risk="entry" type="button">Вход</button><button data-risk="stop" type="button">Stop</button><button data-risk="take" type="button">Take</button><a href="/risk">Калькулятор</a>';
   const drawingExtra = document.createElement("div");
   drawingExtra.className = "tool-toolbar";
   drawingExtra.innerHTML =
@@ -320,6 +360,53 @@
         message("Нажмите цену на графике: " + riskPick);
       }),
   );
+  $("#chartOlder").onclick = async () => {
+    if (!engine?.candles.length) return;
+    if (state.exchange === "kraken")
+      return message(
+        "Kraken OHLC не предоставляет произвольную старую историю. Для пагинации выберите Binance/Bybit.",
+      );
+    if (engine.candles.length >= 5000)
+      return message("Достигнут лимит 5000 свечей");
+    const end = engine.candles[0].time,
+      seconds = {
+        "1m": 60,
+        "5m": 300,
+        "15m": 900,
+        "30m": 1800,
+        "1H": 3600,
+        "4H": 14400,
+        "12H": 43200,
+        "1D": 86400,
+        "1W": 604800,
+      }[state.timeframe],
+      token = generation;
+    $("#chartOlder").disabled = true;
+    try {
+      const r = await fetch(
+          "/api/chart/range?" +
+            new URLSearchParams({
+              ...state,
+              start: Math.max(1262304000, end - seconds * 600),
+              end,
+              limit: 600,
+            }),
+          { signal: AbortSignal.timeout(30000) },
+        ),
+        d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      if (token !== generation) return;
+      olderRows = mergeRows(d.candles, olderRows).slice(-4400);
+      engine.setData(mergeRows(olderRows, liveRows));
+      smcCacheKey = "";
+      drawStructures();
+      message(d.coverage.reason + " · " + engine.candles.length + " свечей");
+    } catch (e) {
+      if (token === generation) message(e.message);
+    } finally {
+      $("#chartOlder").disabled = false;
+    }
+  };
   $("#chartPNG").onclick = () => {
     if (!engine) return;
     const a = document.createElement("a");
@@ -336,6 +423,8 @@
   async function mount() {
     const token = ++generation;
     smcCacheKey = "";
+    olderRows = [];
+    liveRows = [];
     htfEvents = [];
     $("#smcHTFStatus").textContent = "";
     feed?.stop();
@@ -433,7 +522,12 @@
         ...state,
         onData(rows) {
           if (token !== generation) return;
-          engine.setData(rows);
+          olderRows = mergeRows(
+            olderRows,
+            liveRows.filter((c) => c.time < rows[0]?.time),
+          ).slice(-4400);
+          liveRows = rows;
+          engine.setData(mergeRows(olderRows, liveRows));
           drawStructures();
           host.setAttribute("aria-busy", "false");
         },

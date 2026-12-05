@@ -43,6 +43,14 @@
           "FVG",
           "Liquidity Sweep",
           "Compression",
+          "MSS",
+          "Order Block",
+          "FVG Return",
+          "FVG Filled",
+          "OB Return",
+          "Zone Filled",
+          "Structure Invalidated",
+          "Compression Breakout",
         ].includes(t),
       )
     ) {
@@ -82,26 +90,56 @@
           prev.length === 20 && mean > 0 ? closed.at(-1).volume / mean : null;
         if (
           types.some((t) =>
-            ["BOS", "CHoCH", "FVG", "Liquidity Sweep", "Compression"].includes(
-              t,
-            ),
+            [
+              "BOS",
+              "CHoCH",
+              "FVG",
+              "Liquidity Sweep",
+              "Compression",
+              "MSS",
+              "Order Block",
+              "FVG Return",
+              "FVG Filled",
+              "OB Return",
+              "Zone Filled",
+              "Structure Invalidated",
+              "Compression Breakout",
+            ].includes(t),
           )
         ) {
-          const events = StructureCore.scan(candles, {
-            ...get("structure-rules", {}),
-            seconds,
-          }).events.filter(
-            (e) =>
-              e.time > closed.at(-1).time - seconds && e.status === "active",
-          );
-          for (const t of [
+          const result = StructureCore.scan(candles, {
+              ...get("structure-rules", {}),
+              seconds,
+            }),
+            lastTime = closed.at(-1).time,
+            previous = get("smc-alert:" + rule.id, null),
+            changes = StructureCore.lifecycleChanges(
+              previous,
+              result,
+              lastTime,
+            );
+          set("smc-alert:" + rule.id, changes.snapshot);
+          const allConditions = [
             "BOS",
             "CHoCH",
+            "MSS",
             "FVG",
+            "Order Block",
             "Liquidity Sweep",
             "Compression",
-          ])
-            out[t] = events.some((e) => e.type === t);
+            "FVG Return",
+            "FVG Filled",
+            "OB Return",
+            "Zone Filled",
+            "Structure Invalidated",
+            "Compression Breakout",
+          ];
+          for (const type of allConditions)
+            out[type] = changes.events.some((e) => e.condition === type);
+          out._eventIds = changes.events
+            .filter((e) => types.includes(e.condition))
+            .map((e) => e.id)
+            .sort();
         }
       } catch (e) {
         failures.push(e.message);
@@ -197,6 +235,9 @@
         const current = get("alerts", []),
           target = current.find((x) => x.id === rule.id);
         if (!target || !AlertsCore.matches(target, out)) continue;
+        const eventKey = out._eventIds?.join("|");
+        if (eventKey && target.lastEventKey === eventKey) continue;
+        if (eventKey) target.lastEventKey = eventKey;
         target.lastTriggered = Date.now();
         set("alerts", current);
         const hit = {
