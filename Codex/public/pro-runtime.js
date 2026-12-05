@@ -208,3 +208,53 @@
   const timer = setInterval(refresh, 15000);
   addEventListener("pagehide", () => clearInterval(timer), { once: true });
 })();
+
+(() => {
+  let audio;
+  const prefs = () => {
+    try {
+      return JSON.parse(localStorage.getItem("mp-alert-sound")) || {};
+    } catch {
+      return {};
+    }
+  };
+  window.MPSound = {
+    get state() {
+      return audio?.state || "locked";
+    },
+    unlock() {
+      if (!prefs().enabled) return;
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) return;
+      audio ??= new Context();
+      return audio.resume().catch(() => {});
+    },
+    play() {
+      if (!prefs().enabled || !audio || audio.state !== "running") return;
+      const osc = audio.createOscillator(),
+        gain = audio.createGain(),
+        volume = Math.max(0.01, Math.min(0.5, +prefs().volume || 0.08)),
+        now = audio.currentTime;
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(audio.destination);
+      osc.start();
+      osc.stop(now + 0.21);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+    },
+  };
+  document.addEventListener("pointerdown", () => window.MPSound.unlock(), {
+    passive: true,
+  });
+  addEventListener("mp-alert-hit", () => window.MPSound.play());
+  addEventListener("pagehide", () => {
+    audio?.close();
+    audio = null;
+  });
+})();

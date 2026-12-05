@@ -35,14 +35,55 @@
     "Premium",
     "Discount",
     "Compression",
+    "Compression Breakout",
     "False Breakout",
     "High Cluster",
     "Low Cluster",
+    "BSL",
+    "SSL",
+    "Equilibrium",
+    "OTE",
+    "Displacement",
+    "Previous Day High",
+    "Previous Day Low",
+    "Previous Week High",
+    "Previous Week Low",
   ];
+  function compressionBoundary(block) {
+    if (block.length < 3) return null;
+    const fit = (values) => {
+      const n = values.length,
+        mx = (n - 1) / 2,
+        my = values.reduce((a, b) => a + b, 0) / n;
+      let num = 0,
+        den = 0;
+      for (let i = 0; i < n; i++) {
+        num += (i - mx) * (values[i] - my);
+        den += (i - mx) ** 2;
+      }
+      return num / den;
+    };
+    const highSlope = fit(block.map((c) => c.high)),
+      lowSlope = fit(block.map((c) => c.low));
+    if (!(highSlope < 0 && lowSlope > 0)) return null;
+    const highStart = Math.max(...block.map((c, i) => c.high - highSlope * i)),
+      lowStart = Math.min(...block.map((c, i) => c.low - lowSlope * i)),
+      highEnd = highStart + highSlope * (block.length - 1),
+      lowEnd = lowStart + lowSlope * (block.length - 1),
+      ratio = (highEnd - lowEnd) / (highStart - lowStart);
+    return ratio > 0 && ratio <= 0.85
+      ? { highStart, lowStart, highEnd, lowEnd, ratio }
+      : null;
+  }
   function scan(input, options = {}) {
     const r = { ...defaults, ...options };
     r.pivot = Math.max(1, Math.min(10, Math.floor(+r.pivot) || 3));
-    r.atr = Math.max(5, Math.min(50, +r.atr || 14));
+    r.atr = Math.floor(Math.max(5, Math.min(50, +r.atr || 14)));
+    r.equalATR = Math.max(
+      0,
+      Math.min(1, Number.isFinite(+r.equalATR) ? +r.equalATR : 0.15),
+    );
+    r.displacement = Math.max(0.1, Math.min(10, +r.displacement || 1.5));
     r.zoneLife = Math.max(5, Math.min(500, +r.zoneLife || 100));
     r.compressionBars = Math.max(3, Math.min(30, +r.compressionBars || 6));
     const rows = input.filter(
@@ -58,6 +99,35 @@
       highs = [],
       lows = [];
     let lastCompression = -1000;
+    let currentDay = null,
+      currentWeek = null;
+    const dayGroups = new Map(),
+      weekGroups = new Map();
+    const bucket = (time, seconds, offset = 0) =>
+      Math.floor((time - offset) / seconds) * seconds + offset;
+    function period(rows, i, seconds, groups, last) {
+      const c = rows[i],
+        key = bucket(c.time, seconds, seconds === 604800 ? 345600 : 0);
+      if (!groups.has(key))
+        groups.set(key, {
+          high: c.high,
+          low: c.low,
+          first: c.time,
+          last: c.time,
+          count: 0,
+        });
+      const g = groups.get(key);
+      g.high = Math.max(g.high, c.high);
+      g.low = Math.min(g.low, c.low);
+      g.last = c.time;
+      g.count++;
+      return key;
+    }
+    // Build only prior observed period state; no future rows enter these accumulators.
+    for (let j = 0; j < r.atr + 2 * r.pivot && j < rows.length; j++) {
+      currentDay = period(rows, j, 86400, dayGroups);
+      currentWeek = period(rows, j, 604800, weekGroups);
+    }
     const add = (type, i, dir, low, high, reason, origin = i) => {
       const e = {
         id: `${type}:${rows[i].time}:${dir}:${rows[origin].time}`,
@@ -114,6 +184,62 @@
             0,
           ) / r.atr;
       if (!atr) continue;
+      const day = bucket(c.time, 86400),
+        week = bucket(c.time, 604800, 345600);
+      for (const [key, old, groups, duration, label] of [
+        [day, currentDay, dayGroups, 86400, "Day"],
+        [week, currentWeek, weekGroups, 604800, "Week"],
+      ]) {
+        if (key !== old) {
+          for (const e of events)
+            if (
+              e.type.startsWith("Previous " + label + " ") &&
+              e.status === "active"
+            ) {
+              e.status = "expired";
+              e.lifecycle = "Expired";
+              e.invalidatedAt = c.time;
+            }
+          const g = groups.get(old),
+            step = options.seconds || 3600;
+          if (
+            g &&
+            step <= duration &&
+            g.first === old &&
+            g.last + step === old + duration &&
+            g.count * step === duration
+          ) {
+            add(
+              "Previous " + label + " High",
+              i,
+              "bear",
+              g.high,
+              g.high,
+              "High полностью наблюдавшегося предыдущего UTC " + label,
+            );
+            add(
+              "Previous " + label + " Low",
+              i,
+              "bull",
+              g.low,
+              g.low,
+              "Low полностью наблюдавшегося предыдущего UTC " + label,
+            );
+          }
+        }
+      }
+      currentDay = period(rows, i, 86400, dayGroups);
+      currentWeek = period(rows, i, 604800, weekGroups);
+      if (Math.abs(c.close - c.open) >= atr * r.displacement)
+        add(
+          "Displacement",
+          i,
+          c.close > c.open ? "bull" : "bear",
+          c.low,
+          c.high,
+          "Тело закрытой свечи ≥ displacement × прошлый ATR",
+        );
+
       for (const z of [...zones]) {
         if (z.status !== "active" || z.time === c.time) continue;
         const age = i - z.formationIndex;
@@ -121,6 +247,20 @@
           z.status = "expired";
           z.lifecycle = "Expired";
           z.invalidatedAt = c.time;
+          continue;
+        }
+        if (z.type === "Compression" && (c.close > z.high || c.close < z.low)) {
+          z.status = "invalidated";
+          z.lifecycle = "Invalidated";
+          z.invalidatedAt = c.time;
+          add(
+            "Compression Breakout",
+            i,
+            c.close > z.high ? "bull" : "bear",
+            z.low,
+            z.high,
+            "Закрытие за границей ранее подтверждённой компрессии",
+          );
           continue;
         }
         const invalid =
@@ -182,6 +322,20 @@
             );
         }
       }
+      for (const e of events) {
+        if (
+          !["BSL", "SSL", "Equal Highs", "Equal Lows"].includes(e.type) ||
+          e.time === c.time ||
+          e.status !== "active"
+        )
+          continue;
+        const hit = e.direction === "bear" ? c.high > e.high : c.low < e.low;
+        if (hit) {
+          e.lifecycle = "Swept";
+          e.status = "swept";
+          e.invalidatedAt = c.time;
+        }
+      }
       const p = i - r.pivot,
         point = rows[p],
         window = rows.slice(p - r.pivot, i + 1);
@@ -214,6 +368,15 @@
           );
         highs.push({ price: point.high, index: p, broken: false });
         lastHigh = highs.at(-1);
+        add(
+          "BSL",
+          i,
+          "bear",
+          point.high,
+          point.high,
+          "Ликвидность над подтверждённым swing high; не данные стакана",
+          p,
+        );
         if (
           highs
             .slice(-5)
@@ -257,6 +420,15 @@
           );
         lows.push({ price: point.low, index: p, broken: false });
         lastLow = lows.at(-1);
+        add(
+          "SSL",
+          i,
+          "bull",
+          point.low,
+          point.low,
+          "Ликвидность под подтверждённым swing low; не данные стакана",
+          p,
+        );
         if (
           lows
             .slice(-5)
@@ -411,6 +583,28 @@
         if (lastHigh && lastLow && lastHigh.price > lastLow.price) {
           const mid = (lastHigh.price + lastLow.price) / 2;
           add(
+            "Equilibrium",
+            i,
+            "neutral",
+            mid,
+            mid,
+            "50% подтверждённого swing range",
+          );
+          if (trend) {
+            const high = lastHigh.price,
+              low = lastLow.price,
+              width = high - low;
+            add(
+              "OTE",
+              i,
+              trend === 1 ? "bull" : "bear",
+              trend === 1 ? high - width * 0.79 : low + width * 0.62,
+              trend === 1 ? high - width * 0.62 : low + width * 0.79,
+              "Ретрасмент 62–79% подтверждённого диапазона по текущему структурному направлению",
+            );
+          }
+
+          add(
             "Premium",
             i,
             "neutral",
@@ -432,27 +626,49 @@
       if (i >= r.atr + n && i - lastCompression >= n) {
         const block = rows.slice(i - n + 1, i + 1),
           before = rows.slice(i - n - r.atr, i - n),
-          baseline = before.reduce((s, x) => s + x.high - x.low, 0) / r.atr,
+          baseline =
+            before.reduce((s, x, j) => {
+              const previous = rows[i - n - r.atr + j - 1]?.close ?? x.open;
+              return (
+                s +
+                Math.max(
+                  x.high - x.low,
+                  Math.abs(x.high - previous),
+                  Math.abs(x.low - previous),
+                )
+              );
+            }, 0) / r.atr,
           hi = Math.max(...block.map((x) => x.high)),
           lo = Math.min(...block.map((x) => x.low));
-        const narrowing =
-          block.slice(-3).every((x) => x.high <= hi && x.low >= lo) &&
-          Math.max(...block.slice(-3).map((x) => x.high)) -
-            Math.min(...block.slice(-3).map((x) => x.low)) <
-            (hi - lo) * 0.85;
+        const boundary = compressionBoundary(block);
         if (
           baseline > 0 &&
           hi - lo <= baseline * r.compressionATR &&
-          narrowing
+          boundary
         ) {
-          add(
+          const zone = add(
             "Compression",
             i,
             "neutral",
             lo,
             hi,
-            `${n} свечей: диапазон ≤ ${r.compressionATR} ATR до окна и сужение последних трёх`,
+            `${n} закрытых свечей: сужение ${(100 * (1 - boundary.ratio)).toFixed(1)}%, диапазон ≤ ${r.compressionATR} предшествующего ATR`,
+            i - n + 1,
           );
+          zone.lines = [
+            {
+              from: { time: block[0].time, price: boundary.highStart },
+              to: { time: c.time, price: boundary.highEnd },
+            },
+            {
+              from: { time: block[0].time, price: boundary.lowStart },
+              to: { time: c.time, price: boundary.lowEnd },
+            },
+          ];
+          const levels = [lastHigh?.price, lastLow?.price]
+            .filter((x) => x > 0 && (x > hi || x < lo))
+            .sort((a, b) => Math.abs(a - c.close) - Math.abs(b - c.close));
+          zone.nearbyLiquidity = levels[0] ?? null;
           lastCompression = i;
         }
       }
@@ -464,5 +680,77 @@
       rules: r,
     };
   }
-  return { scan, defaults, types };
+  function lifecycleChanges(previous, result, lastTime) {
+    const snapshot = {
+        lastTime,
+        states: Object.fromEntries(
+          result.events.map((e) => [
+            e.id,
+            {
+              state: e.lifecycle,
+              retests: e.retests || 0,
+              fillPct:
+                e.fillPct ?? (e.lifecycle === "Fully Mitigated" ? 100 : 0),
+            },
+          ]),
+        ),
+      },
+      events = [];
+    if (!previous) return { snapshot, events };
+    for (const e of result.events) {
+      const before = previous.states?.[e.id];
+      if (
+        !before &&
+        e.time > previous.lastTime &&
+        [
+          "BOS",
+          "CHoCH",
+          "MSS",
+          "FVG",
+          "Order Block",
+          "Liquidity Sweep",
+          "Compression",
+          "Compression Breakout",
+        ].includes(e.type)
+      )
+        events.push({
+          id: e.id + ":formed",
+          condition: e.type,
+          time: e.time,
+          reason: e.reason,
+        });
+      if (!before) continue;
+      if (["FVG", "Order Block"].includes(e.type) && e.retests > before.retests)
+        events.push({
+          id: e.id + ":retest:" + e.retests,
+          condition: e.type === "FVG" ? "FVG Return" : "OB Return",
+          time: lastTime,
+          reason: e.reason,
+        });
+      if (
+        (before.fillPct || 0) < 100 &&
+        (e.fillPct ?? (e.lifecycle === "Fully Mitigated" ? 100 : 0)) >= 100
+      )
+        events.push({
+          id: e.id + ":filled",
+          condition: e.type === "FVG" ? "FVG Filled" : "Zone Filled",
+          time: e.mitigatedAt || lastTime,
+          reason: e.reason,
+        });
+      if (before.state !== e.lifecycle && e.lifecycle === "Invalidated")
+        events.push({
+          id: e.id + ":" + e.lifecycle,
+          condition:
+            e.lifecycle === "Invalidated"
+              ? "Structure Invalidated"
+              : e.type === "FVG"
+                ? "FVG Filled"
+                : "Zone Filled",
+          time: e.mitigatedAt || e.invalidatedAt || lastTime,
+          reason: e.reason,
+        });
+    }
+    return { snapshot, events };
+  }
+  return { scan, defaults, types, lifecycleChanges, compressionBoundary };
 });

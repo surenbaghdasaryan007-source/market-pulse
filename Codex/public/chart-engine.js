@@ -665,7 +665,11 @@
       const labels = [];
       for (const e of lastStructures.slice(-40)) {
         const a = xAt(e.originTime || e.time),
-          end = e.invalidatedAt || e.mitigatedAt || candles.at(-1)?.time,
+          end =
+            e.endTime ||
+            e.invalidatedAt ||
+            e.mitigatedAt ||
+            candles.at(-1)?.time,
           b = xAt(
             [
               "BOS",
@@ -697,6 +701,12 @@
             smcColors[e.type] ||
             ([
               "Equal Highs",
+              "BSL",
+              "SSL",
+              "Previous Day High",
+              "Previous Day Low",
+              "Previous Week High",
+              "Previous Week Low",
               "Equal Lows",
               "High Cluster",
               "Low Cluster",
@@ -723,6 +733,12 @@
           g.setLineDash(
             [
               "Equal Highs",
+              "BSL",
+              "SSL",
+              "Previous Day High",
+              "Previous Day Low",
+              "Previous Week High",
+              "Previous Week Low",
               "Equal Lows",
               "High Cluster",
               "Low Cluster",
@@ -738,6 +754,18 @@
           g.setLineDash([]);
         }
         g.globalAlpha = 1;
+        for (const line of e.lines || []) {
+          const x1 = xAt(line.from.time),
+            x2 = xAt(line.to.time),
+            y1 = series().priceToCoordinate(line.from.price),
+            y2 = series().priceToCoordinate(line.to.price);
+          if ([x1, x2, y1, y2].every((v) => v !== null && Number.isFinite(v))) {
+            g.beginPath();
+            g.moveTo(x1, y1);
+            g.lineTo(x2, y2);
+            g.stroke();
+          }
+        }
         const label =
           e.type +
           (e.timeframe ? " [" + e.timeframe + "]" : "") +

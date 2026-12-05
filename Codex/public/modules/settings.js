@@ -10,6 +10,28 @@ export async function mount() {
     .get("command-history", [])
     .map((x) => `<li>${esc(x)}</li>`)
     .join("")}</ol></details>`;
+  const sounds = document.createElement("section");
+  sounds.className = "tool-panel";
+  sounds.innerHTML =
+    '<h2>Звук уведомлений</h2><label><input id="alertSound" type="checkbox"> Включить звук срабатываний</label><label>Громкость <input id="alertVolume" type="range" min=".01" max=".5" step=".01" value=".08"></label><button id="testAlertSound">Проверить звук</button><p class="tool-note">Браузер может требовать взаимодействия со страницей. Не заменяет уведомления и работает только в открытом сайте.</p>';
+  content.append(sounds);
+  const sound = store.get("alert-sound", { enabled: false, volume: 0.08 });
+  sounds.querySelector("#alertSound").checked = !!sound.enabled;
+  sounds.querySelector("#alertVolume").value = sound.volume || 0.08;
+  const soundSave = () =>
+    store.set("alert-sound", {
+      enabled: sounds.querySelector("#alertSound").checked,
+      volume: +sounds.querySelector("#alertVolume").value,
+    });
+  sounds.querySelector("#alertSound").onchange = sounds.querySelector(
+    "#alertVolume",
+  ).onchange = soundSave;
+  sounds.querySelector("#testAlertSound").onclick = async () => {
+    sounds.querySelector("#alertSound").checked = true;
+    soundSave();
+    await window.MPSound?.unlock();
+    window.MPSound?.play();
+  };
   const el = (s) => content.querySelector(s),
     message = (t) => (el("#settingsStatus").textContent = t);
   el("#density").value = store.get("density", "comfortable");
@@ -47,7 +69,7 @@ export async function mount() {
     message("История очищена");
   };
   const allowed =
-    /^mp-(density|hotkeys|terminal|context|chart-structures|smc-display|structure-rules|workspaces|workspace-active|watchlists|favorite-assets|favorites|pinned-sections|restored-categories|risk-calculator|risk-limits|radar-rules|radar-filters|table-[a-zA-Z0-9_-]+)$/;
+    /^mp-(density|alert-sound|hotkeys|terminal|context|chart-structures|smc-display|structure-rules|workspaces|workspace-active|watchlists|favorite-assets|favorites|pinned-sections|restored-categories|risk-calculator|risk-limits|radar-rules|radar-filters|table-[a-zA-Z0-9_-]+)$/;
   el("#backup").onclick = () =>
     download("market-pulse-settings.json", {
       version: 1,

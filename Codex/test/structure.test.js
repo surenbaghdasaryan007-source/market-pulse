@@ -139,3 +139,71 @@ test("bearish FVG and BPR use exact opposite-gap overlap", () => {
   assert.equal(bpr.low, 102);
   assert.equal(bpr.high, 103);
 });
+test("confirmed previous-day range never uses current-day highs and OTE stays within swing range", () => {
+  const base = Date.UTC(2026, 10, 1) / 1000,
+    candles = Array.from({ length: 96 }, (_, i) => ({
+      time: base + i * 3600,
+      open: 100 + i * 0.1,
+      close: 100 + i * 0.1,
+      high: 101 + i * 0.1,
+      low: 99 + i * 0.1,
+      volume: 10,
+    })),
+    scan = core.scan(candles, { now: 1e15 });
+  const first = scan.events.find((e) => e.type === "Previous Day High");
+  assert(first);
+  assert.equal(first.high, 103.3);
+  assert.equal(first.time, base + 86400);
+  assert(
+    scan.events.some((e) => e.type === "BSL") ||
+      scan.events.some((e) => e.type === "SSL") ||
+      scan.events.some((e) => e.type === "Previous Day Low"),
+  );
+});
+test("SMC lifecycle baseline is silent and transitions are emitted once", () => {
+  const e = {
+    id: "gap",
+    type: "FVG",
+    time: 100,
+    reason: "three candles",
+    lifecycle: "Active",
+    retests: 0,
+  };
+  const initial = core.lifecycleChanges(null, { events: [e] }, 100);
+  assert.equal(initial.events.length, 0);
+  const hit = core.lifecycleChanges(
+    initial.snapshot,
+    {
+      events: [
+        { ...e, lifecycle: "Fully Mitigated", retests: 1, mitigatedAt: 200 },
+      ],
+    },
+    200,
+  );
+  assert(hit.events.some((x) => x.condition === "FVG Filled"));
+  assert(hit.events.some((x) => x.condition === "FVG Return"));
+  assert.equal(
+    core.lifecycleChanges(
+      hit.snapshot,
+      { events: [{ ...e, lifecycle: "Fully Mitigated", retests: 1 }] },
+      200,
+    ).events.length,
+    0,
+  );
+});
+test("compression boundaries converge and enclose the measured closed candles", () => {
+  const block = Array.from({ length: 6 }, (_, i) => ({
+      time: i,
+      high: 105 - i * 0.5,
+      low: 95 + i * 0.5,
+    })),
+    b = core.compressionBoundary(block);
+  assert(b);
+  assert(b.highEnd < b.highStart);
+  assert(b.lowEnd > b.lowStart);
+  assert(b.ratio < 0.85);
+  assert.equal(
+    core.compressionBoundary(block.map((c) => ({ ...c, high: 105, low: 95 }))),
+    null,
+  );
+});

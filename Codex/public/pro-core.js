@@ -32,12 +32,10 @@
     });
   }
   function returns(rows) {
-    return rows
-      .slice(1)
-      .map((c, i) => ({
-        time: c.time,
-        value: Math.log(c.close / rows[i].close),
-      }));
+    return rows.slice(1).map((c, i) => ({
+      time: c.time,
+      value: Math.log(c.close / rows[i].close),
+    }));
   }
   function pearson(a, b) {
     const bm = new Map(b.map((x) => [x.time, x.value])),
@@ -186,7 +184,8 @@
       exceedsMargin: notional / leverage > deposit,
     };
   }
-  function sessions(rows) {
+  function sessions(rows, seconds = 3600) {
+    if (seconds > 3600 || seconds < 60) return [];
     const configs = [
       ["Asian", "Asia/Tokyo", 9, 18],
       ["London", "Europe/London", 8, 17],
@@ -244,8 +243,8 @@
                 : null
             : null,
           partial:
-            a.length !== end - start ||
-            a.some((v, i) => i && v.time - a[i - 1].time !== 3600),
+            a.length * seconds !== (end - start) * 3600 ||
+            a.some((v, i) => i && v.time - a[i - 1].time !== seconds),
         });
         previous = { high, low };
       }

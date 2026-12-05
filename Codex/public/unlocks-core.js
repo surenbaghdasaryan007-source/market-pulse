@@ -62,7 +62,11 @@
       "13th month",
       "19th month",
       "October 12, 2022",
-    ].every((s) => plain.includes(s));
+    ].every((s) =>
+      new RegExp("(^|[^0-9,])" + s.replaceAll(".", "\\.") + "(?![0-9,])").test(
+        plain,
+      ),
+    );
   }
   return { SOURCE, schedule, verified };
 });

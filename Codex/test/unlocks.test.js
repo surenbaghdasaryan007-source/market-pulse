@@ -25,4 +25,5 @@ test("official schedule verifier fails closed when allocation or vesting rule ch
     "510,217,359.767 190,000,000.000 165,000,000.000 125,000,000 APT 5,000,000 APT 134,782,640.233 1/120 13th month 19th month October 12, 2022";
   a(c.verified(reference));
   a(!c.verified(reference.replace("1/120", "1/100")));
+  a(!c.verified(reference.replace("5,000,000 APT 134", "6,000,000 APT 134")));
 });

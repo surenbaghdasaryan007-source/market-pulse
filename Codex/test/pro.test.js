@@ -73,3 +73,25 @@ test("source health records failed HTTP attempts without URL query or secret bod
     "REST",
   );
 });
+test("session overlays classify complete 5m windows, gaps and unsupported coarse candles", () => {
+  const start = Date.UTC(2026, 11, 1) / 1000,
+    rows = Array.from({ length: 108 }, (_, i) => ({
+      time: start + i * 300,
+      open: 100,
+      close: 101,
+      high: 102,
+      low: 99,
+      volume: 1,
+    }));
+  a.equal(p.sessions(rows, 300).find((s) => s.name === "Asian").partial, false);
+  a.equal(
+    p
+      .sessions(
+        rows.filter((_, i) => i !== 10),
+        300,
+      )
+      .find((s) => s.name === "Asian").partial,
+    true,
+  );
+  a.equal(p.sessions(rows, 7200).length, 0);
+});
