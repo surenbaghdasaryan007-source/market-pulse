@@ -16,6 +16,12 @@
       .querySelectorAll(".tool-table:not([data-enhanced])")
       .forEach((table) => {
         table.dataset.enhanced = "true";
+        const viewport = table.closest('.table-scroll');
+        if (viewport) {
+          viewport.tabIndex = 0;
+          viewport.setAttribute('role', 'region');
+          viewport.setAttribute('aria-label', 'Таблица данных. Прокрутка стрелками при фокусе.');
+        }
         const heads = [...table.querySelectorAll("thead th")],
           key =
             "table-" +
