@@ -101,3 +101,41 @@ test("BOS endpoints begin at a confirmed swing, OB requires displacement", () =>
   const strict = core.scan(rows, { now: 1e15, displacement: 100 });
   assert(!strict.events.some((e) => e.type === "Order Block"));
 });
+test("bearish FVG and BPR use exact opposite-gap overlap", () => {
+  const base = Array.from({ length: 25 }, (_, i) => ({
+    time: (i + 1) * 3600,
+    open: 100,
+    close: 100,
+    high: 101,
+    low: 99,
+    volume: 10,
+  }));
+  function push(o, h, l, c) {
+    base.push({
+      time: (base.length + 1) * 3600,
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: 10,
+    });
+  }
+  push(101, 105, 101, 104);
+  push(104, 106, 103, 105);
+  push(104, 105, 102, 104);
+  push(102, 102, 101.2, 101.5);
+  const events = core.scan(base, { now: 1e15, minGapATR: 0 }).events,
+    bear = events.find(
+      (e) =>
+        e.type === "FVG" &&
+        e.direction === "bear" &&
+        e.time === base.at(-1).time,
+    ),
+    bpr = events.find((e) => e.type === "BPR");
+  assert(bear);
+  assert.equal(bear.low, 102);
+  assert.equal(bear.high, 103);
+  assert(bpr);
+  assert.equal(bpr.low, 102);
+  assert.equal(bpr.high, 103);
+});

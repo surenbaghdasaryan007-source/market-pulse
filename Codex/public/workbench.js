@@ -23,7 +23,10 @@ export const store = {
     localStorage.setItem("mp-" + k, JSON.stringify(v));
   },
 };
-export const ctx = MPNav.context(location.search);
+const contextQuery = new URLSearchParams(store.get("context", {}));
+for (const [key, value] of new URLSearchParams(location.search))
+  contextQuery.set(key, value);
+export const ctx = MPNav.context(contextQuery);
 store.set("context", ctx);
 export const content = $("#toolContent");
 export const status = (s) => `<p class="tool-status">${esc(s)}</p>`;

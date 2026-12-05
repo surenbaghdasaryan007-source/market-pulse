@@ -62,6 +62,10 @@
       tool = "cursor",
       draft = [],
       drawings = [],
+      pastDrawings = [],
+      futureDrawings = [],
+      magnet = false,
+      editPoint = null,
       drawingSeries = [],
       indicatorSeries = [],
       panes = [],
@@ -152,7 +156,8 @@
     const series = () => (mode === "line" ? areaSeries : candleSeries);
     const changed = () => {
       try {
-        localStorage.setItem(storageKey, JSON.stringify(drawings));
+        if (storageKey)
+          localStorage.setItem(storageKey, JSON.stringify(drawings));
       } catch {}
     };
     if (storageKey)
@@ -163,7 +168,15 @@
             .slice(-40)
             .filter(
               (v) =>
-                ["horizontal", "trend", "measure"].includes(v.type) &&
+                [
+                  "horizontal",
+                  "vertical",
+                  "trend",
+                  "ray",
+                  "rectangle",
+                  "fibonacci",
+                  "measure",
+                ].includes(v.type) &&
                 Array.isArray(v.points) &&
                 v.points.length > 0 &&
                 v.points.length <= 2 &&
@@ -212,6 +225,7 @@
     syncRanges(chart);
     function draw() {
       host.dataset.drawingCount = String(drawings.length);
+      scheduleSMC();
       for (const item of drawingSeries) {
         if (item.priceLine) series().removePriceLine(item.priceLine);
         else chart.removeSeries(item.series);
@@ -229,6 +243,7 @@
           });
           drawingSeries.push({ priceLine: pl });
         } else if (
+          ["trend", "ray", "measure"].includes(d.type) &&
           d.points.length === 2 &&
           d.points[0].time !== d.points[1].time
         ) {
@@ -240,8 +255,22 @@
             crosshairMarkerVisible: false,
             autoscaleInfoProvider: () => null,
           });
+          let points = [...d.points];
+          if (d.type === "ray") {
+            const [a, b] = points.sort((a, b) => a.time - b.time),
+              t = Math.max(b.time, candles.at(-1)?.time || b.time);
+            points = [
+              a,
+              {
+                time: t,
+                price:
+                  a.price +
+                  ((b.price - a.price) * (t - a.time)) / (b.time - a.time),
+              },
+            ];
+          }
           s.setData(
-            [...d.points]
+            points
               .sort((a, b) => a.time - b.time)
               .map((p) => ({ time: p.time, value: p.price })),
           );
@@ -258,16 +287,62 @@
         measurement.textContent = `Измерение: ${delta >= 0 ? "+" : ""}${fmt(delta)} · ${((delta / a.price) * 100).toFixed(2)}% · ${Math.abs(b.time - a.time) / 60} мин`;
       }
     }
-    chart.subscribeClick((p) => {
+    function checkpoint() {
+      pastDrawings.push(JSON.stringify(drawings));
+      pastDrawings = pastDrawings.slice(-40);
+      futureDrawings = [];
+    }
+    function drawingClick(p) {
+      if (tool === "edit" && p.point && typeof p.time === "number") {
+        if (editPoint) {
+          const price = series().coordinateToPrice(p.point.y);
+          if (
+            price > 0 &&
+            !(
+              drawings[editPoint.d].points.length === 2 &&
+              drawings[editPoint.d].points[1 - editPoint.p].time === p.time
+            )
+          ) {
+            checkpoint();
+            drawings[editPoint.d].points[editPoint.p] = { time: p.time, price };
+            draw();
+            changed();
+          }
+          editPoint = null;
+          return;
+        }
+        let distance = 16;
+        for (let d = 0; d < drawings.length; d++)
+          for (let j = 0; j < drawings[d].points.length; j++) {
+            const point = drawings[d].points[j],
+              x = xAt(point.time),
+              y = series().priceToCoordinate(point.price),
+              dist =
+                x !== null && y !== null
+                  ? Math.hypot(p.point.x - x, p.point.y - y)
+                  : Infinity;
+            if (dist < distance) {
+              distance = dist;
+              editPoint = { d, p: j };
+            }
+          }
+        return;
+      }
       if (tool === "cursor" || !p.point || typeof p.time !== "number") return;
-      const price = series().coordinateToPrice(p.point.y);
+      let price = series().coordinateToPrice(p.point.y);
+      const candle = candles.find((c) => c.time === p.time);
+      if (magnet && candle)
+        price = [candle.open, candle.high, candle.low, candle.close].sort(
+          (a, b) => Math.abs(a - price) - Math.abs(b - price),
+        )[0];
       if (!Number.isFinite(price) || price <= 0) return;
       draft.push({ time: p.time, price });
-      if (tool === "horizontal" || draft.length === 2) {
+      if (["horizontal", "vertical"].includes(tool) || draft.length === 2) {
         if (draft.length === 2 && draft[0].time === draft[1].time) {
           draft = [];
           return;
         }
+        checkpoint();
         drawings.push({ type: tool, points: draft });
         drawings = drawings.slice(-40);
         draft = [];
@@ -275,7 +350,24 @@
         changed();
         host.dispatchEvent(new CustomEvent("drawingcomplete"));
       }
-    });
+    }
+    // Native pointer-up avoids browser double-click coalescing between two anchors.
+    const onDrawingPointer = (e) => {
+      if (tool === "cursor") return;
+      const r = main.getBoundingClientRect(),
+        point = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (
+        point.x < 0 ||
+        point.x > main.clientWidth - 72 ||
+        point.y < 0 ||
+        point.y > main.clientHeight - 24
+      )
+        return;
+      const time = chart.timeScale().coordinateToTime(point.x);
+      if (typeof time === "number") drawingClick({ point, time });
+    };
+    main.addEventListener("pointerup", onDrawingPointer, true);
+
     let activeIndicators = [],
       indicatorUpdates = [];
     function refreshIndicators() {
@@ -521,6 +613,55 @@
       g.clip();
       hitboxes = [];
       g.font = "10px Inter,sans-serif";
+      for (const d of drawings) {
+        const a = d.points[0],
+          b = d.points[1],
+          x1 = xAt(a.time),
+          y1 = series().priceToCoordinate(a.price),
+          x2 = b ? xAt(b.time) : null,
+          y2 = b ? series().priceToCoordinate(b.price) : null;
+        if (x1 === null || y1 === null) continue;
+        g.strokeStyle = colors.accent;
+        g.fillStyle = colors.accent;
+        g.globalAlpha = 0.8;
+        g.lineWidth = 1;
+        if (d.type === "vertical") {
+          g.setLineDash([4, 4]);
+          g.beginPath();
+          g.moveTo(x1, 0);
+          g.lineTo(x1, h);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        if (b && x2 !== null && y2 !== null && d.type === "rectangle") {
+          g.globalAlpha = 0.1;
+          g.fillRect(
+            Math.min(x1, x2),
+            Math.min(y1, y2),
+            Math.abs(x2 - x1),
+            Math.abs(y2 - y1),
+          );
+          g.globalAlpha = 0.8;
+          g.strokeRect(
+            Math.min(x1, x2),
+            Math.min(y1, y2),
+            Math.abs(x2 - x1),
+            Math.abs(y2 - y1),
+          );
+        }
+        if (b && x2 !== null && d.type === "fibonacci")
+          for (const level of [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1]) {
+            const price = b.price + (a.price - b.price) * level,
+              y = series().priceToCoordinate(price);
+            if (y === null) continue;
+            g.beginPath();
+            g.moveTo(x1, y);
+            g.lineTo(x2, y);
+            g.stroke();
+            g.fillText(level + " · " + fmt(price), Math.min(x1, x2) + 4, y - 3);
+          }
+      }
+      g.globalAlpha = 1;
       const labels = [];
       for (const e of lastStructures.slice(-40)) {
         const a = xAt(e.originTime || e.time),
@@ -631,6 +772,8 @@
     smcResize.observe(main);
     main.addEventListener("pointermove", (e) => {
       scheduleSMC();
+      const w = main.clientWidth - 72,
+        h = main.clientHeight - 24;
       const r = main.getBoundingClientRect(),
         x = e.clientX - r.left,
         y = e.clientY - r.top,
@@ -732,6 +875,7 @@
       setTool(next) {
         tool = next;
         draft = [];
+        editPoint = null;
         main.style.cursor = next === "cursor" ? "crosshair" : "cell";
         chart.applyOptions({
           handleScroll: {
@@ -741,8 +885,20 @@
           },
         });
       },
+      magnet(value) {
+        magnet = !!value;
+      },
       undo() {
-        drawings.pop();
+        futureDrawings.push(JSON.stringify(drawings));
+        if (pastDrawings.length) drawings = JSON.parse(pastDrawings.pop());
+        else drawings.pop();
+        draw();
+        changed();
+      },
+      redo() {
+        if (!futureDrawings.length) return;
+        pastDrawings.push(JSON.stringify(drawings));
+        drawings = JSON.parse(futureDrawings.pop());
         draw();
         changed();
       },

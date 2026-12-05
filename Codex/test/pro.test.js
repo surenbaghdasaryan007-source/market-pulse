@@ -52,3 +52,24 @@ test("session clock uses London DST rather than fixed UTC offsets", () => {
   }));
   a.equal(p.sessions(rows).filter((x) => x.name === "London").length, 2);
 });
+test("source health records failed HTTP attempts without URL query or secret body", async () => {
+  const health = require("../source-health");
+  await a.rejects(
+    health.monitored("https://example.com/info?wallet=private", async () => {
+      throw new Error("HTTP 403");
+    }),
+  );
+  const source = health
+    .health()
+    .find((x) => x.source === "https://example.com/info");
+  a.equal(source.status, "OFFLINE");
+  a.equal(source.updatedAt, null);
+  a(!JSON.stringify(health.health()).includes("wallet=private"));
+  await health.monitored("https://example.com/info", async () => ({
+    ok: true,
+  }));
+  a.equal(
+    health.health().find((x) => x.source === "https://example.com/info").status,
+    "REST",
+  );
+});

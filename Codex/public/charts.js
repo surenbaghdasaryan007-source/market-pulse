@@ -304,6 +304,13 @@
   extra.className = "tool-toolbar";
   extra.innerHTML =
     '<button id="chartPNG" type="button">PNG</button><span>Риск:</span><button data-risk="entry" type="button">Вход</button><button data-risk="stop" type="button">Stop</button><button data-risk="take" type="button">Take</button><a href="/risk">Калькулятор</a>';
+  const drawingExtra = document.createElement("div");
+  drawingExtra.className = "tool-toolbar";
+  drawingExtra.innerHTML =
+    '<button data-tool="vertical">Вертикаль</button><button data-tool="ray">Луч</button><button data-tool="rectangle">Зона</button><button data-tool="fibonacci">Fibonacci</button><button data-tool="edit">Редактировать точки</button><button id="drawingRedo">Redo</button><label><input id="drawingMagnet" type="checkbox">Magnet OHLC</label>';
+  $("#pulseTools").append(drawingExtra);
+  $("#drawingRedo").onclick = () => engine?.redo();
+  $("#drawingMagnet").onchange = (e) => engine?.magnet(e.target.checked);
   $("#pulseTools").append(extra);
   extra.querySelectorAll("[data-risk]").forEach(
     (b) =>
@@ -399,6 +406,7 @@
         storageKey: `mp-draw:${state.exchange}:${state.symbol}:${state.timeframe}`,
         onHover: readout,
       });
+      engine.magnet($("#drawingMagnet").checked);
       engine.structureStyle({
         opacity: +$("#smcOpacity").value,
         colors: { "Order Block": $("#smcColor").value },

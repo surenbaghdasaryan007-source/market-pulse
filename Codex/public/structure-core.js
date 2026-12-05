@@ -60,7 +60,7 @@
     let lastCompression = -1000;
     const add = (type, i, dir, low, high, reason, origin = i) => {
       const e = {
-        id: `${type}:${rows[i].time}:${dir}:${origin}`,
+        id: `${type}:${rows[i].time}:${dir}:${rows[origin].time}`,
         type,
         time: rows[i].time,
         originTime: rows[origin].time,
