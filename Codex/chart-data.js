@@ -59,7 +59,7 @@ function aggregate(rows, seconds) {
 }
 function validate(exchange, symbol, timeframe) {
   if (
-    !["kraken", "binance", "bybit"].includes(exchange) ||
+    !["kraken", "binance", "bybit", "okx", "gate", "mexc", "bitget"].includes(exchange) ||
     !Object.hasOwn(TF, timeframe) ||
     !/^[A-Z0-9]{2,16}(USD|USDT)$/.test(symbol)
   )
@@ -108,6 +108,33 @@ async function load(exchange, symbol, timeframe, before = null) {
     rows = d.result.list.map((r) =>
       candle(Number(r[0]) / 1000, ...r.slice(1, 6)),
     );
+  } else if (["okx", "gate", "mexc", "bitget"].includes(exchange)) {
+    const base = symbol.slice(0, -4);
+    const tf = timeframe;
+    const seconds = TF[tf] * 60;
+    if (exchange === "okx") {
+      const bar = {"1D":"1Dutc","1W":"1Wutc","12H":"12Hutc"}[tf] || tf;
+      const d = await json(`https://www.okx.com/api/v5/market/history-candles?instId=${base}-USDT&bar=${bar}&limit=100${before ? "&after="+before*1000 : ""}`);
+      if (d.code !== "0" || !Array.isArray(d.data)) throw Error("OKX: invalid response");
+      rows = d.data.map(r => candle(Number(r[0])/1000,...r.slice(1,6)));
+    } else if (exchange === "gate") {
+      const interval = {"1H":"1h","4H":"4h","12H":"4h","1D":"1d","1W":"7d"}[tf] || tf;
+      const d = await json(`https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair=${base}_USDT&interval=${interval}${before ? "&to="+(before-1)+"&from="+(before-1-100*(tf==="12H"?14400:seconds)) : "&limit=100"}`);
+      if (!Array.isArray(d)) throw Error("Gate: invalid response");
+      rows = d.map(r => candle(r[0],r[5],r[3],r[4],r[2],r[6]));
+      if (tf === "12H") rows = aggregate(rows.filter(Boolean),43200);
+    } else if (exchange === "mexc") {
+      const interval = {"1H":"60m","4H":"4h","12H":"4h","1D":"1d","1W":"1W","30m":"30m"}[tf] || tf;
+      const d = await json(`https://api.mexc.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=300${before ? "&endTime="+(before*1000-1) : ""}`);
+      if (!Array.isArray(d)) throw Error("MEXC: invalid response");
+      rows = d.map(r => candle(Number(r[0])/1000,...r.slice(1,6)));
+      if (tf === "12H") rows = aggregate(rows.filter(Boolean),43200);
+    } else {
+      const granularity = {"1D":"1day","1W":"1week","12H":"12h","4H":"4h","1H":"1h"}[tf] || tf;
+      const d = await json(`https://api.bitget.com/api/v2/spot/market/history-candles?symbol=${symbol}&granularity=${granularity}&limit=100${before ? "&endTime="+(before*1000-1) : ""}`);
+      if (d.code !== "00000" || !Array.isArray(d.data)) throw Error("Bitget: invalid response");
+      rows = d.data.map(r => candle(Number(r[0])/1000,...r.slice(1,6)));
+    }
   } else {
     const pair = symbol.replace(/^BTC/, "XBT"),
       interval = timeframe === "12H" ? 240 : TF[timeframe];
