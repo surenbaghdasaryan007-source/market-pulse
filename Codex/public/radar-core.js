@@ -142,5 +142,57 @@
     }
     return events;
   }
-  return { scan, derivatives, score };
+  // Heuristic for regular execution bursts, not identification of a trader or bot.
+  function executionPatterns(trades, { now = Date.now(), windowMs = 60000 } = {}) {
+    const cv = (values) => {
+      const avg = mean(values);
+      return avg > 0
+        ? Math.sqrt(mean(values.map((v) => (v - avg) ** 2))) / avg
+        : Infinity;
+    };
+    const seen = new Set();
+    const rows = trades.filter((t) => {
+      if (!Number.isFinite(t.time) || t.time <= now - windowMs || t.time > now ||
+          !Number.isFinite(t.price * t.size) || !(t.price > 0 && t.size > 0) ||
+          !["buy", "sell"].includes(t.side)) return false;
+      const id = t.id == null ? null : String(t.id);
+      if (id !== null && seen.has(id)) return false;
+      if (id !== null) seen.add(id);
+      return true;
+    }).sort((a, b) => a.time - b.time);
+    const events = [];
+    for (const side of ["buy", "sell"]) {
+      const selected = rows.filter((t) => t.side === side);
+      // Bounded recent candidate windows; opposite-side activity remains in dominance.
+      for (let end = selected.length; end >= 8; end--) {
+        const run = selected.slice(end - 8, end);
+        const intervals = run.slice(1).map((t, i) => t.time - run[i].time);
+        if (intervals.some((v) => v < 250 || v > 15000)) continue;
+        const sizes = run.map((t) => t.price * t.size);
+        const total = sizes.reduce((a, b) => a + b, 0);
+        const intervalCV = cv(intervals), notionalCV = cv(sizes);
+        const span = rows.filter((t) => t.time >= run[0].time && t.time <= run.at(-1).time);
+        const sideShare = span.filter((t) => t.side === side).length / span.length;
+        if (total < 1000 || intervalCV > 0.25 || notionalCV > 0.15 || sideShare < 0.7) continue;
+        events.push({
+          type: side === "buy" ? "algo-buy-pattern" : "algo-sell-pattern",
+          time: run.at(-1).time,
+          price: run.at(-1).price,
+          value: total,
+          score: Math.round(100 * (0.4 * (1 - intervalCV / 0.25) +
+            0.4 * (1 - notionalCV / 0.15) + 0.2 * sideShare)),
+          reason: "8 однонаправленных сделок с похожими суммами и интервалами; возможное алгоритмическое исполнение, не доказательство бота",
+          components: {
+            side, trades: run.length, observedNotional: total,
+            meanIntervalMs: mean(intervals), intervalCV, notionalCV, sideShare,
+            windowMs, observedTrades: rows.length,
+            method: "8 trades; interval 250–15000ms; interval CV ≤ 0.25; notional CV ≤ 0.15; count dominance ≥ 70%; notional ≥ 1000 quote units"
+          }
+        });
+        break;
+      }
+    }
+    return events;
+  }
+  return { scan, derivatives, score, executionPatterns };
 });
