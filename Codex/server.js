@@ -360,6 +360,7 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(req, res, 405, {error:'Метод не поддерживается'});
       try {
         if (p === '/api/lab/stream') return hub.sse(req, res, url);
+        if (p === '/api/lab/stream-batch') return hub.sseBatch(req,res,url);
         let data;
         if (p === '/api/lab/health') data = hub.health();
         else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};

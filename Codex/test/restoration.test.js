@@ -43,6 +43,7 @@ test("restored adapters reject invalid sources, unsupported methods and private 
     "/api/chart?exchange=invalid&symbol=BTCUSD",
     "/api/lab/wallet?address=invalid",
     "/api/lab/history?asset=FAKE",
+    "/api/lab/stream-batch?channels=bogus",
   ])
     assert.equal((await fetch(base + route)).status, 400, route);
   assert.equal(

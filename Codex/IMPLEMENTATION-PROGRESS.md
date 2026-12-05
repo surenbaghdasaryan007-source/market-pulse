@@ -4,7 +4,7 @@ Baseline: a423cf8. Existing design, main page, fonts and palette are protected. 
 
 | Priority | Task | Status | Dependencies / limits |
 |---|---|---|---|
-| P0 | Audit routes/buttons, requests, cleanup, mobile and preservation screenshots | IN PROGRESS | Existing 41-test suite and browser QA |
+| P0 | Audit routes/buttons, requests, cleanup, mobile and preservation screenshots | LIMITED | Existing 41-test suite and browser QA |
 | P0 | Data Health Center and source freshness | LIMITED | Shared data-hub; distinguish connection vs event timestamps |
 | P0 | Liquidation Monitor: Bybit + Binance sampled, investigate OKX | LIMITED | Official streams; partial windows, RAM retention |
 | P1 | Custom Workspace: presets, DnD, size, hide/add, fullscreen, CRUD, portable backup | LIMITED | Reuse existing chart/data modules; local persistence |
@@ -26,7 +26,7 @@ Baseline: a423cf8. Existing design, main page, fonts and palette are protected. 
 | P4 | CEX Netflow | TODO | Verified address labels required; restricted coverage only |
 | P4 | PWA/offline/static cache/update/local backup | LIMITED | Never cache API market data as live |
 | P4 | Portable settings, density, sound, localization, UX cleanup | LIMITED | No unsafe unauthenticated cloud storage |
-| Final | Unit/browser/real API/performance/screenshots, commits, GitHub/Render, report | TODO | Measure and report actual results |
+| Final | Unit/browser/real API/performance/screenshots, commits, GitHub/Render, report | IN PROGRESS | Measure and report actual results |
 
 ## Tests / changed files / limitations
 
@@ -81,3 +81,9 @@ Validation: browser verified new drawing tools, Undo/Redo, magnet, persistence, 
 Final expanded Node suite: **52 passed / 0 failed**, 4.94s in Cloud. Backtest of 600 real Kraken candles: **37ms in Web Worker** in Chromium. Existing regression passed desktop light/dark Radar, live own chart + RSI, **8 charts sharing one pooled feed**, journal CRUD, alert/pause and preserved original liquidity venue controls with observed real L2 history. The first full mobile pass timed out on a page load at Whale Tracker; the test is being rerun with DOM-ready navigation so optional external loading does not block route verification. New simulation/command/persistence/offline suite passed seven mobile routes, no horizontal viewport overflow and no page errors. No long-duration memory soak or full financial-model certification is claimed.
 
 Not shipped as empty navigation: Token Unlocks and CEX Netflow. Verified unlock schedules / reliable free exchange-address labels and history have not been implemented. Remaining advanced requirements are listed explicitly above (600-candle history, partial SMC concepts/alerts, multi-exchange historical derivatives, daily risk-rule history, complete indicator templates/periods, localization/sound/cloud sync). This release is a functional expansion with these limits, not completion of all 31 specification sections.
+
+### P0 final regression fix — multiplexed SSE
+
+The repeated mobile test exposed a real HTTP/1 connection starvation bug: 10 liquidation SSE requests exceeded the browser's per-origin connection limit and blocked the next page navigation. Fixed with one validated multiplexed SSE per page, reference-counted logical channels, bounded/deduplicated 24h/12000-event client history, full retained initial snapshots, visible-tab pause and pagehide cleanup. Legacy single-stream endpoint remains compatible. Restoring a workbench page from bfcache reloads its released subscriptions instead of leaving a stale tool.
+
+Validation: **53 tests passed / 0 failed (2.75s)**. Real Chromium test opened ten liquidation channels and navigated to Whale Tracker three times: **645 / 490 / 335ms**, no JS errors. Server snapshot: **73MB RSS, 1 SSE client, 12 retained upstream records, 10 consumers**; this is a measured snapshot, not a memory-soak guarantee. Mobile regression now passed **all 15 existing routes**, plus drawer/palette and no viewport overflow. Earlier navigation timeout is resolved, not waived. New simulation/mobile checks are rerun against the multiplexed transport before merging PR #9.

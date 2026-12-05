@@ -144,3 +144,7 @@ async function boot() {
   }
 }
 boot();
+
+addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});

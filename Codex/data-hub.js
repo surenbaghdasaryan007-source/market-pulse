@@ -508,6 +508,55 @@ function sse(req, res, url) {
     stop();
   });
 }
+function sseBatch(req, res, url) {
+  if (clients >= 50)
+    throw Object.assign(new Error("Лимит соединений"), { status: 429 });
+  const raw = url.searchParams.get("channels") || "";
+  if (raw.length > 2000)
+    throw Object.assign(new Error("Неверные каналы"), { status: 400 });
+  const keys = [...new Set(raw.split(","))],
+    tuples = keys.map((key) => key.split(":"));
+  if (
+    !keys.length ||
+    keys.length > 16 ||
+    tuples.some((t) => t.length !== 3 || !valid(...t))
+  )
+    throw Object.assign(new Error("Неверные каналы"), { status: 400 });
+  const selected = tuples.map((t) => stream(...t));
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
+  });
+  clients++;
+  const stops = [];
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clients--;
+    clearInterval(heartbeat);
+    stops.forEach((stop) => stop());
+  };
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed && !res.writableNeedDrain) res.write(": heartbeat\n\n");
+  }, 15000);
+  res.on("close", cleanup);
+  for (const s of selected) {
+    let first = true;
+    stops.push(
+      s.subscribe((data) => {
+        const packet = first
+          ? { ...data, rows: s.rows.slice(), truncated: s.rows.length >= 12000 }
+          : data;
+        first = false;
+        if (!closed && !res.destroyed && !res.writableNeedDrain)
+          res.write("data: " + JSON.stringify(packet) + "\n\n");
+      }),
+    );
+  }
+}
 module.exports = {
   ASSETS,
   num,
@@ -515,6 +564,7 @@ module.exports = {
   cached,
   stream,
   sse,
+  sseBatch,
   derivativeSnapshot,
   wallet,
   normalizeTrade,
