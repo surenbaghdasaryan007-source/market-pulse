@@ -34,3 +34,21 @@ test("OI divergence never imputes missing OI or compares other assets", () => {
       .some((x) => x.type === "divergence"),
   );
 });
+
+test("regular execution patterns are directional and reject stale, duplicate and irregular observations", () => {
+  const now = 1000000;
+  const trades = Array.from({length: 8}, (_, i) => ({
+    id: String(i), time: now - 15000 + i * 1000, price: 100, size: 2, side: "buy"
+  }));
+  const events = r.executionPatterns(trades, {now});
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "algo-buy-pattern");
+  assert.equal(events[0].value, 1600);
+  assert.equal(events[0].score, 100);
+  assert.equal(r.executionPatterns(trades.map(t => ({...t, side: "sell"})), {now})[0].type, "algo-sell-pattern");
+  assert.equal(r.executionPatterns(trades, {now: now + 60000}).length, 0);
+  assert.equal(r.executionPatterns(trades.map(t => ({...t, id: "duplicate"})), {now}).length, 0);
+  assert.equal(r.executionPatterns(trades.map((t,i) => ({...t, size: i === 3 ? 20 : 2})), {now}).length, 0);
+  assert.equal(r.executionPatterns(trades.map((t,i) => ({...t, time: i === 3 ? t.time + 900 : t.time})), {now}).length, 0);
+  assert.equal(r.executionPatterns([...trades, ...trades.map((t,i) => ({...t,id:"sell"+i,side:"sell",time:t.time+100}))], {now}).length, 0);
+});
