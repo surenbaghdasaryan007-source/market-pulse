@@ -26,6 +26,27 @@
         )
       : [],
   };
+  const venue=query.get("venue"),product=query.get("product");
+  const catalog=!!product && /^(binance|bybit|bingx|okx|gate|mexc|bitget|kraken|hyperliquid):(spot|perp)$/.test(venue) && product.length<=100;
+  let algoEvents=[], focusedEvent=false;
+  const eventId=query.get("algo");
+  const hiddenTypes=new Set();
+  try {for(const t of JSON.parse(localStorage.getItem("mp-algo-hidden")||"[]"))hiddenTypes.add(t);}catch{}
+  if(catalog){
+    state.engine="pulse";state.exchange=venue.split(":")[0];state.symbol=product;
+    const opt=new Option(venue,"catalog");$("#terminalExchange").append(opt);$("#terminalPair").readOnly=true;
+    $("#terminalPair").removeAttribute("pattern");
+    $("#pairForm button").textContent="Каталог";
+    $('[data-engine="tradingview"]').hidden=true;
+    const panel=document.createElement("details"),summary=document.createElement("summary");
+    summary.textContent="Algo Radar";panel.append(summary);
+    for(const name of ["TWAP","Order Slicing","VWAP Execution","Iceberg","Absorption","Accumulation","Distribution","Aggressive Buying","Aggressive Selling","Pump Activity","Dump Activity","Spoofing Suspected","Cross-Exchange Activity"]){
+      const label=document.createElement("label"),input=document.createElement("input");
+      input.type="checkbox";input.checked=!hiddenTypes.has(name);label.append(input," "+name+" ");panel.append(label);
+      input.onchange=()=>{if(input.checked)hiddenTypes.delete(name);else hiddenTypes.add(name);localStorage.setItem("mp-algo-hidden",JSON.stringify([...hiddenTypes]));smcCacheKey="";drawStructures();};
+    }
+    $("#pulseTools").append(panel);
+  }
   let structureEnabled = [];
   try {
     structureEnabled = JSON.parse(
@@ -121,7 +142,7 @@
     $("#smcLoadHTF").disabled = true;
     try {
       const response = await fetch(
-          "/api/chart?" + new URLSearchParams({ ...state, timeframe: tf }),
+          catalog ? "/api/lab/candles?"+new URLSearchParams({venue,product,timeframe:tf}) : "/api/chart?" + new URLSearchParams({ ...state, timeframe: tf }),
           { signal: AbortSignal.timeout(20000) },
         ),
         d = await response.json();
@@ -221,6 +242,12 @@
           })),
       );
     }
+    if(catalog)for(const e of algoEvents.filter(e=>!hiddenTypes.has(e.type)).slice(0,25)){
+      const snap=t=>Math.floor(t/1000/seconds)*seconds;
+      events.push({type:e.type+" "+e.side.toUpperCase(),originTime:snap(e.windowStart),time:snap(e.last),endTime:snap(e.last),low:e.low,high:e.high,
+        direction:e.side==="buy"?"bull":"bear",status:e.status==="ACTIVE"?"active":"inactive",lifecycle:e.status,algo:true,prints:e.prints,
+        reason:e.exchange+" · "+e.marketType+" · "+e.volume.toFixed(2)+" "+e.quote+" · "+new Date(e.last).toLocaleString()+" · "+e.reason});
+    }
     engine.setStructures(events.sort((a, b) => a.time - b.time));
   };
   structureDetails.onchange = () => {
@@ -264,9 +291,10 @@
     const base = state.symbol.replace(/(USDT|USD)$/, "");
     state.symbol = base + (state.exchange === "kraken" ? "USD" : "USDT");
   }
-  normalize();
-  if (state.exchange === "bingx") state.engine = "tradingview";
+  if(!catalog)normalize();
+  if (!catalog && state.exchange === "bingx") state.engine = "tradingview";
   function save() {
+    if(catalog)return;
     try {
       localStorage.setItem(
         "mp-context",
@@ -291,7 +319,7 @@
     );
   function ui() {
     $("#terminalPair").value = state.symbol;
-    $("#terminalExchange").value = state.exchange;
+    $("#terminalExchange").value = catalog ? "catalog" : state.exchange;
     $('#terminalExchange option[value="bingx"]').disabled =
       state.engine !== "tradingview";
     $("#terminalType").value = state.type;
@@ -328,7 +356,7 @@
       : "VWAP · сброс в 00:00 UTC";
     $("#pulseTools").hidden = state.engine !== "pulse";
     $("#chartFit").hidden = state.engine !== "pulse";
-    $("#chartMethod").textContent =
+    $("#chartMethod").textContent = catalog ? venue+" · "+product+" · REST OHLCV · UTC" :
       state.engine === "pulse"
         ? "Spot · объём в базовом активе · UTC · последняя свеча не завершена"
         : "График TradingView · выбранная биржа и пара";
@@ -346,6 +374,8 @@
   $("#drawingRedo").onclick = () => engine?.redo();
   $("#drawingMagnet").onchange = (e) => engine?.magnet(e.target.checked);
   $("#chartToolsDetails .analysis-controls").append(extra);
+  const riskAsset=catalog?product:state.symbol.replace(/(?:USDT|USDC|USD)$/,"");
+  extra.querySelector("a").href="/risk?"+new URLSearchParams(catalog?{venue,product,timeframe:state.timeframe}:{asset:riskAsset,exchange:state.exchange,timeframe:state.timeframe});
   extra.querySelectorAll("[data-risk]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -354,6 +384,7 @@
         message("Нажмите цену на графике: " + riskPick);
       }),
   );
+  $("#chartOlder").hidden=catalog;
   $("#chartOlder").onclick = async () => {
     if (!engine?.candles.length) return;
     if (state.exchange === "kraken")
@@ -486,7 +517,7 @@
       await MPChart.load();
       if (token !== generation) return;
       engine = MPChart.create(host, {
-        storageKey: `mp-draw:${state.exchange}:${state.symbol}:${state.timeframe}`,
+        storageKey: `mp-draw:${catalog ? venue : state.exchange}:${state.symbol}:${state.timeframe}`,
         onHover: readout,
       });
       engine.magnet($("#drawingMagnet").checked);
@@ -496,9 +527,11 @@
       });
       engine.onClick((point) => {
         if (!riskPick) return;
-        const levels = JSON.parse(
+        let levels = JSON.parse(
           localStorage.getItem("mp-chart-risk-levels") || "{}",
         );
+        const asset=catalog?product:state.symbol.replace(/(?:USDT|USDC|USD)$/,"");
+        if(levels.asset!==asset || levels.exchange!==state.exchange || levels.venue!==venue)levels={asset,exchange:state.exchange,venue};
         levels[riskPick] = point.price;
         localStorage.setItem("mp-chart-risk-levels", JSON.stringify(levels));
         message(
@@ -512,7 +545,15 @@
       engine.setMode(state.type);
       engine.indicators(effectiveIndicators());
       engine.setTool(tool);
-      feed = MPFeed.start({
+      feed = (catalog ? MPCatalogFeed : MPFeed).start({
+        venue,product,onEvents(rows){if(token!==generation)return;algoEvents=rows;smcCacheKey="";drawStructures();
+          const event=eventId && rows.find(e=>e.id===eventId);
+          if(event && !focusedEvent && engine.candles.length>1){
+            const bars=engine.candles,candleWidth=bars.at(-1).time-bars.at(-2).time;
+            const from=Math.max(bars[0].time,event.windowStart/1000-12*candleWidth);
+            const to=Math.min(bars.at(-1).time,event.last/1000+10*candleWidth);
+            if(to>from){engine.syncRange({from:Math.floor(from),to:Math.floor(to)});focusedEvent=true;}
+          }},
         ...state,
         onData(rows) {
           if (token !== generation) return;
@@ -550,6 +591,7 @@
   }
   $("#pairForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if(catalog){location.href="/algo-radar?"+new URLSearchParams({venue,tab:"catalog"});return;}
     const value = $("#terminalPair").value.trim().toUpperCase();
     if (!/^[A-Z0-9]{4,24}$/.test(value)) {
       message("Введите пару, например BTCUSD или ETHUSDT.");
@@ -560,6 +602,7 @@
     mount();
   });
   $("#terminalExchange").addEventListener("change", () => {
+    if(catalog){const exchange=$("#terminalExchange").value;location.href="/charts?"+new URLSearchParams({exchange,symbol:exchange==="kraken"?"BTCUSD":"BTCUSDT",timeframe:state.timeframe});return;}
     state.exchange = $("#terminalExchange").value;
     normalize();
     mount();

@@ -1,0 +1,206 @@
+const { test } = require("node:test"),
+  assert = require("node:assert/strict");
+const { createDetector, status } = require("../exchanges/detector");
+const { fill, milliseconds } = require("../exchanges/tape");
+function rig() {
+  const events = [],
+    d = createDetector(
+      {
+        exchange: "kraken",
+        raw: "BTCUSD",
+        type: "spot",
+        base: "BTC",
+        quote: "USD",
+      },
+      (e) => events.push(e),
+    );
+  let id = 0;
+  const origin = 1700000000000;
+  const send = (t, size, side = "buy", price = 100, extra = {}) => {
+    const r = {
+      time: origin + t,
+      id: String(++id),
+      side,
+      size,
+      price,
+      ...extra,
+    };
+    d.trade(r);
+    return r;
+  };
+  for (let i = 0; i < 100; i++)
+    send(i * 500, 1 + (i % 11), i % 2 ? "buy" : "sell");
+  return { events, d, send, origin };
+}
+test("periodic slices use exchange time, quote notional and stable episode identity", () => {
+  for (const side of ["buy", "sell"]) {
+    const { events, send, d } = rig();
+    for (let i = 0; i < 16; i++) {
+      const row = send(51000 + i * 2000 + (i % 2) * 50, 35, side);
+      d.trade(row);
+    }
+    const e = events.filter((e) => e.type === "TWAP");
+    assert(e.length);
+    assert.equal(new Set(e.map((x) => x.id)).size, 1);
+    assert.equal(e.at(-1).side, side);
+    assert.equal(e.at(-1).count, 16);
+    assert.equal(e.at(-1).volume, 56000);
+    assert.equal(status(e[0], e[0].last + 1e7, true), "INACTIVE");
+    assert.equal(status(e[0], e[0].last, false), "DATA UNAVAILABLE");
+  }
+});
+test("batch delivery, duplicate ids, reconnect and aggregated trades do not produce TWAP", () => {
+  for (const scenario of [
+    "same timestamp",
+    "aggregated",
+    "gaps",
+    "duplicates",
+  ]) {
+    const { send, d, events } = rig();
+    for (let i = 0; i < 30; i++) {
+      if (scenario === "gaps" && !(i % 5)) d.gap();
+      send(
+        51000 + (scenario === "same timestamp" ? 0 : i * 2000),
+        40,
+        "buy",
+        100,
+        {
+          aggregated: scenario === "aggregated",
+          ...(scenario === "duplicates" ? { id: "duplicate" } : {}),
+        },
+      );
+    }
+    assert(!events.some((e) => e.type === "TWAP"), scenario);
+  }
+});
+test("three observed replenishments with opposite aggressor produce suspected passive iceberg", () => {
+  const { d, events, origin, send } = rig();
+  function snapshot(time) {
+    d.book({
+      time: origin + time,
+      bids: [{ price: 100, size: 60 }],
+      asks: [{ price: 101, size: 100 }],
+    });
+  }
+  snapshot(51000);
+  for (let i = 1; i <= 4; i++) {
+    send(51000 + i * 500 - 100, 45, "sell");
+    snapshot(51000 + i * 500);
+  }
+  const e = events.find((x) => x.type === "Iceberg");
+  assert(e);
+  assert.equal(e.side, "buy");
+  assert(e.delta < 0);
+});
+test("pressure score requires observed baseline; both aggressive directions, pump and dump", () => {
+  for (const side of ["buy", "sell"]) {
+    const { events, send } = rig();
+    for (let i = 0; i < 40; i++)
+      send(
+        50000 + 100 * i,
+        70,
+        side,
+        100 + (side === "buy" ? 1 : -1) * 0.02 * i,
+      );
+    send(55000, 1);
+    assert(
+      events.some(
+        (e) =>
+          e.type === "Aggressive " + (side === "buy" ? "Buying" : "Selling"),
+      ),
+    );
+    assert(
+      events.some(
+        (e) => e.type === (side === "buy" ? "Pump Activity" : "Dump Activity"),
+      ),
+    );
+  }
+});
+test("linear contract quantity and timestamp units", () => {
+  assert(
+    Math.abs(
+      fill({ multiplier: 0.0001 }, 1, 50000, 300, "sell", 1700000000000)
+        .notional - 1500,
+    ) < 1e-8,
+  );
+  assert.equal(
+    fill({ multiplier: null }, 1, 50000, 300, "sell", 1700000000000),
+    null,
+  );
+  assert.equal(milliseconds(1700000000.25), 1700000000250);
+});
+test("independent randomized controls: irregular executions with varying quantities", () => {
+  let positives = 0,
+    seed = 71283;
+  const rnd = () =>
+    (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 100; i++) {
+    const { events, send } = rig();
+    let t = 50100;
+    for (let j = 0; j < 100; j++) {
+      t += rnd() * 4000 + 10;
+      send(t, rnd() * 160 + 0.1, rnd() > 0.5 ? "buy" : "sell");
+    }
+    if (events.some((e) => e.type === "TWAP" || e.type === "Order Slicing"))
+      positives++;
+  }
+  console.log(
+    "Random sequence controls with cadence alerts:",
+    positives,
+    "/ 100",
+  );
+  assert(positives <= 5);
+});
+test("rankings measure aligned closed returns, isolate gaps and reject stale history", () => {
+  const { metrics } = require("../exchanges/rankings");
+  const start = 1700000000;
+  const bars = Array.from({ length: 110 }, (_, i) => ({
+    time: start + 900 * i,
+    open: 100 + i,
+    close: 101 + i,
+    high: 102 + i,
+    low: 99 + i,
+    volume: i === 109 ? 300 : 100,
+  }));
+  const now = (bars.at(-1).time + 900) * 1000;
+  const extra = { ...bars.at(-1), time: now / 1000, close: 100000 };
+  const r = metrics([...bars, extra], 900, now);
+  assert.equal(r.relativeVolume, 3);
+  assert.equal(r.change60, 100 * (210 / 206 - 1));
+  assert(r.atrPct > 0 && r.volatility > 0);
+  assert.equal(metrics(bars, 900, now + 3600000), null);
+  assert.equal(
+    metrics(
+      bars.filter((_, i) => i !== 105),
+      900,
+      now,
+    ).change60,
+    undefined,
+  );
+});
+test("MEXC spot protobuf requires a public trade id and bounded wire framing", () => {
+  const { decode } = require("../exchanges/mexc-proto");
+  const field = (id, str) => [id * 8 + 2, str.length, ...Buffer.from(str)];
+  const item = [
+    ...field(1, "100"),
+    ...field(2, "2"),
+    24,
+    1,
+    32,
+    55,
+    ...field(5, "42"),
+  ];
+  const body = [10, item.length, ...item];
+  const frame = Buffer.from([
+    ...field(3, "BTCUSDT"),
+    210,
+    19,
+    body.length,
+    ...body,
+  ]);
+  assert.deepEqual(decode(frame), {
+    symbol: "BTCUSDT",
+    deals: [{ price: "100", size: "2", side: "buy", time: 55, id: "42" }],
+  });
+  assert.throws(() => decode(frame.subarray(0, -1)));
+});

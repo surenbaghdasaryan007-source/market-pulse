@@ -27,7 +27,12 @@ const contextQuery = new URLSearchParams(store.get("context", {}));
 for (const [key, value] of new URLSearchParams(location.search))
   contextQuery.set(key, value);
 export const ctx = MPNav.context(contextQuery);
-store.set("context", ctx);
+const pageQuery=new URLSearchParams(location.search);
+const exactRoutes=["structure","multi-timeframe","sessions","replay","backtest","orderflow","multichart","risk"];
+const venue=pageQuery.get("venue"), product=pageQuery.get("product");
+export const qualified=exactRoutes.includes(location.pathname.slice(1)) && /^(binance|bybit|bingx|okx|gate|mexc|bitget|kraken|hyperliquid):(spot|perp)$/.test(venue) && typeof product==="string" && /^[\p{L}\p{N}_.:/ -]{1,100}$/u.test(product);
+if(qualified)Object.assign(ctx,{venue,product,exchange:venue.split(":")[0],asset:product});
+else store.set("context", ctx);
 export const content = $("#toolContent");
 export const status = (s) => `<p class="tool-status">${esc(s)}</p>`;
 export const table = (heads, rows) =>
@@ -97,7 +102,7 @@ const capabilities = {
 };
 $("#contextControls").innerHTML =
   `<label>Актив <select id="contextAsset">${MPNav.assets.map((a) => `<option ${a === ctx.asset ? "selected" : ""}>${a}</option>`).join("")}</select></label><label>Биржа <select id="contextExchange">${(capabilities[route] || ["kraken", "binance", "bybit", "hyperliquid", "okx"]).map((a) => `<option ${a === ctx.exchange ? "selected" : ""}>${a}</option>`).join("")}</select></label><label>Таймфрейм <select id="contextTF">${["1m", "5m", "15m", "30m", "1H", "4H", "12H", "1D", "1W"].map((a) => `<option ${a === ctx.timeframe ? "selected" : ""}>${a}</option>`).join("")}</select></label>`;
-if (capabilities[route] && !capabilities[route].includes(ctx.exchange)) {
+if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.exchange)) {
   const option = document.createElement("option");
   option.value = ctx.exchange;
   option.textContent = ctx.exchange + " · не поддерживается здесь";
@@ -105,13 +110,16 @@ if (capabilities[route] && !capabilities[route].includes(ctx.exchange)) {
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (["journal", "settings", "unlocks", "netflow"].includes(route)) {
+if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }
 if (["arbitrage", "liquidations", "whales"].includes(route))
   $("#contextExchange").parentElement.hidden = true;
-$("#assetActions").innerHTML = actions();
+if(qualified){
+  $("#assetActions").hidden=false;
+  $("#assetActions").innerHTML=esc(ctx.venue+" · "+ctx.product)+" "+[["/charts","График"],["/structure","SMC"],["/multi-timeframe","Таймфреймы"],["/sessions","Сессии"],["/orderflow","Order Flow"],["/multichart","Multichart"],["/risk","Риск"],["/replay","Replay"],["/backtest","Backtest"],["/algo-radar","Algo Radar"]].map(([p,t])=>'<a href="'+esc(link(p))+'">'+t+'</a>').join("");
+}else $("#assetActions").innerHTML = actions();
 for (const id of ["contextAsset", "contextExchange", "contextTF"])
   $("#" + id).onchange = () =>
     (location.href = link(location.pathname, $("#contextAsset").value, {
@@ -130,10 +138,10 @@ document.addEventListener("click", (e) => {
     (a.includes(b.dataset.favorite) ? "★ " : "☆ ") + b.dataset.favorite;
 });
 const history = store.get("recent-assets", []).filter((x) => x !== ctx.asset);
-store.set("recent-assets", [ctx.asset, ...history].slice(0, 12));
+if(!qualified)store.set("recent-assets", [ctx.asset, ...history].slice(0, 12));
 async function boot() {
   try {
-    if (capabilities[route] && !capabilities[route].includes(ctx.exchange))
+    if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.exchange))
       throw new Error(
         "Этот источник здесь не поддерживается. Выберите доступную биржу в панели; данные другой биржи не подставляются",
       );

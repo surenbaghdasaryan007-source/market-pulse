@@ -32,6 +32,15 @@
       exchange = rule.exchange,
       asset = rule.asset;
     const failures = [];
+    if(types.includes("algo") && rule.venue && rule.product){
+      try {
+        const d=await json("/api/lab/algo?"+new URLSearchParams({venue:rule.venue,product:rule.product}));
+        const done=new Set(rule.deliveredAlgo||[]);
+        const event=d.events.find(e=>e.raw===rule.product && e.type===rule.pattern && (!rule.side||e.side===rule.side) && e.status==="ACTIVE" && e.last>rule.created && !done.has(e.id));
+        if(event){out.algo=event.score;out._eventIds=[event.id];}
+        if(!d.instruments.some(m=>m.raw===rule.product && d.at-m.last<60000))failures.push("Algo: нет свежих исполнений");
+      }catch{failures.push("Algo OFFLINE");}
+    }
     let candles = null;
     if (
       types.some((t) =>
@@ -238,6 +247,7 @@
         const eventKey = out._eventIds?.join("|");
         if (eventKey && target.lastEventKey === eventKey) continue;
         if (eventKey) target.lastEventKey = eventKey;
+        if(target.pattern && eventKey)target.deliveredAlgo=[...(target.deliveredAlgo||[]),...out._eventIds].slice(-200);
         target.lastTriggered = Date.now();
         set("alerts", current);
         const hit = {

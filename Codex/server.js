@@ -323,7 +323,7 @@ const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; char
   '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
 routes['/charts'] = 'charts.html';
-for(const route of ['unlocks','netflow','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
+for(const route of ['algo-radar','unlocks','netflow','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
@@ -373,9 +373,18 @@ const server = http.createServer(async (req, res) => {
         if (p === '/api/lab/stream') return hub.sse(req, res, url);
         if (p === '/api/lab/stream-batch') return hub.sseBatch(req,res,url);
         let data;
-        if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
+        if (p === '/api/lab/universe') {
+          const u=require('./exchanges/universe'),key=url.searchParams.get('venue')||'kraken:spot';
+          await u.refresh(key); data=u.page(key,url.searchParams);
+        } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));
+        else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
+        else if (p === '/api/lab/instrument') data=await require('./exchanges/instrument').instrument(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/depth') data=await require('./exchanges/depth').book(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
+        else if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
         else if (p === '/api/lab/netflow') data = await require('./netflow-service').netflow(url.searchParams.get('address')||undefined);
-        else if (p === '/api/lab/health') data = hub.health();
+        else if (p === '/api/lab/health') data = {...hub.health(),algo:require('./exchanges/radar').health()};
         else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
         else if (p === '/api/lab/telegram') data = await require('./telegram').deliver(req);
         else if (p === '/api/lab/arbitrage') data = await require('./arbitrage-data').comparisons(url.searchParams.get('asset') || 'BTC');

@@ -4,6 +4,7 @@ export async function mount() {
     "/chart-math.js",
     "/chart-engine.js",
     "/market-feed.js",
+    "/catalog-feed.js",
     "/structure-core.js",
   ])
     await script(s);
@@ -22,6 +23,10 @@ export async function mount() {
     },
     ...saved.cells?.[i],
   }));
+  if(ctx.venue){
+    const cell=Math.max(0, Math.min(count-1,Number(new URLSearchParams(location.search).get('cell'))||0));
+    Object.assign(config[cell],{venue:ctx.venue,product:ctx.product,asset:ctx.product,exchange:ctx.exchange,timeframe:ctx.timeframe});
+  }
   content.innerHTML =
     '<div class="tool-toolbar"><label>Сетка <select id="multiCount">' +
     [2, 4, 6, 8]
@@ -47,6 +52,15 @@ export async function mount() {
         box = document.createElement("section");
       box.className = "multi-cell";
       box.innerHTML = `<header><select data-asset aria-label="Актив окна ${i + 1}">${MPNav.assets.map((a) => `<option ${a === c.asset ? "selected" : ""}>${a}</option>`).join("")}</select><select data-exchange aria-label="Биржа окна ${i + 1}">${["kraken", "binance", "bybit"].map((a) => `<option ${a === c.exchange ? "selected" : ""}>${a}</option>`).join("")}</select><select data-tf aria-label="Таймфрейм окна ${i + 1}">${["1m", "5m", "15m", "30m", "1H", "4H", "12H", "1D", "1W"].map((a) => `<option ${a === c.timeframe ? "selected" : ""}>${a}</option>`).join("")}</select><button data-full aria-label="Полный экран окна ${i + 1}">⛶</button></header><details><summary>Индикаторы и структура</summary><div>${["EMA", "SMA", "RSI", "MACD", "VWAP"].map((a) => `<label><input type="checkbox" data-ind="${a}" ${c.indicators.includes(a) ? "checked" : ""}>${a}</label>`).join("")}</div><div>${StructureCore.types.map((a) => `<label><input type="checkbox" data-smc="${a}" ${c.structures.includes(a) ? "checked" : ""}>${a}</label>`).join("")}</div></details><p data-status class="tool-status">OFFLINE · подключение</p><div class="tool-chart"></div>`;
+      const assetSelect=box.querySelector('[data-asset]'),exchangeSelect=box.querySelector('[data-exchange]');
+      if(c.venue){
+        assetSelect.add(new Option(c.product,c.product,true,true));
+        exchangeSelect.add(new Option(c.venue,c.venue,true,true));
+      }
+      const choose=document.createElement('a');
+      choose.textContent='Каталог';
+      choose.href='/algo-radar?'+new URLSearchParams({tab:'catalog',cell:i,...(c.venue?{venue:c.venue}:{})});
+      box.querySelector('header').append(choose);
       grid.append(box);
       const chart = MPChart.create(box.querySelector(".tool-chart"), {
           storageKey: `mp-multi-draw:${i}`,
@@ -62,7 +76,8 @@ export async function mount() {
           ),
         );
         let closedKey = "";
-        cell.stop = MPFeed.start({
+        cell.stop = (c.venue ? MPCatalogFeed : MPFeed).start({
+          venue:c.venue,product:c.product,
           exchange: c.exchange,
           symbol,
           timeframe: c.timeframe,
@@ -97,7 +112,7 @@ export async function mount() {
           },
           onStatus(kind, text) {
             box.querySelector("[data-status]").textContent =
-              (kind === "live"
+              c.venue ? text : (kind === "live"
                 ? "LIVE"
                 : kind === "snapshot"
                   ? "REST"
@@ -114,18 +129,23 @@ export async function mount() {
       }
       cell.connect = connect;
       box.querySelector("[data-asset]").onchange = (e) => {
+        if(c.venue && e.target.value===c.product)return;
+        if(c.venue){delete c.venue;delete c.product;c.exchange="kraken";}
         c.asset = e.target.value;
         if (document.querySelector("#syncAsset").checked) {
           config.slice(0, count).forEach((x, j) => {
-            x.asset = c.asset;
+            delete x.venue;delete x.product;x.asset = c.asset;
             cells[j].box.querySelector("[data-asset]").value = c.asset;
-            cells[j].connect();
+
           });
-        } else connect();
+        }
+        mountCells();
       };
       box.querySelector("[data-exchange]").onchange = (e) => {
-        c.exchange = e.target.value;
-        connect();
+        if(c.venue && e.target.value===c.venue)return;
+        if(c.venue){delete c.venue;delete c.product;c.asset=MPNav.assets[0];}
+        c.exchange=e.target.value;
+        mountCells();
       };
       box.querySelector("[data-tf]").onchange = (e) => {
         c.timeframe = e.target.value;

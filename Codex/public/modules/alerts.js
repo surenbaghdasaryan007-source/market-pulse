@@ -1,5 +1,6 @@
 import { content, ctx, esc, fmt, table, row, store, api } from "/workbench.js";
 const labels = {
+  algo: "Выраженность Algo Radar",
   price: "Цена spot",
   volume: "Объём закрытой свечи / среднее 20",
   oi: "Изменение OI % · Hyperliquid",
@@ -29,9 +30,7 @@ export async function mount() {
     document.querySelector("#conditionRows").innerHTML = conditions
       .map(
         (c, i) =>
-          `<div class="tool-toolbar"><select data-type="${i}" aria-label="Тип условия ${i + 1}">${Object.entries(
-            labels,
-          )
+          `<div class="tool-toolbar"><select data-type="${i}" aria-label="Тип условия ${i + 1}">${Object.entries(labels).filter(([v])=>v!=="algo")
             .map(
               ([v, t]) =>
                 `<option value="${v}" ${v === c.type ? "selected" : ""}>${t}</option>`,
