@@ -76,7 +76,7 @@
       const q = new URLSearchParams(search);
       return {
         asset: assets.includes(q.get("asset")) ? q.get("asset") : "BTC",
-        exchange: ["kraken", "binance", "bybit", "hyperliquid", "okx"].includes(
+        exchange: ["kraken", "binance", "bybit", "hyperliquid", "okx", "bitget"].includes(
           q.get("exchange"),
         )
           ? q.get("exchange")
