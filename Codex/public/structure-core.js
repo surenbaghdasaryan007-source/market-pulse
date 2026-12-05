@@ -6,6 +6,8 @@
     pivot: 3,
     atr: 14,
     equalATR: 0.15,
+    tickSize: 0,
+    minGapATR: 0.05,
     displacement: 1.5,
     compressionBars: 6,
     compressionATR: 2,
@@ -18,6 +20,7 @@
     "CHoCH",
     "MSS",
     "FVG",
+    "BPR",
     "Inverse FVG",
     "Order Block",
     "Breaker Block",
@@ -66,12 +69,24 @@
         high,
         reason,
         confirmedAt: rows[i].time,
+        timeframe: options.timeframe || "",
+        lifecycle: "Active",
+        fillPct: 0,
+        retests: 0,
+        formationIndex: i,
+        confirmation:
+          r.confirm === "wick" ? "Экстремум закрытой свечи" : "Закрытая свеча",
+        invalidation:
+          r.invalidate === "wick"
+            ? "Тень за дальней границей"
+            : "Закрытие за дальней границей",
         status: "active",
       };
       events.push(e);
       if (
         [
           "FVG",
+          "BPR",
           "Order Block",
           "Rejection Block",
           "Compression",
@@ -101,9 +116,10 @@
       if (!atr) continue;
       for (const z of [...zones]) {
         if (z.status !== "active" || z.time === c.time) continue;
-        const age = i - rows.findIndex((x) => x.time === z.time);
+        const age = i - z.formationIndex;
         if (age > r.zoneLife) {
           z.status = "expired";
+          z.lifecycle = "Expired";
           z.invalidatedAt = c.time;
           continue;
         }
@@ -113,8 +129,36 @@
             : z.direction === "bear"
               ? (r.invalidate === "wick" ? c.high : c.close) > z.high
               : false;
+        const contact = c.low <= z.high && c.high >= z.low;
+        if (contact && !z.inContact) z.retests++;
+        z.inContact = contact;
+        if (
+          [
+            "FVG",
+            "Inverse FVG",
+            "BPR",
+            "Order Block",
+            "Breaker Block",
+            "Rejection Block",
+          ].includes(z.type) &&
+          z.high > z.low
+        ) {
+          const fill =
+            z.direction === "bull"
+              ? (z.high - c.low) / (z.high - z.low)
+              : (c.high - z.low) / (z.high - z.low);
+          z.fillPct = Math.max(
+            z.fillPct,
+            Math.min(100, Math.max(0, fill * 100)),
+          );
+          if (z.fillPct > 0)
+            z.lifecycle =
+              z.fillPct >= 100 ? "Fully Mitigated" : "Partially Mitigated";
+          if (z.fillPct >= 100 && !z.mitigatedAt) z.mitigatedAt = c.time;
+        }
         if (invalid) {
           z.status = "invalidated";
+          z.lifecycle = "Invalidated";
           z.invalidatedAt = c.time;
           if (z.type === "FVG")
             add(
@@ -154,7 +198,11 @@
           `Pivot high подтверждён через ${r.pivot} свечей; метка на времени подтверждения`,
           p,
         );
-        if (prev && Math.abs(point.high - prev.price) <= atr * r.equalATR)
+        if (
+          prev &&
+          Math.abs(point.high - prev.price) <=
+            Math.max(atr * r.equalATR, +r.tickSize || 0)
+        )
           add(
             "Equal Highs",
             i,
@@ -193,7 +241,11 @@
           `Pivot low подтверждён через ${r.pivot} свечей`,
           p,
         );
-        if (prev && Math.abs(point.low - prev.price) <= atr * r.equalATR)
+        if (
+          prev &&
+          Math.abs(point.low - prev.price) <=
+            Math.max(atr * r.equalATR, +r.tickSize || 0)
+        )
           add(
             "Equal Lows",
             i,
@@ -276,6 +328,7 @@
             change
               ? "Пробит подтверждённый swing против предыдущего направления"
               : "Пробит подтверждённый swing в направлении структуры",
+            level.index,
           );
           if (change && Math.abs(c.close - c.open) >= atr * r.displacement)
             add(
@@ -285,10 +338,16 @@
               level.price,
               level.price,
               "CHoCH с телом не менее displacement × ATR",
+              level.index,
             );
           level.broken = true;
           trend = dir;
-          for (let j = i - 1; j >= Math.max(0, i - 12); j--) {
+          for (
+            let j = i - 1;
+            Math.abs(c.close - c.open) >= atr * r.displacement &&
+            j >= Math.max(0, i - 12);
+            j--
+          ) {
             if (
               dir === 1
                 ? rows[j].close < rows[j].open
@@ -300,7 +359,7 @@
                 side,
                 rows[j].low,
                 rows[j].high,
-                "Последняя противоположная свеча до подтверждённого пробоя",
+                "Противоположная свеча до структурного пробоя с displacement ≥ порога ATR",
                 j,
               );
               break;
@@ -309,7 +368,7 @@
         }
       }
       const a = rows[i - 2];
-      if (c.low > a.high)
+      if (c.low - a.high > atr * Math.max(0, +r.minGapATR || 0))
         add(
           "FVG",
           i,
@@ -318,7 +377,7 @@
           c.low,
           "Трёхсвечный дисбаланс: low третьей выше high первой",
         );
-      if (c.high < a.low)
+      if (a.low - c.high > atr * Math.max(0, +r.minGapATR || 0))
         add(
           "FVG",
           i,
@@ -327,6 +386,27 @@
           a.low,
           "Трёхсвечный дисбаланс: high третьей ниже low первой",
         );
+      for (const gap of zones.filter(
+        (z) => z.type === "FVG" && z.time === c.time,
+      )) {
+        const opposite = zones.findLast(
+          (z) =>
+            z.type === "FVG" &&
+            z.time < c.time &&
+            z.status === "active" &&
+            z.direction !== gap.direction &&
+            Math.max(z.low, gap.low) < Math.min(z.high, gap.high),
+        );
+        if (opposite)
+          add(
+            "BPR",
+            i,
+            gap.direction,
+            Math.max(opposite.low, gap.low),
+            Math.min(opposite.high, gap.high),
+            "Пересечение противоположных подтверждённых FVG",
+          );
+      }
       if (ph || pl) {
         if (lastHigh && lastLow && lastHigh.price > lastLow.price) {
           const mid = (lastHigh.price + lastLow.price) / 2;

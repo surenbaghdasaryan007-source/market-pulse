@@ -443,6 +443,7 @@
       draw();
       onHover(data.at(-1));
       resize();
+      scheduleSMC();
     }
     function setMode(next) {
       for (const item of drawingSeries)
@@ -453,45 +454,215 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
-    let structureLines = [],
-      lastStructures = [];
+    let lastStructures = [],
+      smcFrame = 0,
+      hitboxes = [],
+      smcStyle = { opacity: 0.11, colors: {} };
+    const overlay = document.createElement("canvas");
+    overlay.className = "mp-smc-overlay";
+    overlay.setAttribute("aria-hidden", "true");
+    main.style.position = "relative";
+    main.append(overlay);
+    const tooltip = document.createElement("div");
+    tooltip.className = "mp-smc-tooltip";
+    tooltip.hidden = true;
+    main.append(tooltip);
+    const smcColors = {
+      BOS: "#38BDF8",
+      CHoCH: "#FBBF24",
+      MSS: "#F59E0B",
+      "Order Block": "#8B5CF6",
+      "Breaker Block": "#A78BFA",
+      "Liquidity Sweep": "#F97316",
+      Compression: "#C084FC",
+      BPR: "#A78BFA",
+    };
+    function xAt(time) {
+      const scale = chart.timeScale(),
+        x = scale.timeToCoordinate(time);
+      if (x !== null) return x;
+      if (!candles.length) return null;
+      let lo = 0,
+        hi = candles.length - 1;
+      while (lo < hi) {
+        const m = Math.floor((lo + hi) / 2);
+        if (candles[m].time < time) lo = m + 1;
+        else hi = m;
+      }
+      const i = lo,
+        step = candles[1]?.time - candles[0].time || 3600;
+      const logical =
+        time < candles[0].time
+          ? (time - candles[0].time) / step
+          : time > candles.at(-1).time
+            ? candles.length - 1 + (time - candles.at(-1).time) / step
+            : i > 0
+              ? i -
+                1 +
+                (time - candles[i - 1].time) /
+                  (candles[i].time - candles[i - 1].time)
+              : 0;
+      return scale.logicalToCoordinate(logical);
+    }
+    function paintStructures() {
+      smcFrame = 0;
+      if (destroyed) return;
+      const w = main.clientWidth - 72,
+        h = main.clientHeight - 24,
+        dpr = devicePixelRatio || 1;
+      overlay.width = Math.max(1, Math.round(main.clientWidth * dpr));
+      overlay.height = Math.max(1, Math.round(main.clientHeight * dpr));
+      const g = overlay.getContext("2d");
+      g.scale(dpr, dpr);
+      g.clearRect(0, 0, main.clientWidth, main.clientHeight);
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, w, h);
+      g.clip();
+      hitboxes = [];
+      g.font = "10px Inter,sans-serif";
+      const labels = [];
+      for (const e of lastStructures.slice(-40)) {
+        const a = xAt(e.originTime || e.time),
+          end = e.invalidatedAt || e.mitigatedAt || candles.at(-1)?.time,
+          b = xAt(
+            [
+              "BOS",
+              "CHoCH",
+              "MSS",
+              "Liquidity Sweep",
+              "False Breakout",
+              "HH",
+              "HL",
+              "LH",
+              "LL",
+            ].includes(e.type)
+              ? e.time
+              : end,
+          ),
+          top = series().priceToCoordinate(e.high),
+          bottom = series().priceToCoordinate(e.low);
+        if ([a, b, top, bottom].some((v) => v === null || !Number.isFinite(v)))
+          continue;
+        const left = Math.max(-200, a),
+          right = Math.min(w, b),
+          y = Math.min(top, bottom),
+          height = Math.abs(bottom - top),
+          inactive = e.status !== "active" || e.lifecycle === "Fully Mitigated";
+        if (right < 0 || left > w || y > h || y + height < 0) continue;
+        const color = inactive
+          ? "#64748B"
+          : smcStyle.colors[e.type] ||
+            smcColors[e.type] ||
+            ([
+              "Equal Highs",
+              "Equal Lows",
+              "High Cluster",
+              "Low Cluster",
+            ].includes(e.type)
+              ? "#E2E8F0"
+              : e.direction === "bull"
+                ? "#2DD4BF"
+                : e.direction === "bear"
+                  ? "#FB7185"
+                  : colors.accent);
+        g.strokeStyle = color;
+        g.fillStyle = color;
+        g.lineWidth = 1;
+        const zone =
+          height > 1 &&
+          !["Liquidity Sweep", "HH", "HL", "LH", "LL"].includes(e.type);
+        if (zone) {
+          g.globalAlpha = smcStyle.opacity;
+          g.fillRect(left, y, Math.max(2, right - left), height);
+          g.globalAlpha = 0.65;
+          g.strokeRect(left, y, Math.max(2, right - left), height);
+        } else {
+          g.globalAlpha = 0.8;
+          g.setLineDash(
+            [
+              "Equal Highs",
+              "Equal Lows",
+              "High Cluster",
+              "Low Cluster",
+              "Liquidity Sweep",
+            ].includes(e.type)
+              ? [4, 4]
+              : [],
+          );
+          g.beginPath();
+          g.moveTo(left, top);
+          g.lineTo(Math.max(left + 7, right), top);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        g.globalAlpha = 1;
+        const label =
+          e.type +
+          (e.timeframe ? " [" + e.timeframe + "]" : "") +
+          (e.fillPct > 0 ? " " + Math.round(e.fillPct) + "%" : "");
+        const tx = Math.max(3, Math.min(w - 120, left + 4)),
+          ty = Math.max(12, y + (zone ? 13 : -4));
+        if (
+          !labels.some(
+            (p) => Math.abs(p.x - tx) < 125 && Math.abs(p.y - ty) < 13,
+          )
+        ) {
+          g.fillText(label, tx, ty);
+          labels.push({ x: tx, y: ty });
+        }
+        hitboxes.push({
+          left: Math.max(0, left),
+          right: Math.max(left + 30, right),
+          top: Math.max(0, y - 14),
+          bottom: y + Math.max(18, height),
+          event: e,
+        });
+      }
+      g.restore();
+    }
+    function scheduleSMC() {
+      if (!smcFrame && !destroyed)
+        smcFrame = requestAnimationFrame(paintStructures);
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleSMC);
+    chart.subscribeCrosshairMove(scheduleSMC);
+    const smcResize = new ResizeObserver(scheduleSMC);
+    smcResize.observe(main);
+    main.addEventListener("pointermove", (e) => {
+      scheduleSMC();
+      const r = main.getBoundingClientRect(),
+        x = e.clientX - r.left,
+        y = e.clientY - r.top,
+        hit = hitboxes.findLast(
+          (b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom,
+        );
+      tooltip.hidden = !hit;
+      if (hit) {
+        const v = hit.event;
+        tooltip.textContent = [
+          v.type + (v.timeframe ? " [" + v.timeframe + "]" : ""),
+          v.reason,
+          fmt(v.low) + " – " + fmt(v.high),
+          new Date(v.time * 1000).toLocaleString(),
+          (v.lifecycle || v.status) +
+            " · fill " +
+            Math.round(v.fillPct || 0) +
+            "% · retests " +
+            (v.retests || 0),
+          "Подтверждение: " + (v.confirmation || "закрытая свеча"),
+          "Инвалидация: " + (v.invalidation || "по правилам структуры"),
+        ].join("\n");
+        tooltip.style.left = Math.max(0, Math.min(w - 260, x + 12)) + "px";
+        tooltip.style.top = Math.max(0, Math.min(h - 150, y + 12)) + "px";
+      }
+    });
+    main.addEventListener("pointerleave", () => {
+      tooltip.hidden = true;
+    });
     function setStructures(events = []) {
       lastStructures = events;
-      structureLines.forEach((l) => candleSeries.removePriceLine(l));
-      structureLines = [];
-      const visible = events.slice(-35);
-      for (const e of visible) {
-        for (const price of [...new Set([e.low, e.high])])
-          if (Number.isFinite(price) && price > 0)
-            structureLines.push(
-              candleSeries.createPriceLine({
-                price,
-                color:
-                  e.direction === "bull"
-                    ? alpha(colors.up, 0.55)
-                    : e.direction === "bear"
-                      ? alpha(colors.down, 0.55)
-                      : alpha(colors.accent, 0.55),
-                lineWidth: 1,
-                lineStyle: 2,
-                axisLabelVisible: false,
-                title: e.type,
-              }),
-            );
-      }
-      const markers = new Map();
-      for (const e of visible)
-        if (candles.some((c) => c.time === e.time))
-          markers.set(e.time, {
-            time: e.time,
-            position: e.direction === "bull" ? "belowBar" : "aboveBar",
-            color: e.direction === "bull" ? colors.up : colors.accent,
-            shape: e.direction === "bull" ? "arrowUp" : "arrowDown",
-            text: e.type,
-          });
-      candleSeries.setMarkers(
-        [...markers.values()].sort((a, b) => a.time - b.time),
-      );
+      scheduleSMC();
     }
     const onThemeChange = () => {
       if (destroyed) return;
@@ -521,6 +692,24 @@
     window.addEventListener("mp:toolthemechange", onThemeChange);
     return {
       setStructures,
+      structureStyle(options) {
+        smcStyle = { ...smcStyle, ...options };
+        scheduleSMC();
+      },
+      onClick(cb) {
+        const fn = (p) => {
+          if (p.point && typeof p.time === "number")
+            cb({ time: p.time, price: series().coordinateToPrice(p.point.y) });
+        };
+        chart.subscribeClick(fn);
+        return () => chart.unsubscribeClick(fn);
+      },
+      screenshot() {
+        const result = chart.takeScreenshot(),
+          g = result.getContext("2d");
+        g.drawImage(overlay, 0, 0, result.width, result.height);
+        return result.toDataURL("image/png");
+      },
       syncRange(range) {
         if (range && candles.length) chart.timeScale().setVisibleRange(range);
       },
@@ -564,6 +753,8 @@
         destroyed = true;
         window.removeEventListener("mp:toolthemechange", onThemeChange);
         ro.disconnect();
+        smcResize.disconnect();
+        if (smcFrame) cancelAnimationFrame(smcFrame);
         panes.forEach((p) => p.chart.remove());
         chart.remove();
         host.replaceChildren();

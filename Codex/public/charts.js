@@ -47,8 +47,103 @@
           "</label>",
       )
       .join("") +
-    "</div>";
+    `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Opacity <input id="smcOpacity" type="range" min=".08" max=".15" step=".01" value=".11"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span></div>`;
   $("#pulseTools").append(structureDetails);
+  let htfEvents = [];
+  const smcPresets = {
+    Minimal: ["BOS", "CHoCH", "FVG"],
+    Intraday: [
+      "BOS",
+      "CHoCH",
+      "MSS",
+      "FVG",
+      "Order Block",
+      "Liquidity Sweep",
+      "Compression",
+    ],
+    Scalping: [
+      "BOS",
+      "CHoCH",
+      "FVG",
+      "HH",
+      "HL",
+      "LH",
+      "LL",
+      "Liquidity Sweep",
+    ],
+    Swing: [
+      "BOS",
+      "CHoCH",
+      "Order Block",
+      "Equal Highs",
+      "Equal Lows",
+      "Premium",
+      "Discount",
+    ],
+    Advanced: StructureCore.types,
+  };
+  let smcPrefs = {};
+  try {
+    smcPrefs = JSON.parse(localStorage.getItem("mp-smc-display") || "{}");
+  } catch {}
+  $("#smcOpacity").value = smcPrefs.opacity || 0.11;
+  $("#smcColor").value = smcPrefs.color || "#8b5cf6";
+  $("#smcHideFilled").checked = smcPrefs.hideFilled !== false;
+  $("#smcHTF").value = "4H";
+  $("#smcPreset").onchange = () => {
+    const selected = smcPresets[$("#smcPreset").value];
+    if (selected)
+      structureDetails
+        .querySelectorAll("[data-smc]")
+        .forEach((x) => (x.checked = selected.includes(x.dataset.smc)));
+    structureDetails.dispatchEvent(new Event("change"));
+  };
+  $("#smcLoadHTF").onclick = async () => {
+    const tf = $("#smcHTF").value,
+      sec = {
+        "15m": 900,
+        "30m": 1800,
+        "1H": 3600,
+        "4H": 14400,
+        "12H": 43200,
+        "1D": 86400,
+        "1W": 604800,
+      },
+      current = { "1m": 60, "5m": 300, ...sec }[state.timeframe];
+    if (sec[tf] <= current) {
+      $("#smcHTFStatus").textContent = "Выберите старший таймфрейм";
+      return;
+    }
+    const token = generation;
+    $("#smcLoadHTF").disabled = true;
+    try {
+      const response = await fetch(
+          "/api/chart?" + new URLSearchParams({ ...state, timeframe: tf }),
+          { signal: AbortSignal.timeout(20000) },
+        ),
+        d = await response.json();
+      if (!response.ok) throw new Error(d.error);
+      if (token !== generation) return;
+      htfEvents = StructureCore.scan(d.candles, {
+        seconds: sec[tf],
+        timeframe: tf,
+      }).events;
+      $("#smcHTFStatus").textContent =
+        "REST " + tf + " · " + new Date(d.fetchedAt).toLocaleTimeString();
+      smcCacheKey = "";
+      drawStructures();
+    } catch (e) {
+      $("#smcHTFStatus").textContent = "OFFLINE " + e.message;
+    } finally {
+      $("#smcLoadHTF").disabled = false;
+    }
+  };
+  $("#smcClearHTF").onclick = () => {
+    htfEvents = [];
+    $("#smcHTFStatus").textContent = "";
+    smcCacheKey = "";
+    drawStructures();
+  };
   let smcCacheKey = "";
   const drawStructures = () => {
     if (!engine) return;
@@ -80,19 +175,39 @@
         ? StructureCore.scan(engine.candles, {
             ...rules,
             seconds,
-          }).events.filter(
-            (e) => structureEnabled.includes(e.type) && e.status === "active",
-          )
+            timeframe: state.timeframe,
+          })
+            .events.concat(htfEvents)
+            .filter(
+              (e) =>
+                structureEnabled.includes(e.type) &&
+                e.status === "active" &&
+                (!$("#smcHideFilled").checked ||
+                  e.lifecycle !== "Fully Mitigated"),
+            )
         : [],
     );
   };
   structureDetails.onchange = () => {
     structureEnabled = [
-      ...structureDetails.querySelectorAll("input:checked"),
+      ...structureDetails.querySelectorAll("[data-smc]:checked"),
     ].map((x) => x.dataset.smc);
     localStorage.setItem(
       "mp-chart-structures",
       JSON.stringify(structureEnabled),
+    );
+    smcCacheKey = "";
+    engine?.structureStyle({
+      opacity: +$("#smcOpacity").value,
+      colors: { "Order Block": $("#smcColor").value },
+    });
+    localStorage.setItem(
+      "mp-smc-display",
+      JSON.stringify({
+        opacity: +$("#smcOpacity").value,
+        color: $("#smcColor").value,
+        hideFilled: $("#smcHideFilled").checked,
+      }),
     );
     drawStructures();
   };
@@ -182,6 +297,27 @@
         ? "Spot · объём в базовом активе · UTC · последняя свеча не завершена"
         : "График TradingView · выбранная биржа и пара";
   }
+  let riskPick = null;
+  const extra = document.createElement("div");
+  extra.className = "tool-toolbar";
+  extra.innerHTML =
+    '<button id="chartPNG" type="button">PNG</button><span>Риск:</span><button data-risk="entry" type="button">Вход</button><button data-risk="stop" type="button">Stop</button><button data-risk="take" type="button">Take</button><a href="/risk">Калькулятор</a>';
+  $("#pulseTools").append(extra);
+  extra.querySelectorAll("[data-risk]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        riskPick = b.dataset.risk;
+        setTool("cursor");
+        message("Нажмите цену на графике: " + riskPick);
+      }),
+  );
+  $("#chartPNG").onclick = () => {
+    if (!engine) return;
+    const a = document.createElement("a");
+    a.href = engine.screenshot();
+    a.download = "market-pulse-" + state.symbol + ".png";
+    a.click();
+  };
   const price = MPChart.fmt;
   function readout(c) {
     if (!c) return;
@@ -191,6 +327,8 @@
   async function mount() {
     const token = ++generation;
     smcCacheKey = "";
+    htfEvents = [];
+    $("#smcHTFStatus").textContent = "";
     feed?.stop();
     feed = null;
     engine?.destroy();
@@ -258,6 +396,25 @@
       engine = MPChart.create(host, {
         storageKey: `mp-draw:${state.exchange}:${state.symbol}:${state.timeframe}`,
         onHover: readout,
+      });
+      engine.structureStyle({
+        opacity: +$("#smcOpacity").value,
+        colors: { "Order Block": $("#smcColor").value },
+      });
+      engine.onClick((point) => {
+        if (!riskPick) return;
+        const levels = JSON.parse(
+          localStorage.getItem("mp-chart-risk-levels") || "{}",
+        );
+        levels[riskPick] = point.price;
+        localStorage.setItem("mp-chart-risk-levels", JSON.stringify(levels));
+        message(
+          riskPick +
+            " = " +
+            price(point.price) +
+            " · уровень сохранён для калькулятора",
+        );
+        riskPick = null;
       });
       engine.setMode(state.type);
       engine.indicators(effectiveIndicators());
