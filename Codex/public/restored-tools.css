@@ -773,3 +773,44 @@
   max-width: 100%;
   height: auto;
 }
+
+/* Usability details from the supplied pulse / overview / expansion references. */
+.tool-page :is(.table-scroll, .search-results), .mp-restored-nav {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent;
+}
+.tool-page .table-scroll { overscroll-behavior-x: contain; }
+.tool-page .tool-table th { z-index: 2; }
+.tool-page .tool-table :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  z-index: 1;
+}
+.tool-page .tool-table th:first-child { z-index: 3; }
+.tool-page .tool-table tr:hover td:first-child {
+  background: color-mix(in srgb, var(--surface) 96%, var(--text));
+}
+.restored-pin:focus-visible { opacity: 1; }
+.restored-nav-row .nav-item[aria-current="page"] svg { color: var(--accent); }
+.tool-page .search-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 80dvh;
+  overflow: hidden;
+}
+.tool-page .search-dialog > button { align-self: flex-end; flex: none; }
+.tool-page .search-dialog h2 { margin: 0; flex: none; }
+.tool-page .search-dialog .search-results {
+  flex: 1;
+  min-height: 0;
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.tool-page .search-results a:focus-visible {
+  background: var(--row-hover);
+  outline-offset: -2px;
+}
