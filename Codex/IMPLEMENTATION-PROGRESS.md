@@ -5,27 +5,27 @@ Baseline: a423cf8. Existing design, main page, fonts and palette are protected. 
 | Priority | Task | Status | Dependencies / limits |
 |---|---|---|---|
 | P0 | Audit routes/buttons, requests, cleanup, mobile and preservation screenshots | IN PROGRESS | Existing 41-test suite and browser QA |
-| P0 | Data Health Center and source freshness | TODO | Shared data-hub; distinguish connection vs event timestamps |
-| P0 | Liquidation Monitor: Bybit + Binance sampled, investigate OKX | TODO | Official streams; partial windows, RAM retention |
-| P1 | Custom Workspace: presets, DnD, size, hide/add, fullscreen, CRUD, portable backup | TODO | Reuse existing chart/data modules; local persistence |
-| P1 | Smart Watchlist: lists, notes, levels, tags, chart, alert links, import/export | TODO | Real source snapshots; no fabricated missing metrics |
-| P1 | Command Center: actions, context, history, safe shortcuts | TODO | Extend current MP.palette, preserve native Ctrl/Cmd+K |
-| P1 | Position & Risk Calculator, Risk Dashboard | TODO | Linear/inverse formulas and paper account |
-| P1 | Advanced Radar and signal history | TODO | Shared structure/order-flow/risk math |
-| P1 | Multi-timeframe matrix and chart improvements | TODO | Closed HTF candles, bounded concurrency |
-| P1/31 | SMC lifecycle, documented detection, canvas renderer, controls, HTF overlays, alerts | TODO | Reuse structure-core; causal prefix invariance; no duplicated IMB/FVG |
-| P2 | Correlation Matrix, synchronized return series, comparison | TODO | Real OHLCV, sufficient common observations |
-| P2 | Relative Strength, normalized returns and ranks | TODO | Same-source synchronized data; cap unavailable remains unknown |
-| P2 | Sessions/DST and chart boundaries | TODO | IANA zones and explicit analytic intervals |
-| P2 | Funding/OI heatmaps with actual periods/history coverage | TODO | Public providers and bounded observed history |
-| P2 | Volatility Scanner: ATR/HV/ranges/volume/compression | TODO | Closed OHLCV |
-| P3 | Replay with step/speed/seek/date/indicators/drawings/structures | TODO | Real history; prefix-only rendering |
-| P3 | Backtest AND/OR, next-bar fills, costs, stops, metrics and equity | TODO | Pure simulation engine; ambiguous bars conservative |
-| P3 | Paper Trading: orders, leverage, partial close, balance/journal | TODO | Explicit Simulation; isolated local account |
+| P0 | Data Health Center and source freshness | LIMITED | Shared data-hub; distinguish connection vs event timestamps |
+| P0 | Liquidation Monitor: Bybit + Binance sampled, investigate OKX | LIMITED | Official streams; partial windows, RAM retention |
+| P1 | Custom Workspace: presets, DnD, size, hide/add, fullscreen, CRUD, portable backup | LIMITED | Reuse existing chart/data modules; local persistence |
+| P1 | Smart Watchlist: lists, notes, levels, tags, chart, alert links, import/export | LIMITED | Real source snapshots; no fabricated missing metrics |
+| P1 | Command Center: actions, context, history, safe shortcuts | LIMITED | Extend current MP.palette, preserve native Ctrl/Cmd+K |
+| P1 | Position & Risk Calculator, Risk Dashboard | LIMITED | Linear/inverse formulas and paper account |
+| P1 | Advanced Radar and signal history | LIMITED | Shared structure/order-flow/risk math |
+| P1 | Multi-timeframe matrix and chart improvements | LIMITED | Closed HTF candles, bounded concurrency |
+| P1/31 | SMC lifecycle, documented detection, canvas renderer, controls, HTF overlays, alerts | LIMITED | Reuse structure-core; causal prefix invariance; no duplicated IMB/FVG |
+| P2 | Correlation Matrix, synchronized return series, comparison | LIMITED | Real OHLCV, sufficient common observations |
+| P2 | Relative Strength, normalized returns and ranks | LIMITED | Same-source synchronized data; cap unavailable remains unknown |
+| P2 | Sessions/DST and chart boundaries | LIMITED | IANA zones and explicit analytic intervals |
+| P2 | Funding/OI heatmaps with actual periods/history coverage | LIMITED | Public providers and bounded observed history |
+| P2 | Volatility Scanner: ATR/HV/ranges/volume/compression | LIMITED | Closed OHLCV |
+| P3 | Replay with step/speed/seek/date/indicators/drawings/structures | LIMITED | Real history; prefix-only rendering |
+| P3 | Backtest AND/OR, next-bar fills, costs, stops, metrics and equity | LIMITED | Pure simulation engine; ambiguous bars conservative |
+| P3 | Paper Trading: orders, leverage, partial close, balance/journal | LIMITED | Explicit Simulation; isolated local account |
 | P4 | Token Unlocks | TODO | Only verifiable free data; otherwise Unavailable, no invented events |
 | P4 | CEX Netflow | TODO | Verified address labels required; restricted coverage only |
-| P4 | PWA/offline/static cache/update/local backup | TODO | Never cache API market data as live |
-| P4 | Portable settings, density, sound, localization, UX cleanup | TODO | No unsafe unauthenticated cloud storage |
+| P4 | PWA/offline/static cache/update/local backup | LIMITED | Never cache API market data as live |
+| P4 | Portable settings, density, sound, localization, UX cleanup | LIMITED | No unsafe unauthenticated cloud storage |
 | Final | Unit/browser/real API/performance/screenshots, commits, GitHub/Render, report | TODO | Measure and report actual results |
 
 ## Tests / changed files / limitations
@@ -61,3 +61,17 @@ Validation: real Kraken and Hyperliquid responses displayed in Chromium. Correla
 ### P1 — Radar integration
 
 Radar now reuses StructureCore for recent BOS/CHoCH/MSS/FVG/OB/sweep/compression events instead of inventing another algorithm. Added transparent structural score components, local bounded 300-event history and chart links that enable the selected structure type. Scan remains cached and bounded to five instruments. Existing radar unit tests passed. CVD divergence, order-book anomalies, rolling relative-strength signal alerts and all section31 lifecycle alerts remain unimplemented.
+
+### P3 — limited, causal simulation tools
+
+Replay reveals only a real OHLCV prefix, supports date/step/seek/1–20x/pause, existing indicators/drawings/structure, and isolated next-open virtual trades. Backtesting supports up to six AND/OR conditions per entry/exit, EMA/SMA/RSI/MACD/VWAP/SMC/volume rules, SL/TP/trailing, fees/slippage, next-open fills, conservative ambiguous candles, trade/equity/monthly results and JSON export. Calculations run in a dedicated Web Worker. Paper Trading uses shared real public trade ticks, market/limit/stop orders, SL/TP, leverage/margin approximation, partial close, fees, order/trade history, local balance/equity and idempotent transfer to the private journal. No exchange trading credentials or real orders.
+
+Validation: 51 unit/integration tests passed before final route test expansion. Chromium verified real-tick fill → 50% close → full close → journal, Replay step/next-open/backward account reset, and real-history backtest. The browser test also verified shortcut safety in text inputs, palette navigation, workspace persistence, service-worker installation, offline fallback and seven mobile routes with no overflow or JS errors.
+
+Limits: maximum 600 recent source candles; no older paginated history. Replay account is separate from foreground paper, has no SL/TP editor and no saved replay drawings/configurations. No order queue/depth/funding simulation. Backtest equity/DD is closed-trade based, open ending positions excluded, fixed quantity, not a perpetual/tier-accurate model. Paper works only while this section is open, cannot reconstruct disconnected ticks, and account is anchored to one exchange to avoid mixing quote units. No server sync.
+
+### P1/P4 — chart tools, Command Center and portable application
+
+Added verticals, rays, rectangles, Fibonacci, endpoint editing, magnet OHLC, Undo/Redo, existing drawing autosave and PNG overlay export. Fast two-anchor clicks use native pointer-up to avoid coalesced double-clicks. Fixed a tooltip scope error found by browser hover testing. Command Center extends the native palette with sections, five assets, intervals, exchanges, indicators and workspaces. Custom single-key shortcuts skip input fields and open dialogs. Replaced ineffective homepage-widget settings with actual workspace links, table density, shortcuts, validated setting backup and command history. Added manifest, original-brand PNG icons, opt-in update activation and offline fallback. No API/market-data response is cached as Live. Main `styles.css`, `ui.js`, `app.js`, `index.html`, `news.js` and `liquidity.js` are byte-identical to baseline.
+
+Validation: browser verified new drawing tools, Undo/Redo, magnet, persistence, HTF closed-candle overlay, risk-level picking and PNG download without page errors. Primary-chart endpoint editing is two clicks (select an existing anchor within 16px, then a new location); it does not yet have draggable handles or individual delete menus. Long/Short position drawing, chart templates, session/liquidation overlays and configurable indicator periods remain TODO. PWA's offline capability is intentionally an informative fallback, not an offline trading terminal. Full RU/EN localization, sound controls and safe cloud sync remain TODO.
