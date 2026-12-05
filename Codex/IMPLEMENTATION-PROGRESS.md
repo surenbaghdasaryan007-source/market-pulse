@@ -173,3 +173,7 @@ Chart supports multiple manually loaded higher-timeframe overlays in the same wi
 Validation: 61 tests passed before the added session-granularity case; exact previous-day boundaries, lifecycle silence/deduplication, converging boundaries, source-change guards, flow ambiguity and historical causality have targeted tests. Chromium passed APT/BTC pages, real 5000-candle backfill, 1500-candle historical backtest (21ms Worker in that run), replay, native chart prepend, two HTFs, SMC alert controls, sound opt-in and four mobile routes without page errors. Main authored style/UI/homepage files remain unchanged.
 
 Still outstanding: the complete ICT taxonomy (internal/external hierarchy, mitigation/inducement/etc.), full RU/EN localization, authenticated cloud sync, full exchange-wide netflow, multi-project verified unlock coverage, exchange-wide historical funding/OI aggregation and full replay/paper unification. These are not declared completed by this follow-up release. Kraken old history and region-blocked exchange APIs remain external limits, not fabricated fallbacks.
+
+### Follow-up validation checkpoint
+
+Expanded suite: **62 passed / 0 failed (5.1s)**. Authored main/style/UI files remain byte-identical to prior published baseline. Browser rerun includes CSV downloads and actual running Web Audio state, not just visible buttons. Verified-model calendar and restricted Bitcoin flow have explicit coverage limitations. This continuation's summary is in `FOLLOW-UP-REPORT.md`.

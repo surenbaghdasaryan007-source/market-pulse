@@ -105,7 +105,7 @@ if (capabilities[route] && !capabilities[route].includes(ctx.exchange)) {
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (["journal", "settings"].includes(route)) {
+if (["journal", "settings", "unlocks", "netflow"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }

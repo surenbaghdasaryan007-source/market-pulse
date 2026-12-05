@@ -9,7 +9,7 @@ export async function mount() {
           `<option ${y === new Date().getUTCFullYear() ? "selected" : ""}>${y}</option>`,
       )
       .join("") +
-    '</select></label><label>Категория <select id="recipient"><option value="all">Все</option><option>Community</option><option>Foundation</option><option>Core Contributors</option><option>Investors</option></select></label><label><input id="upcoming" type="checkbox">Только текущие/будущие месяцы</label><button id="refreshUnlocks">Обновить</button><button id="exportUnlocks">CSV</button></div><p id="unlockStatus" class="tool-status"></p><div id="unlockRows"></div><p id="unlockMethod" class="tool-note"></p></section>';
+    '</select></label><label>Категория <select id="recipient"><option value="all">Все</option><option>Community</option><option>Foundation</option><option>Core Contributors</option><option>Investors</option></select></label><label><input id="upcoming" type="checkbox" checked>Только текущие/будущие месяцы</label><button id="refreshUnlocks">Обновить</button><button id="exportUnlocks">CSV</button></div><p id="unlockStatus" class="tool-status"></p><div id="unlockRows"></div><p id="unlockMethod" class="tool-note"></p></section>';
   const el = (s) => content.querySelector(s);
   let data;
   function filtered() {
