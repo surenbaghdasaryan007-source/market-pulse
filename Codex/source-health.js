@@ -33,6 +33,10 @@ async function monitored(url, load) {
 function health() {
   return [...sources.values()].map((s) => ({
     ...s,
+    status:
+      s.status === "REST" && s.updatedAt && Date.now() - s.updatedAt > 60000
+        ? "DELAYED"
+        : s.status,
     ageMs: s.updatedAt ? Date.now() - s.updatedAt : null,
   }));
 }

@@ -57,3 +57,39 @@ test("restored adapters reject invalid sources, unsupported methods and private 
   assert.equal(typeof d.configured, "boolean");
   assert(!JSON.stringify(d).includes("TOKEN"));
 });
+test("every published workbench navigation route serves a real module", async (t) => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = "http://127.0.0.1:" + server.address().port,
+    nav = require("../public/navigation");
+  for (const [id, , route] of nav.items) {
+    if (
+      [
+        "overview",
+        "charts",
+        "favorites",
+        "derivatives",
+        "liquidity",
+        "calendar",
+        "news",
+      ].includes(id)
+    )
+      continue;
+    assert.equal((await fetch(base + route)).status, 200, route);
+    const r = await fetch(base + "/modules/" + id + ".js");
+    assert.equal(r.status, 200, id + " module");
+    assert((await r.text()).includes("mount"), id + " mount");
+  }
+  for (const path of [
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/offline.html",
+    "/app-icon-192.png",
+    "/app-icon-512.png",
+    "/backtest-worker.js",
+  ])
+    assert.equal((await fetch(base + path)).status, 200, path);
+  const d = await (await fetch(base + "/api/lab/health")).json();
+  assert(Array.isArray(d.rest));
+  assert(Array.isArray(d.streams));
+});

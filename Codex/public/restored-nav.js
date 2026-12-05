@@ -66,7 +66,12 @@
         "/arbitrage",
         "/alerts",
         "/intelligence",
-      ].includes(href)
+      ].includes(href) ||
+      model.items.some(
+        ([id, , path]) =>
+          path === href &&
+          !["overview", "favorites", "calendar", "news"].includes(id),
+      )
     )
       return (
         href +
@@ -308,6 +313,7 @@
       script.onerror = reject;
       document.head.append(script);
     });
+  load("/pro-runtime.js");
   if (document.body.classList.contains("tool-page"))
     load("/workspace-tools.js");
   if (
