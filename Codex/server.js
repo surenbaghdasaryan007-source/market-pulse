@@ -28,6 +28,16 @@ const cryptoFallback = [
   ['ADA-USD','Cardano','ADA','cardano'], ['TRX-USD','TRON','TRX','tron'],
   ['AVAX-USD','Avalanche','AVAX','avalanche-2'], ['LINK-USD','Chainlink','LINK','chainlink']
 ];
+// Kraken USD spot, 336 aligned hourly log returns ending 2026-12-05 12:00 UTC.
+const activeAlts = [
+  {symbol:'ZEC', name:'Zcash', id:'zcash', correlation:0.549, volatilityRatio:1.90},
+  {symbol:'ALGO', name:'Algorand', id:'algorand', correlation:0.268, volatilityRatio:1.87},
+  {symbol:'XMR', name:'Monero', id:'monero', correlation:0.431, volatilityRatio:1.55},
+  {symbol:'STRK', name:'Starknet', id:'starknet', correlation:0.208, volatilityRatio:2.27},
+  {symbol:'VVV', name:'Venice Token', id:'venice-token', correlation:0.471, volatilityRatio:1.80}
+];
+const altSelection = new Map(activeAlts.map(({id, correlation, volatilityRatio}) =>
+  [id, {asOf:'2026-12-05T12:00:00Z', correlation, volatilityRatio}]));
 const krakenCoins = [
   ['XBT','BTC','Bitcoin','bitcoin'],['ETH','ETH','Ethereum','ethereum'],['SOL','SOL','Solana','solana'],
   ['XRP','XRP','XRP','ripple'],['XDG','DOGE','Dogecoin','dogecoin'],['ADA','ADA','Cardano','cardano'],
@@ -39,7 +49,8 @@ const krakenCoins = [
   ['FIL','FIL','Filecoin','filecoin'],['APT','APT','Aptos','aptos'],['ARB','ARB','Arbitrum','arbitrum'],
   ['OP','OP','Optimism','optimism'],['HBAR','HBAR','Hedera','hedera-hashgraph'],
   ['TON','TON','Toncoin','the-open-network'],['USDT','USDT','Tether','tether'],['USDC','USDC','USDC','usd-coin'],
-  ['BNB','BNB','BNB','binancecoin']
+  ['BNB','BNB','BNB','binancecoin'],
+  ...activeAlts.map(({symbol, name, id}) => [symbol, symbol, name, id])
 ];
 let cache = null;
 let pending = null;
@@ -223,7 +234,7 @@ async function getCrypto() {
     return [{id, symbol, name, category:'Криптовалюты', price, change:open ? (price / open - 1) * 100 : null,
       high:numeric(ticker.h?.[1]), low:numeric(ticker.l?.[1]),
       volume:volume !== null && vwap !== null ? volume * vwap : null,
-      marketCap:null, spark:sparks.get(id) || [], updated, source:'Kraken', period:'от открытия Kraken'}];
+      altSelection:altSelection.get(id), marketCap:null, spark:sparks.get(id) || [], updated, source:'Kraken', period:'от открытия Kraken'}];
   });
   if (!rows.length) throw new Error('пустой ответ Kraken');
   return rows;
