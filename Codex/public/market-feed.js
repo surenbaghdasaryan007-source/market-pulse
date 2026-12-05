@@ -119,7 +119,7 @@
         return data;
       } catch (error) {
         if (
-          exchange === "kraken" ||
+          !["binance", "bybit"].includes(exchange) ||
           signal.aborted ||
           stopped ||
           error.noDirect
@@ -184,6 +184,7 @@
     function connect() {
       if (
         stopped ||
+        !["kraken", "binance", "bybit"].includes(exchange) ||
         document.hidden ||
         socket ||
         (exchange === "kraken" && timeframe === "12H")
