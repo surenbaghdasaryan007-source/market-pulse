@@ -87,3 +87,63 @@ Not shipped as empty navigation: Token Unlocks and CEX Netflow. Verified unlock 
 The repeated mobile test exposed a real HTTP/1 connection starvation bug: 10 liquidation SSE requests exceeded the browser's per-origin connection limit and blocked the next page navigation. Fixed with one validated multiplexed SSE per page, reference-counted logical channels, bounded/deduplicated 24h/12000-event client history, full retained initial snapshots, visible-tab pause and pagehide cleanup. Legacy single-stream endpoint remains compatible. Restoring a workbench page from bfcache reloads its released subscriptions instead of leaving a stale tool.
 
 Validation: **53 tests passed / 0 failed (2.75s)**. Real Chromium test opened ten liquidation channels and navigated to Whale Tracker three times: **645 / 490 / 335ms**, no JS errors. Server snapshot: **73MB RSS, 1 SSE client, 12 retained upstream records, 10 consumers**; this is a measured snapshot, not a memory-soak guarantee. Mobile regression now passed **all 15 existing routes**, plus drawer/palette and no viewport overflow. Earlier navigation timeout is resolved, not waived. New simulation/mobile checks are rerun against the multiplexed transport before merging PR #9.
+
+## Changed files against baseline a423cf8
+
+```text
+Codex/IMPLEMENTATION-PROGRESS.md
+Codex/UPGRADE-REPORT.md
+Codex/chart-data.js
+Codex/data-hub.js
+Codex/public/app-icon-192.png
+Codex/public/app-icon-512.png
+Codex/public/backtest-worker.js
+Codex/public/chart-engine.js
+Codex/public/charts.js
+Codex/public/data-client.js
+Codex/public/manifest.webmanifest
+Codex/public/modules/backtest.js
+Codex/public/modules/correlation.js
+Codex/public/modules/data-health.js
+Codex/public/modules/derivative-map.js
+Codex/public/modules/funding.js
+Codex/public/modules/liquidations.js
+Codex/public/modules/multi-timeframe.js
+Codex/public/modules/open-interest.js
+Codex/public/modules/paper.js
+Codex/public/modules/pro-shared.js
+Codex/public/modules/radar.js
+Codex/public/modules/replay.js
+Codex/public/modules/risk.js
+Codex/public/modules/sessions.js
+Codex/public/modules/settings.js
+Codex/public/modules/strength.js
+Codex/public/modules/volatility.js
+Codex/public/modules/watchlists.js
+Codex/public/modules/workspace.js
+Codex/public/navigation.js
+Codex/public/offline.html
+Codex/public/pro-core.js
+Codex/public/pro-runtime.js
+Codex/public/restored-nav.js
+Codex/public/restored-tools.css
+Codex/public/simulation-core.js
+Codex/public/structure-core.js
+Codex/public/sw.js
+Codex/public/workbench.js
+Codex/qa/chart-tools.cjs
+Codex/qa/pro-upgrade.cjs
+Codex/qa/restore-design.cjs
+Codex/qa/simulation-check.cjs
+Codex/qa/stream-navigation.cjs
+Codex/radar-service.js
+Codex/server.js
+Codex/source-health.js
+Codex/test/data-client.test.js
+Codex/test/pro.test.js
+Codex/test/restoration.test.js
+Codex/test/simulation.test.js
+Codex/test/structure.test.js
+```
+
+Transport rerun: Replay/paper/journal/backtest, shortcut/persistence/offline and seven new mobile routes also passed against multiplexed SSE without JS errors.
