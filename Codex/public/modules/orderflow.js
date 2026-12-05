@@ -1,5 +1,5 @@
 import {
-  content,
+  content, api,
   ctx,
   esc,
   fmt,
@@ -17,12 +17,12 @@ export async function mount() {
   ])
     await script(s);
   await MPChart.load();
-  const exchange = ["kraken", "hyperliquid", "binance", "bybit"].includes(
+  const exchange = ctx.venue ? ctx.exchange : ["kraken", "hyperliquid", "binance", "bybit"].includes(
     ctx.exchange,
   )
     ? ctx.exchange
     : "kraken";
-  content.innerHTML = `<div class="tool-toolbar"><label>Шаг цены <input id="flowStep" type="number" min="0.00000001" step="any" value="${ctx.asset === "BTC" ? 10 : ctx.asset === "ETH" ? 1 : ctx.asset === "SOL" ? 0.1 : 0.001}"></label><label>Интервал, сек <select id="flowSeconds"><option>60</option><option>300</option><option>900</option></select></label><label>Крупная сделка от котировки <input id="flowLarge" type="number" min="0" value="100000"></label></div><p id="flowStatus" class="tool-status">OFFLINE · подключение</p><div id="flowStats" class="tool-grid"></div><h2>Цена по наблюдаемым исполнениям</h2><div id="flowPrice" class="tool-chart"></div><h2>CVD · базовый актив</h2><div id="cvdPlot" style="height:180px"></div><div class="tool-grid"><section class="tool-panel"><h2>Volume Delta</h2><div id="deltaRows"></div></section><section class="tool-panel"><h2>DOM · текущие лимитные заявки</h2><div id="domRows"></div></section></div><details class="tool-panel" open><summary>Footprint · buy / sell по цене и времени</summary><div id="footprintMatrix"></div><details><summary>Числовая лента footprint</summary><div id="footprintRows"></div></details></details><details class="tool-panel"><summary>Volume Profile · наблюдаемая выборка</summary><div id="profileRows"></div></details><details class="tool-panel" open><summary>Time & Sales</summary><div id="salesRows"></div></details><p class="tool-note">Источник ${esc(exchange)}, ${exchange === "hyperliquid" ? "perpetual USDC" : exchange === "kraken" ? "spot USD" : "spot USDT"}. Все расчёты только по полученным исполнениям с известной стороной taker. CVD начинается с нуля на первой полученной сделке; не является биржевым CVD за день. До 12000 сделок в браузере; начальный хвост и пропуски не восстанавливаются. При reconnect/потере данных покрытие неполное. POC — ценовой bin с максимальным объёмом; VAH/VAL — соседние bins до ≥70%. Footprint не выводится из OHLCV.</p>`;
+  content.innerHTML = `<div class="tool-toolbar"><label>Шаг цены <input id="flowStep" type="number" min="0.00000001" step="any" value="${ctx.asset === "BTC" ? 10 : ctx.asset === "ETH" ? 1 : ctx.asset === "SOL" ? 0.1 : 0.001}"></label><label>Интервал, сек <select id="flowSeconds"><option>60</option><option>300</option><option>900</option></select></label><label>Крупная сделка от котировки <input id="flowLarge" type="number" min="0" value="100000"></label></div><p id="flowStatus" class="tool-status">OFFLINE · подключение</p><div id="flowStats" class="tool-grid"></div><h2>Цена по наблюдаемым исполнениям</h2><div id="flowPrice" class="tool-chart"></div><h2>CVD · базовый актив</h2><div id="cvdPlot" style="height:180px"></div><div class="tool-grid"><section class="tool-panel"><h2>Volume Delta</h2><div id="deltaRows"></div></section><section class="tool-panel"><h2>DOM · текущие лимитные заявки</h2><div id="domRows"></div></section></div><details class="tool-panel" open><summary>Footprint · buy / sell по цене и времени</summary><div id="footprintMatrix"></div><details><summary>Числовая лента footprint</summary><div id="footprintRows"></div></details></details><details class="tool-panel"><summary>Volume Profile · наблюдаемая выборка</summary><div id="profileRows"></div></details><details class="tool-panel" open><summary>Time & Sales</summary><div id="salesRows"></div></details><p class="tool-note">Источник ${esc(exchange)}, ${ctx.venue ? esc(ctx.venue+" · "+ctx.product+" · последняя REST-выборка") : exchange === "hyperliquid" ? "perpetual USDC" : exchange === "kraken" ? "spot USD" : "spot USDT"}. Все расчёты только по полученным исполнениям с известной стороной taker. CVD начинается с нуля на первой полученной сделке; не является биржевым CVD за день. До 12000 сделок в браузере; начальный хвост и пропуски не восстанавливаются. При reconnect/потере данных покрытие неполное. POC — ценовой bin с максимальным объёмом; VAH/VAL — соседние bins до ≥70%. Footprint не выводится из OHLCV.</p>`;
   const theme = () => window.MPToolTheme();
   const chart = MPChart.create(document.querySelector("#flowPrice")),
     cvdHost = document.querySelector("#cvdPlot"),
@@ -231,7 +231,7 @@ export async function mount() {
         render();
       }, 1000);
   }
-  const stops = [
+  const stops = ctx.venue ? [] : [
     MPData.subscribe({ exchange, asset: ctx.asset, kind: "trades" }, (d) => {
       streamStatus = d;
       for (const t of d.rows || []) trades.set(t.id, t);
@@ -243,6 +243,23 @@ export async function mount() {
       schedule();
     }),
   ];
+  if(ctx.venue){
+    let stopped=false,pending=false;
+    const q="?"+new URLSearchParams({venue:ctx.venue,product:ctx.product});
+    async function loadSnapshot(){
+      if(pending||stopped||document.hidden)return;
+      pending=true;
+      const [t,b]=await Promise.allSettled([api("/api/lab/tape"+q),api("/api/lab/depth"+q)]);
+      pending=false;if(stopped)return;
+      if(t.status==="fulfilled"){
+        trades=new Map(t.value.rows.map((v,i)=>{const id=v.id??"snapshot-"+i;return [id,{...v,id}];}));
+        streamStatus={status:"REST · выборка "+new Date(t.value.at).toLocaleTimeString()};
+      }else streamStatus={status:"OFFLINE · сохранённая выборка"};
+      book=b.status==="fulfilled"?b.value:null;if(!book)document.querySelector("#domRows").textContent="Стакан недоступен";
+      render();
+    }
+    loadSnapshot();const timer=setInterval(loadSnapshot,10000);stops.push(()=>{stopped=true;clearInterval(timer);});
+  }
   content
     .querySelectorAll("input,select")
     .forEach((el) => (el.onchange = render));

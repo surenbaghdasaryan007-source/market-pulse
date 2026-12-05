@@ -187,3 +187,42 @@ Validation: **63 tests pass**, including blocked source, changed document and ex
 ### Active altcoins in the homepage screener · 2026-12-05
 
 Added ZEC, ALGO, XMR, STRK and VVV to the existing Kraken USD ticker batch, favorites, market map and screener search. The shareable Active Altcoins filter sorts by current USD turnover and opens each market on its native Kraken chart. Selection metrics are dated separately from live prices. Compared 336 aligned hourly log returns ending at 12:00 UTC against BTC. Required absolute Pearson correlation ≤0.55, sample volatility ≥1.5× BTC and rolling 24-hour USD turnover ≥$5M among additional Kraken spot crypto pairs. Selection is a fixed cohort. Local validation passed 63 tests and qa/active-alts.cjs at 1440px and 390px, including actual quotes, OHLC, filters, persistence and chart navigation.
+
+### Algo Radar P0 — instrument catalog
+Added exchange-qualified spot and perpetual instrument adapters. Markets cache separately from quotes (15 minutes / 60 seconds), errors have retry backoff, missing quotes remain null. Bybit linear products paginate. No deduplication across venues on the basis of ticker spelling. Both zadescoxp repositories advertise Apache-2.0. Reviewed their CVD/footprint and microstructure descriptions; the detectors here are independent implementations. Depth Radar is optional and no external service credentials are used.
+
+### Algo Radar P1–P2 — shared monitoring
+Added on-demand venue-wide ticker ranking and an activity shortlist of up to 100 products per requested market. Deep collectors share one upstream WebSocket per venue/market, up to three groups of eight instruments. Rank-band hysteresis, pin priority, retry backoff, idle cleanup and reduced depth at high RSS bound the workload. Detectors process exchange timestamps and aggressor-side executions, suppress duplicate/aggregated cadence evidence, and reset after reconnect. Kraken book deltas reuse the existing checksum-validated builder. Other supported books are complete top-of-book snapshots; there is no queue-level attribution.
+
+### Algo Radar P3 — terminal entry points
+The catalog links exact exchange/product identifiers to the native chart, SMC, Order Flow, MTF, Sessions, Replay and Backtesting. Replay/backtest use the actual available recent window. The main chart loads the selected market's OHLCV, has per-pattern visibility controls, and overlays observed zones and execution points. Order Flow labels REST tape windows explicitly and reads the same product's public depth separately. A separate, address-scoped Hyperliquid viewer reads TWAP states and confirmed slices.
+
+### Algo Radar P3 — qualified charts, indicators and routing
+
+The catalog opens the exchange's native product on Charts, Market Structure, Multi-Timeframe, Session Analytics, Order Flow, Multichart, Replay, Backtesting and Risk. An event link focuses its time window on the native chart. Algo overlays have independent visibility controls. Alert rules persist exact product, direction, type, cooldown and severity. Browser and Telegram delivery reuse the existing transport. Alert evaluation needs an open tab. Hyperliquid wallet TWAP states and slice fills use separate address-scoped subscriptions.
+
+### Algo Radar P4 — measured coverage and remaining work, 2026-12-05
+
+| Venue | Spot products | Perpetual products | Executions over public WS | WS book used by detector |
+| --- | ---: | ---: | --- | --- |
+| Binance | 1388 | 522 | Both; perpetual is aggregated | — |
+| Bybit | 493 | 843 | Both | Top of book |
+| BingX | 593 | 873 | Both | — |
+| OKX | 1258 | 544 | Both; aggregated messages excluded from cadence | Top 5 |
+| Gate.io | 2135 | 1038 | Both | — |
+| MEXC | 1551 | 1102 | Both; cadence excluded for aggregate channels | — |
+| Bitget | 3648 | 914 | Both | Top 5 |
+| Kraken | 1351 | — | Spot | Checksum-validated top 10 |
+| Hyperliquid | — | 179 | Primary perp DEX | L2 snapshots |
+
+Development probes retrieved instrument lists, tickers, BTC OHLCV, a trade sample and a depth snapshot across all 16 venue/market combinations using public endpoints without credentials. The catalog snapshot contained 18,432 market listings and 7,539 distinct base symbol strings. Wrapped tokens, venue aliases and symbol collisions prevent establishing unique on-chain asset count from these strings. The MEXC spot protobuf adapter received 112 BTCUSDT reports in an additional 18-second observation. Regional access and listings can change.
+
+The activity ranking computes 5m/15m/1h/4h/24h change, ATR%, realized volatility, relative volume, compression breakouts and relative strength to a time-aligned BTC benchmark on a rotating selection of up to 100 instruments. Three active venues can have up to eight shared deep subscriptions each. Rankings and feeds are demand driven. Filters count nominal dollar-quoted turnover. Fresh, contiguous closed candles are required for candle metrics. The OKX perpetual shortlist may estimate turnover for scheduling from base volume times price.
+
+Validation covered 71 node tests, including replayed controlled positive patterns, reconnects, duplicates, aggregate trades, gaps, contract multipliers, protobuf decoding and synchronized closed returns. Zero of 100 seeded irregular negative sequences triggered TWAP or Slicing. Live-market precision, recall, and false positive rates for other event families have not been established. Browser checks at 1440px and 390px exercised pagination, persisted filters, favorites, export, real chart, Time & Sales, DOM, tracker, alert creation, wallet panel, ranking and the qualified multichart slot.
+
+Local synthetic benchmark, one Node process with 1/8/16/24 instruments: 39.7k/46.4k/45.0k/41.8k executions per second. At 24 instruments, 384,000 executions took 9.19s wall time and 2.78s process CPU with 224 MiB RSS. Catalog-only process after loading all venues used 161 MiB RSS. These are separate workloads; production capacity depends on actual flow.
+
+Remaining coverage: verified cross-venue asset identities beyond the five explicit native mappings, issuer/category metadata, complete adoption by legacy watchlists/arbitrage/AI and liquidation collectors, native WebSocket depth on every venue, normalized historical funding/OI and full pressure attribution, continuous storage, independent labeled historical validation and production sustained-load profiling. Deep analysis cannot infer parent size or participant intent. Bybit liquidation corroboration uses reported bankruptcy notional. Paused or inactive sequences are never called completed merely because trades ceased. Historical bars, rank coverage and REST/WS permissions vary by product and region. Chart replay on an exact venue product uses the recent available snapshot. Optional Telegram delivery requires server credentials and user configuration.
+
+Code is in exchanges/, server.js, public/catalog-feed.js, public/charts*, public/chart-engine.js, public/navigation.js, public/workbench.js, public/index.html, public/alerts-runtime.js, public/modules/{algo-radar,algo-wallet,alerts,backtest,data-health,multichart,orderflow,pro-shared,replay,risk,structure}. Tests and benchmark are in test/algo.test.js and qa/algo*.cjs.

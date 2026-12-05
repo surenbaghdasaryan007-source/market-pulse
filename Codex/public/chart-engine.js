@@ -720,6 +720,15 @@
         g.strokeStyle = color;
         g.fillStyle = color;
         g.lineWidth = 1;
+        if(e.algo){
+          g.globalAlpha=.85;
+          for(const t of e.prints||[]){
+            const px=xAt(Math.floor(t.time/1000)),py=series().priceToCoordinate(t.price);
+            if(Number.isFinite(px)&&Number.isFinite(py)){
+              g.beginPath();g.arc(px,py,Math.min(6,1+Math.sqrt(t.volume/5000)),0,2*Math.PI);g.fill();
+            }
+          }
+        }
         const zone =
           height > 1 &&
           !["Liquidity Sweep", "HH", "HL", "LH", "LL"].includes(e.type);
@@ -811,7 +820,7 @@
       tooltip.hidden = !hit;
       if (hit) {
         const v = hit.event;
-        tooltip.textContent = [
+        tooltip.textContent = v.algo ? [v.type,v.reason,v.lifecycle].join("\n") : [
           v.type + (v.timeframe ? " [" + v.timeframe + "]" : ""),
           v.reason,
           fmt(v.low) + " – " + fmt(v.high),

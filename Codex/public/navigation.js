@@ -18,6 +18,7 @@
       "Аналитика рынка",
       [
         ["radar", "Market Radar", "/radar"],
+        ["algo-radar", "Algo Radar", "/algo-radar"],
         ["structure", "Smart Money Scanner", "/structure"],
         ["derivatives", "Деривативы", "/#derivativesSection"],
         ["arbitrage", "Арбитраж", "/arbitrage"],

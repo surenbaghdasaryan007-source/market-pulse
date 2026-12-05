@@ -111,7 +111,7 @@ export async function mount() {
   };
   document.querySelector("#riskFromChart").onclick = () => {
     const levels = store.get("chart-risk-levels", {});
-    if (levels.asset !== ctx.asset || levels.exchange !== ctx.exchange) {
+    if (levels.asset !== ctx.asset || levels.exchange !== ctx.exchange || (levels.venue||null)!==(ctx.venue||null)) {
       document.querySelector("#riskMessage").textContent =
         "Уровни относятся к другой паре/бирже или ещё не выбраны. Установите уровни на текущем графике.";
       return;

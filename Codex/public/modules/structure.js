@@ -1,3 +1,4 @@
+import {candles} from './pro-shared.js';
 import {
   content,
   ctx,
@@ -41,14 +42,8 @@ export async function mount() {
       "afterbegin",
       '<p class="tool-note">Для структуры выбрана поддерживаемая spot-биржа Kraken; исходный источник не подменяется без этой пометки.</p>',
     );
-  let data = await api(
-    "/api/chart?" +
-      new URLSearchParams({
-        exchange,
-        symbol: ctx.asset + (exchange === "kraken" ? "USD" : "USDT"),
-        timeframe: ctx.timeframe,
-      }),
-  );
+  const load=()=>candles();
+  let data=await load();
   await MPChart.load();
   const chart = MPChart.create(document.querySelector("#structureChart"));
   chart.setData(data.candles);
@@ -56,8 +51,7 @@ export async function mount() {
   sourceStatus.className = "tool-status";
   sourceStatus.textContent =
     "REST · " +
-    exchange +
-    " spot · " +
+    (ctx.venue||exchange+" spot") + " · " +
     new Date(data.fetchedAt).toLocaleString();
   document.querySelector("#structureChart").before(sourceStatus);
   const seconds = {
@@ -115,6 +109,7 @@ export async function mount() {
   ))
     el.onchange = render;
   render();
+  if(ctx.venue)document.querySelector("#scanUniverse").closest("section").hidden=true;
   document.querySelector("#scanUniverse").onclick = async () => {
     const b = document.querySelector("#scanUniverse");
     b.disabled = true;
@@ -187,27 +182,19 @@ export async function mount() {
     );
     b.disabled = false;
   };
-  document.querySelector("#scanUniverse").click();
+  if(!ctx.venue)document.querySelector("#scanUniverse").click();
   const timer = setInterval(async () => {
     if (document.hidden || !document.querySelector("#autoStructure").checked)
       return;
     try {
-      data = await api(
-        "/api/chart?" +
-          new URLSearchParams({
-            exchange,
-            symbol: ctx.asset + (exchange === "kraken" ? "USD" : "USDT"),
-            timeframe: ctx.timeframe,
-          }),
-      );
+      data=await load();
       chart.setData(data.candles);
       render();
       sourceStatus.textContent =
         "REST · " +
-        exchange +
-        " spot · " +
+        (ctx.venue||exchange+" spot") + " · " +
         new Date(data.fetchedAt).toLocaleString();
-      document.querySelector("#scanUniverse").click();
+      if(!ctx.venue)document.querySelector("#scanUniverse").click();
     } catch {
       sourceStatus.textContent =
         "STALE · " +

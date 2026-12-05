@@ -1,7 +1,7 @@
 import { content, api, esc, fmt, table, row } from "/workbench.js";
 export async function mount() {
   content.innerHTML =
-    '<div id="healthStats" class="tool-grid"></div><button id="healthRefresh">Обновить</button><div id="healthRows"></div><h2>REST · фактические HTTP-запросы</h2><div id="restHealth"></div><p class="tool-note">Live = соединение активно, не гарантия нового события. Delayed = старый снимок; Partial = ограниченный поток. Binance forceOrder отдаёт последнее событие символа за 1000мс. Bybit allLiquidation — поток событий без такой выборки. История начинается при подписке, не восстанавливает пропуски и теряется после перезапуска. Ограничения: 24 upstream / 50 SSE; до 900 L2-снимков и 12000 событий. Задержка здесь — возраст последнего принятого события, не сетевой RTT. REST недоступность отдельных бирж по региону не означает недоступности их WS.</p>';
+    '<div id="healthStats" class="tool-grid"></div><button id="healthRefresh">Обновить</button><div id="healthRows"></div><h2>REST · фактические HTTP-запросы</h2><div id="restHealth"></div><h2>Algo Radar · общие WebSocket-подписки</h2><div id="algoHealth"></div><p class="tool-note">Live = соединение активно, не гарантия нового события. Delayed = старый снимок; Partial = ограниченный поток. Binance forceOrder отдаёт последнее событие символа за 1000мс. Bybit allLiquidation — поток событий без такой выборки. История начинается при подписке, не восстанавливает пропуски и теряется после перезапуска. Ограничения: 24 upstream / 50 SSE; до 900 L2-снимков и 12000 событий. Задержка здесь — возраст последнего принятого события, не сетевой RTT. REST недоступность отдельных бирж по региону не означает недоступности их WS.</p>';
   let busy = false;
   async function refresh() {
     if (busy || document.hidden) return;
@@ -19,6 +19,7 @@ export async function mount() {
             `<div class="tool-panel">${t}<div class="tool-metric">${fmt(v)}</div></div>`,
         )
         .join("");
+      document.querySelector("#algoHealth").innerHTML=table(["Рынок","Инструменты","Сделки","Опоздали","Разрывы","Средняя обработка, мс","Последняя сделка","Ошибка"],(d.algo||[]).map(p=>row([esc(p.key),fmt(p.selected),fmt(p.received),fmt(p.dropped),fmt(p.gaps),fmt(p.work?p.cpuMs/p.work:null,4),esc(p.latest?new Date(p.latest).toLocaleTimeString():"—"),esc(p.issue||"—")])));
       document.querySelector("#restHealth").innerHTML = table(
         [
           "Источник",

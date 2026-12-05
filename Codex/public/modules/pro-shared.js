@@ -9,6 +9,7 @@ export async function candles(
   timeframe = ctx.timeframe,
   exchange = ctx.exchange,
 ) {
+  if(ctx.venue)return api("/api/lab/candles?"+new URLSearchParams({venue:ctx.venue,product:ctx.product,timeframe}));
   if (!["kraken", "binance", "bybit"].includes(exchange))
     throw new Error("Для OHLCV выберите Kraken, Binance или Bybit");
   const query = new URLSearchParams(location.search);
@@ -106,7 +107,7 @@ export function bindBackup(key, button, restore) {
   };
 }
 export function rangeControls(data) {
-  if (!["/replay", "/backtest"].includes(location.pathname)) return;
+  if (ctx.venue || !["/replay", "/backtest"].includes(location.pathname)) return;
   const q = new URLSearchParams(location.search),
     seconds = ProCore.TF[ctx.timeframe],
     end = +q.get("end") || Math.floor(Date.now() / 1000),
