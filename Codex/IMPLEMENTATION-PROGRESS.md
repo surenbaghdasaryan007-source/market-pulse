@@ -1,0 +1,149 @@
+# Professional Terminal Upgrade — progress
+
+Baseline: a423cf8. Existing design, main page, fonts and palette are protected. No paid APIs or real order execution. Status: TODO / IN PROGRESS / DONE / LIMITED (with explanation).
+
+| Priority | Task | Status | Dependencies / limits |
+|---|---|---|---|
+| P0 | Audit routes/buttons, requests, cleanup, mobile and preservation screenshots | LIMITED | Existing 41-test suite and browser QA |
+| P0 | Data Health Center and source freshness | LIMITED | Shared data-hub; distinguish connection vs event timestamps |
+| P0 | Liquidation Monitor: Bybit + Binance sampled, investigate OKX | LIMITED | Official streams; partial windows, RAM retention |
+| P1 | Custom Workspace: presets, DnD, size, hide/add, fullscreen, CRUD, portable backup | LIMITED | Reuse existing chart/data modules; local persistence |
+| P1 | Smart Watchlist: lists, notes, levels, tags, chart, alert links, import/export | LIMITED | Real source snapshots; no fabricated missing metrics |
+| P1 | Command Center: actions, context, history, safe shortcuts | LIMITED | Extend current MP.palette, preserve native Ctrl/Cmd+K |
+| P1 | Position & Risk Calculator, Risk Dashboard | LIMITED | Linear/inverse formulas and paper account |
+| P1 | Advanced Radar and signal history | LIMITED | Shared structure/order-flow/risk math |
+| P1 | Multi-timeframe matrix and chart improvements | LIMITED | Closed HTF candles, bounded concurrency |
+| P1/31 | SMC lifecycle, documented detection, canvas renderer, controls, HTF overlays, alerts | LIMITED | Reuse structure-core; causal prefix invariance; no duplicated IMB/FVG |
+| P2 | Correlation Matrix, synchronized return series, comparison | LIMITED | Real OHLCV, sufficient common observations |
+| P2 | Relative Strength, normalized returns and ranks | LIMITED | Same-source synchronized data; cap unavailable remains unknown |
+| P2 | Sessions/DST and chart boundaries | LIMITED | IANA zones and explicit analytic intervals |
+| P2 | Funding/OI heatmaps with actual periods/history coverage | LIMITED | Public providers and bounded observed history |
+| P2 | Volatility Scanner: ATR/HV/ranges/volume/compression | LIMITED | Closed OHLCV |
+| P3 | Replay with step/speed/seek/date/indicators/drawings/structures | LIMITED | Real history; prefix-only rendering |
+| P3 | Backtest AND/OR, next-bar fills, costs, stops, metrics and equity | LIMITED | Pure simulation engine; ambiguous bars conservative |
+| P3 | Paper Trading: orders, leverage, partial close, balance/journal | LIMITED | Explicit Simulation; isolated local account |
+| P4 | Token Unlocks | TODO | Only verifiable free data; otherwise Unavailable, no invented events |
+| P4 | CEX Netflow | TODO | Verified address labels required; restricted coverage only |
+| P4 | PWA/offline/static cache/update/local backup | LIMITED | Never cache API market data as live |
+| P4 | Portable settings, density, sound, localization, UX cleanup | LIMITED | No unsafe unauthenticated cloud storage |
+| Final | Unit/browser/real API/performance/screenshots, commits, GitHub/Render, report | IN PROGRESS | Measure and report actual results |
+
+## Tests / changed files / limitations
+
+Initial audit: existing shared OHLCV pool, 24 capped upstream streams, 50 SSE clients, 900 L2 snapshots and 12000 events. Existing SMC uses infinite price lines and lacks zone mitigation. Settings contains inactive homepage-widget preferences. Only five liquid assets are in the analytical universe. These will be extended without replacing the site shell.
+
+Stage log will be appended per completed stage. All unimplemented or externally blocked requirements stay visible here rather than being labelled complete.
+
+### P0.1 — shared source health and liquidation coverage
+
+Added bounded live-source diagnostics, memory/consumer counts, reconnect/gap fields, Binance forceOrder normalization and explicit sampled coverage. Existing Bybit bankruptcy price semantics retained. Data Health is a real route over the shared hub, not a second collector. OKX documentation returned 403 and its liquidation stream remains Unavailable; no inferred events. Official Bybit and LWC 4.2 references retrieved; Render Free confirms 15-minute idle spin-down and ephemeral filesystem. Existing mathematical/browser regression checks are retained.
+
+### P0.2 / P1 foundation — source diagnostics, risk, workspace and watchlists
+
+Added real HTTP source health (bounded 32 endpoint records, success/error/latency without wallet addresses), fixed Binance exchange labels in the liquidation tape, and deduplicated simultaneous script loading. Added linear/inverse risk sizing including two-sided fees/slippage, approximate isolated liquidation and saved risk limits. Workspace supports eight named presets, multiple local layouts, drag/drop plus keyboard ordering, widget resizing/width, hide/restore/add/remove, fullscreen and validated JSON backup. Presets are starting layouts over chart/volatility/derivatives widgets, not complete copies of every analytical section. Watchlists support multiple lists, notes, levels, tags, sorting, mini-charts, favorite import and validated portable backups (five-asset coverage).
+
+Validation: 44 baseline + risk/correlation/DST tests passed; headless Chromium visited risk, workspace, watchlists and seven analytics/chart routes with no page errors. Workspace hide/restore and asset changes passed. 390px mobile workspace has no horizontal overflow. Source-health changes require final server restart verification. Screenshots: `/workspace/shared/market-pulse-pro/`.
+
+Risk limitations: model lot step, MMR 0.5%, no exchange margin tiers/cross-margin. Open risk dashboard reads the local paper account; its planned full risk compliance history is not complete. Workspace does not embed full Order Flow/Smart Money pages: it links to them and can show SMC chart overlay. Watchlist liquidation sorting is deliberately absent without adequate historical coverage. Cloud sync/auth are not implemented; private records remain local.
+
+### P1/31 — causal Smart Money chart layer
+
+Replaced infinite SMC price lines with a bounded canvas overlay tied to LWC time/price coordinates. Exact zone rectangles, finite BOS/CHoCH/MSS endpoints, fill percentage, retests, invalidation/expiry and tooltips now share the existing detector. OB requires displacement context; equal levels use max(ATR tolerance, tick size); FVG has an ATR noise floor. BPR uses exact overlap of opposite confirmed gaps. Added six presets, per-type toggles, hide-filled, saved opacity/OB color, one on-demand higher-timeframe overlay using closed candles only, PNG export and chart-click entry/stop/take transfer to calculator. Renderer caps objects at 40, avoids overlapping labels, renders at most once per animation frame and releases observers/RAF.
+
+Validation: 49 tests passed including exact controlled bullish FVG boundaries, partial/full fill, inversion, immutable prefix timestamps, closed candles and displaced OB rules; headless chart/SMC controls passed without JS errors. Additional requested SMC concepts (external/internal hierarchy, mitigation blocks, OTE, killzones, trendline liquidity), per-lifecycle Telegram alerts and multiple simultaneous HTF selection remain TODO. Compression currently uses bounded rectangles rather than fitted trendlines. No claim of a completed full ICT engine.
+
+### P2 — real-data analytics
+
+Added correlation (aligned log returns, gap rejection, six periods), common-window relative-strength ranks (not RSI), ATR/HV/relative-volume scanner, DST-aware session OHLCV and breakout/sweep tables, nine-interval closed-candle structure/RSI/ATR matrix, and Hyperliquid funding/OI tables with normalized funding and observed history. The five-asset universe remains intentionally bounded. Manual refresh is used for expensive scans; derivatives refresh every 30s only in visible tabs.
+
+Validation: real Kraken and Hyperliquid responses displayed in Chromium. Correlation BTC/ETH matrix populated from 167 closed hourly observations in the 7D request; pages and mobile workspace had no JS errors. No cap/market-wide benchmark weighting, rolling correlation history, exchange-wide funding comparison or funding/OI history backfill is claimed. OI horizon changes remain unknown until a sufficiently close real historical observation exists.
+
+### P1 — Radar integration
+
+Radar now reuses StructureCore for recent BOS/CHoCH/MSS/FVG/OB/sweep/compression events instead of inventing another algorithm. Added transparent structural score components, local bounded 300-event history and chart links that enable the selected structure type. Scan remains cached and bounded to five instruments. Existing radar unit tests passed. CVD divergence, order-book anomalies, rolling relative-strength signal alerts and all section31 lifecycle alerts remain unimplemented.
+
+### P3 — limited, causal simulation tools
+
+Replay reveals only a real OHLCV prefix, supports date/step/seek/1–20x/pause, existing indicators/drawings/structure, and isolated next-open virtual trades. Backtesting supports up to six AND/OR conditions per entry/exit, EMA/SMA/RSI/MACD/VWAP/SMC/volume rules, SL/TP/trailing, fees/slippage, next-open fills, conservative ambiguous candles, trade/equity/monthly results and JSON export. Calculations run in a dedicated Web Worker. Paper Trading uses shared real public trade ticks, market/limit/stop orders, SL/TP, leverage/margin approximation, partial close, fees, order/trade history, local balance/equity and idempotent transfer to the private journal. No exchange trading credentials or real orders.
+
+Validation: 51 unit/integration tests passed before final route test expansion. Chromium verified real-tick fill → 50% close → full close → journal, Replay step/next-open/backward account reset, and real-history backtest. The browser test also verified shortcut safety in text inputs, palette navigation, workspace persistence, service-worker installation, offline fallback and seven mobile routes with no overflow or JS errors.
+
+Limits: maximum 600 recent source candles; no older paginated history. Replay account is separate from foreground paper, has no SL/TP editor and no saved replay drawings/configurations. No order queue/depth/funding simulation. Backtest equity/DD is closed-trade based, open ending positions excluded, fixed quantity, not a perpetual/tier-accurate model. Paper works only while this section is open, cannot reconstruct disconnected ticks, and account is anchored to one exchange to avoid mixing quote units. No server sync.
+
+### P1/P4 — chart tools, Command Center and portable application
+
+Added verticals, rays, rectangles, Fibonacci, endpoint editing, magnet OHLC, Undo/Redo, existing drawing autosave and PNG overlay export. Fast two-anchor clicks use native pointer-up to avoid coalesced double-clicks. Fixed a tooltip scope error found by browser hover testing. Command Center extends the native palette with sections, five assets, intervals, exchanges, indicators and workspaces. Custom single-key shortcuts skip input fields and open dialogs. Replaced ineffective homepage-widget settings with actual workspace links, table density, shortcuts, validated setting backup and command history. Added manifest, original-brand PNG icons, opt-in update activation and offline fallback. No API/market-data response is cached as Live. Main `styles.css`, `ui.js`, `app.js`, `index.html`, `news.js` and `liquidity.js` are byte-identical to baseline.
+
+Validation: browser verified new drawing tools, Undo/Redo, magnet, persistence, HTF closed-candle overlay, risk-level picking and PNG download without page errors. Primary-chart endpoint editing is two clicks (select an existing anchor within 16px, then a new location); it does not yet have draggable handles or individual delete menus. Long/Short position drawing, chart templates, session/liquidation overlays and configurable indicator periods remain TODO. PWA's offline capability is intentionally an informative fallback, not an offline trading terminal. Full RU/EN localization, sound controls and safe cloud sync remain TODO.
+
+### Release validation checkpoint
+
+Final expanded Node suite: **52 passed / 0 failed**, 4.94s in Cloud. Backtest of 600 real Kraken candles: **37ms in Web Worker** in Chromium. Existing regression passed desktop light/dark Radar, live own chart + RSI, **8 charts sharing one pooled feed**, journal CRUD, alert/pause and preserved original liquidity venue controls with observed real L2 history. The first full mobile pass timed out on a page load at Whale Tracker; the test is being rerun with DOM-ready navigation so optional external loading does not block route verification. New simulation/command/persistence/offline suite passed seven mobile routes, no horizontal viewport overflow and no page errors. No long-duration memory soak or full financial-model certification is claimed.
+
+Not shipped as empty navigation: Token Unlocks and CEX Netflow. Verified unlock schedules / reliable free exchange-address labels and history have not been implemented. Remaining advanced requirements are listed explicitly above (600-candle history, partial SMC concepts/alerts, multi-exchange historical derivatives, daily risk-rule history, complete indicator templates/periods, localization/sound/cloud sync). This release is a functional expansion with these limits, not completion of all 31 specification sections.
+
+### P0 final regression fix — multiplexed SSE
+
+The repeated mobile test exposed a real HTTP/1 connection starvation bug: 10 liquidation SSE requests exceeded the browser's per-origin connection limit and blocked the next page navigation. Fixed with one validated multiplexed SSE per page, reference-counted logical channels, bounded/deduplicated 24h/12000-event client history, full retained initial snapshots, visible-tab pause and pagehide cleanup. Legacy single-stream endpoint remains compatible. Restoring a workbench page from bfcache reloads its released subscriptions instead of leaving a stale tool.
+
+Validation: **53 tests passed / 0 failed (2.75s)**. Real Chromium test opened ten liquidation channels and navigated to Whale Tracker three times: **645 / 490 / 335ms**, no JS errors. Server snapshot: **73MB RSS, 1 SSE client, 12 retained upstream records, 10 consumers**; this is a measured snapshot, not a memory-soak guarantee. Mobile regression now passed **all 15 existing routes**, plus drawer/palette and no viewport overflow. Earlier navigation timeout is resolved, not waived. New simulation/mobile checks are rerun against the multiplexed transport before merging PR #9.
+
+## Changed files against baseline a423cf8
+
+```text
+Codex/IMPLEMENTATION-PROGRESS.md
+Codex/UPGRADE-REPORT.md
+Codex/chart-data.js
+Codex/data-hub.js
+Codex/public/app-icon-192.png
+Codex/public/app-icon-512.png
+Codex/public/backtest-worker.js
+Codex/public/chart-engine.js
+Codex/public/charts.js
+Codex/public/data-client.js
+Codex/public/manifest.webmanifest
+Codex/public/modules/backtest.js
+Codex/public/modules/correlation.js
+Codex/public/modules/data-health.js
+Codex/public/modules/derivative-map.js
+Codex/public/modules/funding.js
+Codex/public/modules/liquidations.js
+Codex/public/modules/multi-timeframe.js
+Codex/public/modules/open-interest.js
+Codex/public/modules/paper.js
+Codex/public/modules/pro-shared.js
+Codex/public/modules/radar.js
+Codex/public/modules/replay.js
+Codex/public/modules/risk.js
+Codex/public/modules/sessions.js
+Codex/public/modules/settings.js
+Codex/public/modules/strength.js
+Codex/public/modules/volatility.js
+Codex/public/modules/watchlists.js
+Codex/public/modules/workspace.js
+Codex/public/navigation.js
+Codex/public/offline.html
+Codex/public/pro-core.js
+Codex/public/pro-runtime.js
+Codex/public/restored-nav.js
+Codex/public/restored-tools.css
+Codex/public/simulation-core.js
+Codex/public/structure-core.js
+Codex/public/sw.js
+Codex/public/workbench.js
+Codex/qa/chart-tools.cjs
+Codex/qa/pro-upgrade.cjs
+Codex/qa/restore-design.cjs
+Codex/qa/simulation-check.cjs
+Codex/qa/stream-navigation.cjs
+Codex/radar-service.js
+Codex/server.js
+Codex/source-health.js
+Codex/test/data-client.test.js
+Codex/test/pro.test.js
+Codex/test/restoration.test.js
+Codex/test/simulation.test.js
+Codex/test/structure.test.js
+```
+
+Transport rerun: Replay/paper/journal/backtest, shortcut/persistence/offline and seven new mobile routes also passed against multiplexed SSE without JS errors.

@@ -62,6 +62,10 @@
       tool = "cursor",
       draft = [],
       drawings = [],
+      pastDrawings = [],
+      futureDrawings = [],
+      magnet = false,
+      editPoint = null,
       drawingSeries = [],
       indicatorSeries = [],
       panes = [],
@@ -152,7 +156,8 @@
     const series = () => (mode === "line" ? areaSeries : candleSeries);
     const changed = () => {
       try {
-        localStorage.setItem(storageKey, JSON.stringify(drawings));
+        if (storageKey)
+          localStorage.setItem(storageKey, JSON.stringify(drawings));
       } catch {}
     };
     if (storageKey)
@@ -163,7 +168,15 @@
             .slice(-40)
             .filter(
               (v) =>
-                ["horizontal", "trend", "measure"].includes(v.type) &&
+                [
+                  "horizontal",
+                  "vertical",
+                  "trend",
+                  "ray",
+                  "rectangle",
+                  "fibonacci",
+                  "measure",
+                ].includes(v.type) &&
                 Array.isArray(v.points) &&
                 v.points.length > 0 &&
                 v.points.length <= 2 &&
@@ -212,6 +225,7 @@
     syncRanges(chart);
     function draw() {
       host.dataset.drawingCount = String(drawings.length);
+      scheduleSMC();
       for (const item of drawingSeries) {
         if (item.priceLine) series().removePriceLine(item.priceLine);
         else chart.removeSeries(item.series);
@@ -229,6 +243,7 @@
           });
           drawingSeries.push({ priceLine: pl });
         } else if (
+          ["trend", "ray", "measure"].includes(d.type) &&
           d.points.length === 2 &&
           d.points[0].time !== d.points[1].time
         ) {
@@ -240,8 +255,22 @@
             crosshairMarkerVisible: false,
             autoscaleInfoProvider: () => null,
           });
+          let points = [...d.points];
+          if (d.type === "ray") {
+            const [a, b] = points.sort((a, b) => a.time - b.time),
+              t = Math.max(b.time, candles.at(-1)?.time || b.time);
+            points = [
+              a,
+              {
+                time: t,
+                price:
+                  a.price +
+                  ((b.price - a.price) * (t - a.time)) / (b.time - a.time),
+              },
+            ];
+          }
           s.setData(
-            [...d.points]
+            points
               .sort((a, b) => a.time - b.time)
               .map((p) => ({ time: p.time, value: p.price })),
           );
@@ -258,16 +287,62 @@
         measurement.textContent = `Измерение: ${delta >= 0 ? "+" : ""}${fmt(delta)} · ${((delta / a.price) * 100).toFixed(2)}% · ${Math.abs(b.time - a.time) / 60} мин`;
       }
     }
-    chart.subscribeClick((p) => {
+    function checkpoint() {
+      pastDrawings.push(JSON.stringify(drawings));
+      pastDrawings = pastDrawings.slice(-40);
+      futureDrawings = [];
+    }
+    function drawingClick(p) {
+      if (tool === "edit" && p.point && typeof p.time === "number") {
+        if (editPoint) {
+          const price = series().coordinateToPrice(p.point.y);
+          if (
+            price > 0 &&
+            !(
+              drawings[editPoint.d].points.length === 2 &&
+              drawings[editPoint.d].points[1 - editPoint.p].time === p.time
+            )
+          ) {
+            checkpoint();
+            drawings[editPoint.d].points[editPoint.p] = { time: p.time, price };
+            draw();
+            changed();
+          }
+          editPoint = null;
+          return;
+        }
+        let distance = 16;
+        for (let d = 0; d < drawings.length; d++)
+          for (let j = 0; j < drawings[d].points.length; j++) {
+            const point = drawings[d].points[j],
+              x = xAt(point.time),
+              y = series().priceToCoordinate(point.price),
+              dist =
+                x !== null && y !== null
+                  ? Math.hypot(p.point.x - x, p.point.y - y)
+                  : Infinity;
+            if (dist < distance) {
+              distance = dist;
+              editPoint = { d, p: j };
+            }
+          }
+        return;
+      }
       if (tool === "cursor" || !p.point || typeof p.time !== "number") return;
-      const price = series().coordinateToPrice(p.point.y);
+      let price = series().coordinateToPrice(p.point.y);
+      const candle = candles.find((c) => c.time === p.time);
+      if (magnet && candle)
+        price = [candle.open, candle.high, candle.low, candle.close].sort(
+          (a, b) => Math.abs(a - price) - Math.abs(b - price),
+        )[0];
       if (!Number.isFinite(price) || price <= 0) return;
       draft.push({ time: p.time, price });
-      if (tool === "horizontal" || draft.length === 2) {
+      if (["horizontal", "vertical"].includes(tool) || draft.length === 2) {
         if (draft.length === 2 && draft[0].time === draft[1].time) {
           draft = [];
           return;
         }
+        checkpoint();
         drawings.push({ type: tool, points: draft });
         drawings = drawings.slice(-40);
         draft = [];
@@ -275,7 +350,24 @@
         changed();
         host.dispatchEvent(new CustomEvent("drawingcomplete"));
       }
-    });
+    }
+    // Native pointer-up avoids browser double-click coalescing between two anchors.
+    const onDrawingPointer = (e) => {
+      if (tool === "cursor") return;
+      const r = main.getBoundingClientRect(),
+        point = { x: e.clientX - r.left, y: e.clientY - r.top };
+      if (
+        point.x < 0 ||
+        point.x > main.clientWidth - 72 ||
+        point.y < 0 ||
+        point.y > main.clientHeight - 24
+      )
+        return;
+      const time = chart.timeScale().coordinateToTime(point.x);
+      if (typeof time === "number") drawingClick({ point, time });
+    };
+    main.addEventListener("pointerup", onDrawingPointer, true);
+
     let activeIndicators = [],
       indicatorUpdates = [];
     function refreshIndicators() {
@@ -443,6 +535,7 @@
       draw();
       onHover(data.at(-1));
       resize();
+      scheduleSMC();
     }
     function setMode(next) {
       for (const item of drawingSeries)
@@ -453,45 +546,266 @@
       areaSeries.applyOptions({ visible: mode === "line" });
       draw();
     }
-    let structureLines = [],
-      lastStructures = [];
+    let lastStructures = [],
+      smcFrame = 0,
+      hitboxes = [],
+      smcStyle = { opacity: 0.11, colors: {} };
+    const overlay = document.createElement("canvas");
+    overlay.className = "mp-smc-overlay";
+    overlay.setAttribute("aria-hidden", "true");
+    main.style.position = "relative";
+    main.append(overlay);
+    const tooltip = document.createElement("div");
+    tooltip.className = "mp-smc-tooltip";
+    tooltip.hidden = true;
+    main.append(tooltip);
+    const smcColors = {
+      BOS: "#38BDF8",
+      CHoCH: "#FBBF24",
+      MSS: "#F59E0B",
+      "Order Block": "#8B5CF6",
+      "Breaker Block": "#A78BFA",
+      "Liquidity Sweep": "#F97316",
+      Compression: "#C084FC",
+      BPR: "#A78BFA",
+    };
+    function xAt(time) {
+      const scale = chart.timeScale(),
+        x = scale.timeToCoordinate(time);
+      if (x !== null) return x;
+      if (!candles.length) return null;
+      let lo = 0,
+        hi = candles.length - 1;
+      while (lo < hi) {
+        const m = Math.floor((lo + hi) / 2);
+        if (candles[m].time < time) lo = m + 1;
+        else hi = m;
+      }
+      const i = lo,
+        step = candles[1]?.time - candles[0].time || 3600;
+      const logical =
+        time < candles[0].time
+          ? (time - candles[0].time) / step
+          : time > candles.at(-1).time
+            ? candles.length - 1 + (time - candles.at(-1).time) / step
+            : i > 0
+              ? i -
+                1 +
+                (time - candles[i - 1].time) /
+                  (candles[i].time - candles[i - 1].time)
+              : 0;
+      return scale.logicalToCoordinate(logical);
+    }
+    function paintStructures() {
+      smcFrame = 0;
+      if (destroyed) return;
+      const w = main.clientWidth - 72,
+        h = main.clientHeight - 24,
+        dpr = devicePixelRatio || 1;
+      overlay.width = Math.max(1, Math.round(main.clientWidth * dpr));
+      overlay.height = Math.max(1, Math.round(main.clientHeight * dpr));
+      const g = overlay.getContext("2d");
+      g.scale(dpr, dpr);
+      g.clearRect(0, 0, main.clientWidth, main.clientHeight);
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, w, h);
+      g.clip();
+      hitboxes = [];
+      g.font = "10px Inter,sans-serif";
+      for (const d of drawings) {
+        const a = d.points[0],
+          b = d.points[1],
+          x1 = xAt(a.time),
+          y1 = series().priceToCoordinate(a.price),
+          x2 = b ? xAt(b.time) : null,
+          y2 = b ? series().priceToCoordinate(b.price) : null;
+        if (x1 === null || y1 === null) continue;
+        g.strokeStyle = colors.accent;
+        g.fillStyle = colors.accent;
+        g.globalAlpha = 0.8;
+        g.lineWidth = 1;
+        if (d.type === "vertical") {
+          g.setLineDash([4, 4]);
+          g.beginPath();
+          g.moveTo(x1, 0);
+          g.lineTo(x1, h);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        if (b && x2 !== null && y2 !== null && d.type === "rectangle") {
+          g.globalAlpha = 0.1;
+          g.fillRect(
+            Math.min(x1, x2),
+            Math.min(y1, y2),
+            Math.abs(x2 - x1),
+            Math.abs(y2 - y1),
+          );
+          g.globalAlpha = 0.8;
+          g.strokeRect(
+            Math.min(x1, x2),
+            Math.min(y1, y2),
+            Math.abs(x2 - x1),
+            Math.abs(y2 - y1),
+          );
+        }
+        if (b && x2 !== null && d.type === "fibonacci")
+          for (const level of [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1]) {
+            const price = b.price + (a.price - b.price) * level,
+              y = series().priceToCoordinate(price);
+            if (y === null) continue;
+            g.beginPath();
+            g.moveTo(x1, y);
+            g.lineTo(x2, y);
+            g.stroke();
+            g.fillText(level + " · " + fmt(price), Math.min(x1, x2) + 4, y - 3);
+          }
+      }
+      g.globalAlpha = 1;
+      const labels = [];
+      for (const e of lastStructures.slice(-40)) {
+        const a = xAt(e.originTime || e.time),
+          end = e.invalidatedAt || e.mitigatedAt || candles.at(-1)?.time,
+          b = xAt(
+            [
+              "BOS",
+              "CHoCH",
+              "MSS",
+              "Liquidity Sweep",
+              "False Breakout",
+              "HH",
+              "HL",
+              "LH",
+              "LL",
+            ].includes(e.type)
+              ? e.time
+              : end,
+          ),
+          top = series().priceToCoordinate(e.high),
+          bottom = series().priceToCoordinate(e.low);
+        if ([a, b, top, bottom].some((v) => v === null || !Number.isFinite(v)))
+          continue;
+        const left = Math.max(-200, a),
+          right = Math.min(w, b),
+          y = Math.min(top, bottom),
+          height = Math.abs(bottom - top),
+          inactive = e.status !== "active" || e.lifecycle === "Fully Mitigated";
+        if (right < 0 || left > w || y > h || y + height < 0) continue;
+        const color = inactive
+          ? "#64748B"
+          : smcStyle.colors[e.type] ||
+            smcColors[e.type] ||
+            ([
+              "Equal Highs",
+              "Equal Lows",
+              "High Cluster",
+              "Low Cluster",
+            ].includes(e.type)
+              ? "#E2E8F0"
+              : e.direction === "bull"
+                ? "#2DD4BF"
+                : e.direction === "bear"
+                  ? "#FB7185"
+                  : colors.accent);
+        g.strokeStyle = color;
+        g.fillStyle = color;
+        g.lineWidth = 1;
+        const zone =
+          height > 1 &&
+          !["Liquidity Sweep", "HH", "HL", "LH", "LL"].includes(e.type);
+        if (zone) {
+          g.globalAlpha = smcStyle.opacity;
+          g.fillRect(left, y, Math.max(2, right - left), height);
+          g.globalAlpha = 0.65;
+          g.strokeRect(left, y, Math.max(2, right - left), height);
+        } else {
+          g.globalAlpha = 0.8;
+          g.setLineDash(
+            [
+              "Equal Highs",
+              "Equal Lows",
+              "High Cluster",
+              "Low Cluster",
+              "Liquidity Sweep",
+            ].includes(e.type)
+              ? [4, 4]
+              : [],
+          );
+          g.beginPath();
+          g.moveTo(left, top);
+          g.lineTo(Math.max(left + 7, right), top);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        g.globalAlpha = 1;
+        const label =
+          e.type +
+          (e.timeframe ? " [" + e.timeframe + "]" : "") +
+          (e.fillPct > 0 ? " " + Math.round(e.fillPct) + "%" : "");
+        const tx = Math.max(3, Math.min(w - 120, left + 4)),
+          ty = Math.max(12, y + (zone ? 13 : -4));
+        if (
+          !labels.some(
+            (p) => Math.abs(p.x - tx) < 125 && Math.abs(p.y - ty) < 13,
+          )
+        ) {
+          g.fillText(label, tx, ty);
+          labels.push({ x: tx, y: ty });
+        }
+        hitboxes.push({
+          left: Math.max(0, left),
+          right: Math.max(left + 30, right),
+          top: Math.max(0, y - 14),
+          bottom: y + Math.max(18, height),
+          event: e,
+        });
+      }
+      g.restore();
+    }
+    function scheduleSMC() {
+      if (!smcFrame && !destroyed)
+        smcFrame = requestAnimationFrame(paintStructures);
+    }
+    chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleSMC);
+    chart.subscribeCrosshairMove(scheduleSMC);
+    const smcResize = new ResizeObserver(scheduleSMC);
+    smcResize.observe(main);
+    main.addEventListener("pointermove", (e) => {
+      scheduleSMC();
+      const w = main.clientWidth - 72,
+        h = main.clientHeight - 24;
+      const r = main.getBoundingClientRect(),
+        x = e.clientX - r.left,
+        y = e.clientY - r.top,
+        hit = hitboxes.findLast(
+          (b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom,
+        );
+      tooltip.hidden = !hit;
+      if (hit) {
+        const v = hit.event;
+        tooltip.textContent = [
+          v.type + (v.timeframe ? " [" + v.timeframe + "]" : ""),
+          v.reason,
+          fmt(v.low) + " – " + fmt(v.high),
+          new Date(v.time * 1000).toLocaleString(),
+          (v.lifecycle || v.status) +
+            " · fill " +
+            Math.round(v.fillPct || 0) +
+            "% · retests " +
+            (v.retests || 0),
+          "Подтверждение: " + (v.confirmation || "закрытая свеча"),
+          "Инвалидация: " + (v.invalidation || "по правилам структуры"),
+        ].join("\n");
+        tooltip.style.left = Math.max(0, Math.min(w - 260, x + 12)) + "px";
+        tooltip.style.top = Math.max(0, Math.min(h - 150, y + 12)) + "px";
+      }
+    });
+    main.addEventListener("pointerleave", () => {
+      tooltip.hidden = true;
+    });
     function setStructures(events = []) {
       lastStructures = events;
-      structureLines.forEach((l) => candleSeries.removePriceLine(l));
-      structureLines = [];
-      const visible = events.slice(-35);
-      for (const e of visible) {
-        for (const price of [...new Set([e.low, e.high])])
-          if (Number.isFinite(price) && price > 0)
-            structureLines.push(
-              candleSeries.createPriceLine({
-                price,
-                color:
-                  e.direction === "bull"
-                    ? alpha(colors.up, 0.55)
-                    : e.direction === "bear"
-                      ? alpha(colors.down, 0.55)
-                      : alpha(colors.accent, 0.55),
-                lineWidth: 1,
-                lineStyle: 2,
-                axisLabelVisible: false,
-                title: e.type,
-              }),
-            );
-      }
-      const markers = new Map();
-      for (const e of visible)
-        if (candles.some((c) => c.time === e.time))
-          markers.set(e.time, {
-            time: e.time,
-            position: e.direction === "bull" ? "belowBar" : "aboveBar",
-            color: e.direction === "bull" ? colors.up : colors.accent,
-            shape: e.direction === "bull" ? "arrowUp" : "arrowDown",
-            text: e.type,
-          });
-      candleSeries.setMarkers(
-        [...markers.values()].sort((a, b) => a.time - b.time),
-      );
+      scheduleSMC();
     }
     const onThemeChange = () => {
       if (destroyed) return;
@@ -521,6 +835,24 @@
     window.addEventListener("mp:toolthemechange", onThemeChange);
     return {
       setStructures,
+      structureStyle(options) {
+        smcStyle = { ...smcStyle, ...options };
+        scheduleSMC();
+      },
+      onClick(cb) {
+        const fn = (p) => {
+          if (p.point && typeof p.time === "number")
+            cb({ time: p.time, price: series().coordinateToPrice(p.point.y) });
+        };
+        chart.subscribeClick(fn);
+        return () => chart.unsubscribeClick(fn);
+      },
+      screenshot() {
+        const result = chart.takeScreenshot(),
+          g = result.getContext("2d");
+        g.drawImage(overlay, 0, 0, result.width, result.height);
+        return result.toDataURL("image/png");
+      },
       syncRange(range) {
         if (range && candles.length) chart.timeScale().setVisibleRange(range);
       },
@@ -543,6 +875,7 @@
       setTool(next) {
         tool = next;
         draft = [];
+        editPoint = null;
         main.style.cursor = next === "cursor" ? "crosshair" : "cell";
         chart.applyOptions({
           handleScroll: {
@@ -552,8 +885,20 @@
           },
         });
       },
+      magnet(value) {
+        magnet = !!value;
+      },
       undo() {
-        drawings.pop();
+        futureDrawings.push(JSON.stringify(drawings));
+        if (pastDrawings.length) drawings = JSON.parse(pastDrawings.pop());
+        else drawings.pop();
+        draw();
+        changed();
+      },
+      redo() {
+        if (!futureDrawings.length) return;
+        pastDrawings.push(JSON.stringify(drawings));
+        drawings = JSON.parse(futureDrawings.pop());
         draw();
         changed();
       },
@@ -564,6 +909,8 @@
         destroyed = true;
         window.removeEventListener("mp:toolthemechange", onThemeChange);
         ro.disconnect();
+        smcResize.disconnect();
+        if (smcFrame) cancelAnimationFrame(smcFrame);
         panes.forEach((p) => p.chart.remove());
         chart.remove();
         host.replaceChildren();

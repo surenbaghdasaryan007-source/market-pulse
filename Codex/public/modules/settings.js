@@ -1,57 +1,169 @@
 import { content, store, esc } from "/workbench.js";
+import { download } from "./pro-shared.js";
 export async function mount() {
-  const widgets = [
-    ["radar", "Market Radar"],
-    ["structure", "Smart Money"],
-    ["liquidations", "Liquidations"],
-    ["whales", "Whale Tracker"],
-    ["arbitrage", "Арбитраж"],
-    ["journal", "Журнал"],
-  ];
-  let layout = store.get(
-      "home-widgets",
-      widgets.map((x) => x[0]),
-    ),
-    hidden = store.get("hidden-widgets", []);
-  content.innerHTML =
-    '<section class="tool-panel"><h2>Главная страница</h2><p class="tool-note">Порядок компактных виджетов сохраняется в браузере. Графики и фирменный стиль не изменяются.</p><div id="widgetSettings"></div></section><section class="tool-panel"><h2>Локальные данные</h2><p class="tool-note">Настройки, избранное, уведомления и списки кошельков сохраняются в localStorage; журнал и скриншоты — в IndexedDB. Сервер не хранит личные данные. Экспорт журнала доступен в его разделе.</p><button id="resetTablePrefs">Сбросить настройки таблиц</button><button id="clearRecent">Очистить историю активов</button><p id="settingsStatus" class="tool-status"></p></section><section class="tool-panel"><h2>Покрытие источников</h2><p class="tool-note">Kraken/Binance/Bybit — spot OHLCV и сделки; Hyperliquid — perpetual USDC, позиции публичных адресов и OI/funding. OKX и Binance/Bybit perpetual — стаканы и funding для сравнения. Прямые ликвидации — Bybit linear, 5 активов. Официальные API могут ограничиваться по IP/региону. LIVE — WebSocket; REST — снимок; STALE — последняя сохранённая информация при потере связи; OFFLINE — нет доступных актуальных данных.</p><p class="tool-note">Бесплатный Render засыпает без трафика и очищает RAM после перезапуска. История стакана/ликвидаций ограничена и начинается с первого подписчика; круглосуточного сборщика и серверной базы нет.</p></section>';
-  const render = () => {
-    document.querySelector("#widgetSettings").innerHTML = layout
-      .map(
-        (id, i) =>
-          `<div class="tool-toolbar"><label><input data-visible="${id}" type="checkbox" ${hidden.includes(id) ? "" : "checked"}>${esc(widgets.find((w) => w[0] === id)?.[1] || id)}</label><button data-up="${i}" ${i === 0 ? "disabled" : ""}>↑</button><button data-down="${i}" ${i === layout.length - 1 ? "disabled" : ""}>↓</button></div>`,
-      )
-      .join("");
-    document.querySelectorAll("[data-visible]").forEach(
-      (el) =>
-        (el.onchange = () => {
-          hidden = el.checked
-            ? hidden.filter((x) => x !== el.dataset.visible)
-            : [...new Set([...hidden, el.dataset.visible])];
-          store.set("hidden-widgets", hidden);
-        }),
-    );
-    document.querySelectorAll("[data-up],[data-down]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          const i = +(b.dataset.up ?? b.dataset.down),
-            j = b.dataset.up !== undefined ? i - 1 : i + 1;
-          [layout[i], layout[j]] = [layout[j], layout[i]];
-          store.set("home-widgets", layout);
-          render();
-        }),
-    );
+  content.innerHTML = `<section class="tool-panel"><h2>Рабочее пространство</h2><p>Расположение виджетов настраивается в <a href="/workspace">Custom Workspace</a>. Главная страница сохраняет текущий дизайн.</p><label>Плотность аналитических таблиц <select id="density"><option value="comfortable">Обычная</option><option value="compact">Компактная</option></select></label><button id="resetTablePrefs">Сбросить настройки таблиц</button><button id="clearRecent">Очистить историю активов</button></section><section class="tool-panel"><h2>Горячие клавиши</h2><p class="tool-note">Ctrl/Cmd+K — существующий Command Center. Дополнительные клавиши: только одиночные латинские буквы без Ctrl/Alt/Shift; не работают в полях ввода и открытых диалогах.</p><form id="hotkeyForm" class="tool-toolbar"><label>Клавиша <input id="key" pattern="[a-zA-Z]" maxlength="1" required></label><label>Раздел <select id="keyRoute">${MPNav.items
+    .filter((i) => !i[2].includes("#") && !i[2].includes("?"))
+    .map((i) => `<option value="${i[2]}">${esc(i[1])}</option>`)
+    .join(
+      "",
+    )}</select></label><button>Назначить</button><button id="clearKeys" type="button">Сбросить клавиши</button></form><p id="keys"></p></section><section class="tool-panel"><h2>Переносимые настройки</h2><p class="tool-note">JSON содержит ваши локальные настройки и списки. Храните файл конфиденциально. Торговый журнал и скриншоты экспортируются отдельно в разделе журнала. Аккаунта и облачной синхронизации нет.</p><button id="backup">Экспорт настроек</button><label>Импорт JSON <input id="restore" type="file" accept="application/json"></label><p id="settingsStatus" class="tool-status"></p></section><section class="tool-panel"><h2>Приложение и источники</h2><button id="update">Проверить обновление приложения</button><p>На Android/Chrome используйте меню браузера → Установить приложение. Офлайн доступна информационная страница; котировки и API не кэшируются как Live.</p><p><a href="/data-health">Data Health Center</a> показывает реальные подключённые потоки. Free Render засыпает без трафика, история RAM теряется при перезапуске. Не является круглосуточным сборщиком.</p></section><details class="tool-panel"><summary>Последние команды</summary><ol>${store
+    .get("command-history", [])
+    .map((x) => `<li>${esc(x)}</li>`)
+    .join("")}</ol></details>`;
+  const el = (s) => content.querySelector(s),
+    message = (t) => (el("#settingsStatus").textContent = t);
+  el("#density").value = store.get("density", "comfortable");
+  el("#density").onchange = (e) => {
+    store.set("density", e.target.value);
+    document.body.dataset.density = e.target.value;
   };
-  render();
-  document.querySelector("#resetTablePrefs").onclick = () => {
-    for (const k of Object.keys(localStorage))
-      if (k.startsWith("mp-table-")) localStorage.removeItem(k);
-    document.querySelector("#settingsStatus").textContent =
-      "Настройки таблиц сброшены";
+  function keys() {
+    el("#keys").textContent =
+      Object.entries(store.get("hotkeys", {}))
+        .map(([key, route]) => key + " → " + route)
+        .join(" · ") || "Не назначены";
+  }
+  keys();
+  el("#hotkeyForm").onsubmit = (e) => {
+    e.preventDefault();
+    store.set("hotkeys", {
+      ...store.get("hotkeys", {}),
+      [el("#key").value.toLowerCase()]: el("#keyRoute").value,
+    });
+    keys();
   };
-  document.querySelector("#clearRecent").onclick = () => {
+  el("#clearKeys").onclick = () => {
+    store.set("hotkeys", {});
+    keys();
+  };
+  el("#resetTablePrefs").onclick = () => {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith("mp-table-"))
+      .forEach((k) => localStorage.removeItem(k));
+    message("Настройки таблиц сброшены");
+  };
+  el("#clearRecent").onclick = () => {
     localStorage.removeItem("mp-recent-assets");
-    document.querySelector("#settingsStatus").textContent =
-      "История активов очищена";
+    message("История очищена");
+  };
+  const allowed =
+    /^mp-(density|hotkeys|terminal|context|chart-structures|smc-display|structure-rules|workspaces|workspace-active|watchlists|favorite-assets|favorites|pinned-sections|restored-categories|risk-calculator|risk-limits|radar-rules|radar-filters|table-[a-zA-Z0-9_-]+)$/;
+  el("#backup").onclick = () =>
+    download("market-pulse-settings.json", {
+      version: 1,
+      settings: Object.fromEntries(
+        Object.keys(localStorage)
+          .filter((k) => allowed.test(k))
+          .map((k) => [k, localStorage.getItem(k)]),
+      ),
+    });
+  el("#restore").onchange = async (e) => {
+    try {
+      const f = e.target.files[0];
+      if (!f || f.size > 1000000) throw new Error("Лимит 1МБ");
+      const d = JSON.parse(await f.text());
+      if (
+        d.version !== 1 ||
+        !d.settings ||
+        typeof d.settings !== "object" ||
+        Array.isArray(d.settings)
+      )
+        throw new Error("Неверный формат");
+      const entries = Object.entries(d.settings);
+      for (const [k, v] of entries) {
+        if (!allowed.test(k) || typeof v !== "string")
+          throw new Error("Недопустимый ключ");
+        const parsed = JSON.parse(v);
+        const key = k.slice(3),
+          arrayKeys = [
+            "chart-structures",
+            "favorite-assets",
+            "favorites",
+            "pinned-sections",
+            "restored-categories",
+          ];
+        if (
+          arrayKeys.includes(key) &&
+          (!Array.isArray(parsed) ||
+            parsed.length > 100 ||
+            parsed.some((x) => typeof x !== "string" || x.length > 100))
+        )
+          throw new Error("Неверный список: " + key);
+        if (key === "density" && !["compact", "comfortable"].includes(parsed))
+          throw new Error("Неверная плотность");
+        if (
+          key === "workspace-active" &&
+          (!Number.isInteger(parsed) || parsed < 0 || parsed > 11)
+        )
+          throw new Error("Неверное пространство");
+        if (
+          ["workspaces", "watchlists"].includes(key) &&
+          (!Array.isArray(parsed) ||
+            !parsed.length ||
+            parsed.length > 20 ||
+            parsed.some(
+              (x) =>
+                !x ||
+                typeof x.name !== "string" ||
+                x.name.length > 60 ||
+                !Array.isArray(x[key === "workspaces" ? "widgets" : "assets"]),
+            ))
+        )
+          throw new Error("Неверная конфигурация " + key);
+        if (
+          ![
+            ...arrayKeys,
+            "density",
+            "workspace-active",
+            "workspaces",
+            "watchlists",
+          ].includes(key) &&
+          (typeof parsed !== "object" || Array.isArray(parsed) || !parsed)
+        )
+          throw new Error("Ожидался объект " + key);
+        if (
+          key === "hotkeys" &&
+          Object.entries(parsed).some(
+            ([hotkey, route]) =>
+              !/^[a-z]$/.test(hotkey) ||
+              !MPNav.items.some((i) => i[2] === route),
+          )
+        )
+          throw new Error("Неверные горячие клавиши");
+        if (
+          key === "terminal" &&
+          parsed.indicators !== undefined &&
+          (!Array.isArray(parsed.indicators) ||
+            parsed.indicators.some(
+              (x) => !["EMA", "SMA", "RSI", "MACD", "VWAP"].includes(x),
+            ))
+        )
+          throw new Error("Неверные индикаторы");
+        if (
+          parsed === null ||
+          (typeof parsed === "string" && parsed.length > 1000)
+        )
+          throw new Error("Неверное значение");
+      }
+      for (const [k, v] of entries) localStorage.setItem(k, v);
+      message("Импортировано. Перезагрузите страницу для применения.");
+    } catch (e) {
+      message(e.message);
+    }
+  };
+  el("#update").onclick = async () => {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (!reg) return message("Service Worker недоступен");
+      await reg.update();
+      if (reg.waiting) {
+        reg.waiting.postMessage({ type: "ACTIVATE" });
+        message(
+          "Обновление готово. Перезагрузите страницу после сохранения работы.",
+        );
+      } else message("Установлена актуальная версия");
+    } catch (e) {
+      message(e.message);
+    }
   };
 }

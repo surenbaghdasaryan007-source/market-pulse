@@ -23,7 +23,10 @@ export const store = {
     localStorage.setItem("mp-" + k, JSON.stringify(v));
   },
 };
-export const ctx = MPNav.context(location.search);
+const contextQuery = new URLSearchParams(store.get("context", {}));
+for (const [key, value] of new URLSearchParams(location.search))
+  contextQuery.set(key, value);
+export const ctx = MPNav.context(contextQuery);
 store.set("context", ctx);
 export const content = $("#toolContent");
 export const status = (s) => `<p class="tool-status">${esc(s)}</p>`;
@@ -45,15 +48,22 @@ export async function api(path, options) {
 export function error(e) {
   content.innerHTML = `<p class="tool-error">${esc(e.message)}. <button onclick="location.reload()">Повторить</button></p>`;
 }
-export async function script(src) {
-  if (document.querySelector(`script[src="${src}"]`)) return;
-  await new Promise((resolve, reject) => {
+const scriptLoads = new Map();
+export function script(src) {
+  if (scriptLoads.has(src)) return scriptLoads.get(src);
+  const task = new Promise((resolve, reject) => {
     const s = document.createElement("script");
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error("Не удалось загрузить " + src));
+    s.onerror = () => {
+      scriptLoads.delete(src);
+      s.remove();
+      reject(new Error("Не удалось загрузить " + src));
+    };
     document.head.append(s);
   });
+  scriptLoads.set(src, task);
+  return task;
 }
 export function actions(asset = ctx.asset) {
   return (
@@ -64,6 +74,8 @@ export function actions(asset = ctx.asset) {
       ["/structure", "Структура"],
       ["/#derivativesSection", "Деривативы"],
       ["/alerts", "Уведомление"],
+      ["/risk", "Риск"],
+      ["/watchlists", "Watchlist"],
       ["/intelligence", "AI-анализ"],
     ]
       .map(
@@ -132,3 +144,7 @@ async function boot() {
   }
 }
 boot();
+
+addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});

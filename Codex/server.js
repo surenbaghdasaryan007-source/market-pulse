@@ -309,9 +309,10 @@ function readBody(req, limit = 65536) {
   });
 }
 const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
-  '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
+  '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
 routes['/charts'] = 'charts.html';
+for(const route of ['data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
@@ -359,8 +360,10 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(req, res, 405, {error:'Метод не поддерживается'});
       try {
         if (p === '/api/lab/stream') return hub.sse(req, res, url);
+        if (p === '/api/lab/stream-batch') return hub.sseBatch(req,res,url);
         let data;
-        if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
+        if (p === '/api/lab/health') data = hub.health();
+        else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
         else if (p === '/api/lab/telegram') data = await require('./telegram').deliver(req);
         else if (p === '/api/lab/arbitrage') data = await require('./arbitrage-data').comparisons(url.searchParams.get('asset') || 'BTC');
         else if (p === '/api/lab/whale-candidates') {

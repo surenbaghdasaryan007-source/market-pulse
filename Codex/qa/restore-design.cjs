@@ -132,7 +132,7 @@ const fs = require("node:fs/promises");
           "/liquidity",
           "/news",
         ]) {
-      const r = await p.goto(base + route);
+      const r = await p.goto(base + route,{waitUntil:"domcontentloaded"});
       assert.equal(r.status(), 200);
       await p.waitForSelector(".restored-category", { state: "attached" });
       await p.waitForTimeout(800);
