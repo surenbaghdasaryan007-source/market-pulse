@@ -27,3 +27,22 @@ test("official schedule verifier fails closed when allocation or vesting rule ch
   a(!c.verified(reference.replace("1/120", "1/100")));
   a(!c.verified(reference.replace("5,000,000 APT 134", "6,000,000 APT 134")));
 });
+test("temporary upstream block uses dated STALE evidence, changed content never falls back", () => {
+  const { selectPlan } = require("../unlocks-plan"),
+    snapshot = require("../data/aptos-vesting-source.json"),
+    now = Date.parse(snapshot.capturedAt) + 1000,
+    blocked = selectPlan(
+      { status: "rejected", reason: new Error("HTTP 429") },
+      now,
+    );
+  a.equal(blocked.status, "STALE");
+  a.equal(blocked.verifiedAt, Date.parse(snapshot.capturedAt));
+  a.throws(
+    () => selectPlan({ status: "fulfilled", value: "changed document" }, now),
+    /SOURCE_CHANGED/,
+  );
+  a.throws(
+    () => selectPlan({ status: "rejected" }, now + 31 * 86400000),
+    /старше/,
+  );
+});

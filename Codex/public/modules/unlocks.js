@@ -49,8 +49,10 @@ export async function mount() {
       ),
     );
     el("#unlockStatus").textContent =
-      "REST · расписание проверено " +
+      data.status +
+      " · расписание проверено " +
       new Date(data.time).toLocaleString() +
+      (data.sourceIssue ? " · проверенная копия / " + data.sourceIssue : "") +
       " · рыночные поля: " +
       data.marketStatus +
       (data.marketUpdatedAt
