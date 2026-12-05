@@ -264,12 +264,6 @@
     const base = state.symbol.replace(/(USDT|USD)$/, "");
     state.symbol = base + (state.exchange === "kraken" ? "USD" : "USDT");
   }
-  const mobileQuery = window.matchMedia("(max-width:700px)");
-  const adaptTools = () => {
-    $("#chartToolsDetails").open = !mobileQuery.matches;
-  };
-  mobileQuery.addEventListener("change", adaptTools);
-  adaptTools();
   normalize();
   if (state.exchange === "bingx") state.engine = "tradingview";
   function save() {
@@ -348,10 +342,10 @@
   drawingExtra.className = "tool-toolbar";
   drawingExtra.innerHTML =
     '<button data-tool="vertical">Вертикаль</button><button data-tool="ray">Луч</button><button data-tool="rectangle">Зона</button><button data-tool="fibonacci">Fibonacci</button><button data-tool="edit">Редактировать точки</button><button id="drawingRedo">Redo</button><label><input id="drawingMagnet" type="checkbox">Magnet OHLC</label>';
-  $("#pulseTools").append(drawingExtra);
+  $("#chartToolsDetails .analysis-controls").append(drawingExtra);
   $("#drawingRedo").onclick = () => engine?.redo();
   $("#drawingMagnet").onchange = (e) => engine?.magnet(e.target.checked);
-  $("#pulseTools").append(extra);
+  $("#chartToolsDetails .analysis-controls").append(extra);
   extra.querySelectorAll("[data-risk]").forEach(
     (b) =>
       (b.onclick = () => {
