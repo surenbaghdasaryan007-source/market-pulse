@@ -35,6 +35,16 @@ function summary(rows) {
       .map((t) => ({ time: t.time, price: t.price, volume: t.price * t.size })),
   };
 }
+function validBook(s) {
+  if (!s || !Number.isFinite(s.time) || s.time <= 0 ||
+      !Array.isArray(s.bids) || !Array.isArray(s.asks) ||
+      !s.bids.length || !s.asks.length) return false;
+  const validSide = (rows, descending) => rows.every((r, i) =>
+    Number.isFinite(r.price) && r.price > 0 && Number.isFinite(r.size) &&
+    r.size > 0 && (!i || (descending ? rows[i-1].price > r.price : rows[i-1].price < r.price)));
+  return validSide(s.bids, true) && validSide(s.asks, false) &&
+    s.bids[0].price < s.asks[0].price;
+}
 function createDetector(market, publish) {
   const seen = new Set(),
     recentIds = [],
@@ -47,7 +57,10 @@ function createDetector(market, publish) {
     previousBook = null,
     levels = new Map(),
     drops = 0,
-    received = 0;
+    received = 0,
+    bookUpdates = 0,
+    bookDrops = 0,
+    lastBookTime = null;
   const bucketMs = 5000;
   function event(type, side, s, score, reason, key = "", period = 15000) {
     const k = type + ":" + side + ":" + key,
@@ -352,14 +365,20 @@ function createDetector(market, publish) {
     return true;
   }
   function book(s) {
-    if (
-      !s ||
-      !s.bids.length ||
-      !s.asks.length ||
-      !(s.time > 0) ||
-      (previousBook && s.time <= previousBook.time)
-    )
-      return;
+    if (!validBook(s)) {
+      bookDrops++;
+      levels.clear();
+      bookSince = 0;
+      previousBook = null;
+      lastBookTime = null;
+      return false;
+    }
+    if (previousBook && s.time <= previousBook.time) {
+      bookDrops++;
+      return false;
+    }
+    bookUpdates++;
+    lastBookTime = s.time;
     if (!bookSince) bookSince = s.time;
     const next = new Map();
     for (const [bookSide, rows] of [
@@ -486,6 +505,7 @@ function createDetector(market, publish) {
       }
     levels = next;
     previousBook = s;
+    return true;
   }
   function gap() {
     groups.clear();
@@ -495,9 +515,10 @@ function createDetector(market, publish) {
     bookSince = 0;
     current = null;
     previousBook = null;
+    lastBookTime = null;
     lastTime = 0;
   }
-  return { trade, book, gap, stats: () => ({ received, drops }) };
+  return { trade, book, gap, stats: () => ({ received, drops, bookUpdates, bookDrops, lastBookTime }) };
 }
 function status(e, now, online) {
   if (!online) return "DATA UNAVAILABLE";
@@ -508,4 +529,4 @@ function status(e, now, online) {
       ? "PAUSED"
       : "INACTIVE";
 }
-module.exports = { createDetector, status, summary };
+module.exports = { createDetector, status, summary, validBook };
