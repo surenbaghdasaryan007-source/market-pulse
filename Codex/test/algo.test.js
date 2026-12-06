@@ -204,3 +204,21 @@ test("MEXC spot protobuf requires a public trade id and bounded wire framing", (
   });
   assert.throws(() => decode(frame.subarray(0, -1)));
 });
+
+test("liquid reference prefers observed turnover over extreme thin-market range", () => {
+  const { liquidReference } = require("../exchanges/radar");
+  const markets = [
+    {raw:"BTCUSD",quote:"USD",multiplier:1},
+    {raw:"THINUSD",quote:"USD",multiplier:1},
+    {raw:"UNKNOWNUSD",quote:"USD",multiplier:null},
+    {raw:"ALTETH",quote:"ETH",multiplier:1},
+  ];
+  const v = {markets:{rows:new Map(markets.map(m=>[m.raw,m]))},quotes:{rows:new Map([
+    ["BTCUSD",{volume:5000000,rangePct:2}],
+    ["THINUSD",{volume:100,rangePct:100}],
+    ["UNKNOWNUSD",{volume:100000000}],
+    ["ALTETH",{volume:100000000}],
+  ])}};
+  assert.equal(liquidReference(v).raw,"BTCUSD");
+  assert.equal(liquidReference({...v,quotes:{rows:new Map()}}),null);
+});
