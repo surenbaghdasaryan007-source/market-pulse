@@ -27,7 +27,14 @@ function exchangeTimestamp(value) {
   const fraction = String(value).match(/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/i)?.[1] || "";
   return ms + Number("0." + (fraction.slice(3) || "0"));
 }
-function connect(key, markets, callbacks) {
+// BingX spot limited depth is a complete top-N snapshot with exchange time.
+function bingxSpotDepth(d) {
+  const match = typeof d?.dataType === "string" && d.dataType.match(/^([^@]+)@depth10$/);
+  if (!match || !Array.isArray(d.data?.bids) || !Array.isArray(d.data?.asks) ||
+      !Number.isFinite(Number(d.data.T)) || Number(d.data.T) <= 0) return null;
+  return { symbol: match[1], bids: d.data.bids, asks: d.data.asks, time: Number(d.data.T) };
+}
+function connect(key, markets, callbacks, Socket = WebSocket) {
   const [venue, type] = key.split(":"),
     symbols = new Map(
       markets.map((m) => [
@@ -75,7 +82,7 @@ function connect(key, markets, callbacks) {
     if (closed) return;
     builders.clear();
     seq.clear();
-    socket = new WebSocket(urls[key]);
+    socket = new Socket(urls[key]);
     socket.binaryType = "arraybuffer";
     const ws = socket,
       send = (x) => ws.send(typeof x === "string" ? x : JSON.stringify(x));
@@ -106,8 +113,11 @@ function connect(key, markets, callbacks) {
           id: 1,
         });
       if (venue === "bingx")
-        for (const symbol of ids)
-          send({ id: symbol, reqType: "sub", dataType: symbol + "@trade" });
+        for (const symbol of ids) {
+          send({ id: symbol + "-trade", reqType: "sub", dataType: symbol + "@trade" });
+          if (type === "spot")
+            send({ id: symbol + "-depth", reqType: "sub", dataType: symbol + "@depth10" });
+        }
       if (venue === "mexc" && type === "spot")
         send({
           method: "SUBSCRIPTION",
@@ -217,6 +227,10 @@ function connect(key, markets, callbacks) {
                 time: exchangeTimestamp(part.timestamp),
               });
           }
+        if (venue === "bingx" && type === "spot") {
+          const depth = bingxSpotDepth(d);
+          if (depth) book(depth.symbol, depth.bids, depth.asks, depth.time);
+        }
         if (venue === "bingx" && d.dataType?.endsWith("@trade") && d.data)
           for (const t of [].concat(d.data))
             trade(t.s, t.t, t.p, t.q, t.m ? "sell" : "buy", t.T);
@@ -332,4 +346,4 @@ function connect(key, markets, callbacks) {
     if (socket?.readyState < 2) socket.close();
   };
 }
-module.exports = { urls, connect, exchangeTimestamp };
+module.exports = { urls, connect, exchangeTimestamp, bingxSpotDepth };

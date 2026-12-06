@@ -282,3 +282,33 @@ test("Kraken exchange timestamps retain fractional milliseconds and distinct boo
   assert.equal(d.stats().bookOutOfOrder,1);
   assert.equal(d.stats().bookInvalid,1);
 });
+
+test("BingX spot subscribes to trades and timestamped depth, routes compressed snapshots by exact symbol", () => {
+  const {connect,bingxSpotDepth}=require("../exchanges/streams");
+  const {gzipSync}=require("node:zlib");
+  let socket;
+  class FakeSocket {
+    constructor(){ socket=this; this.readyState=1; this.sent=[]; }
+    send(value){this.sent.push(JSON.parse(value));}
+    close(){this.readyState=3;this.onclose?.();}
+  }
+  const books=[],trades=[],issues=[];
+  const market={raw:"BTC-USDT",base:"BTC",quote:"USDT",multiplier:1};
+  const stop=connect("bingx:spot",[market],{book:(m,b)=>books.push({m,b}),trade:(m,t)=>trades.push(t),issue:e=>issues.push(e),gap:()=>{}},FakeSocket);
+  try {
+    socket.onopen();
+    assert.deepEqual(socket.sent.map(s=>s.dataType),["BTC-USDT@trade","BTC-USDT@depth10"]);
+    const packet={dataType:"BTC-USDT@depth10",data:{T:1700000000000,bids:[["100","2"]],asks:[["101","3"]]}};
+    socket.onmessage({data:gzipSync(JSON.stringify(packet))});
+    assert.equal(books.length,1);
+    assert.equal(books[0].m,market);
+    assert.deepEqual(books[0].b,{time:1700000000000,bids:[{price:100,size:2}],asks:[{price:101,size:3}]});
+    socket.onmessage({data:JSON.stringify({...packet,dataType:"ETH-USDT@depth10"})});
+    assert.equal(books.length,1);
+    assert.equal(bingxSpotDepth({...packet,data:{...packet.data,T:undefined}}),null);
+    assert.equal(bingxSpotDepth({...packet,dataType:"BTC-USDT@incrDepth"}),null);
+    socket.onmessage({data:JSON.stringify({dataType:"BTC-USDT@trade",data:[{s:"BTC-USDT",t:"42",p:"100",q:"2",m:false,T:1700000000001}]})});
+    assert.equal(trades.length,1);
+    assert.deepEqual(issues,[]);
+  } finally {stop();}
+});
