@@ -463,8 +463,11 @@ export async function mount() {
           ),
       );
       const depthSamples = d.instruments.reduce((sum, instrument) => sum + (instrument.bookSamples || 0), 0);
+      const activeL2 = d.instruments.filter(m=>m.lastBookTime>0&&d.at-m.lastBookTime<15000);
+      const pickedL2=activeL2.find(m=>m.raw===priority);
       $("arNote").textContent =
         "Наблюдаемые паттерны потока. Оценка 0–100 отражает выраженность. Объём и CVD относятся к окну наблюдения. Пауза означает отсутствие новых признаков. Коллектор работает при открытом разделе, история до 1 часа в RAM. " +
+        (activeL2.length ? "L2: " + activeL2.length + " активных стаканов"+(pickedL2 ? " · "+pickedL2.raw+": "+pickedL2.bookUpdates+" обновлений":"")+". " : "") +
         (depthSamples ? "Снимки L2 без точного времени стакана: " + depthSamples + " (не используются для Iceberg). " : "") +
         (d.instruments.length
           ? "Инструменты: " +

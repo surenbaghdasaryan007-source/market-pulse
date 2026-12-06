@@ -1,5 +1,6 @@
 "use strict";
 const { createKrakenBook, parseKraken } = require("../public/orderbook-stream");
+const { createGateBook, symbolFromTopic } = require("./gate-orderbook");
 const { unzipSync } = require("node:zlib");
 const urls = {
   "bingx:spot": "wss://open-api-ws.bingx.com/market",
@@ -64,7 +65,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
     attempt = 0,
     lastMessage = 0;
   const builders = new Map(),
-    seq = new Map();
+    seq = new Map(), gateBuilders = new Map();
   function trade(symbol, id, price, size, side, time, aggregated = false) {
     const m = symbols.get(symbol);
     if (!m || (!id && id !== 0) || !(m.multiplier > 0)) return;
@@ -96,8 +97,11 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
   function open() {
     if (closed) return;
     builders.clear();
+    gateBuilders.clear();
     seq.clear();
-    socket = new Socket(urls[key]);
+    socket = key === "gate:perp"
+      ? new Socket(urls[key],{headers:{"X-Gate-Size-Decimal":"1",timeUnit:"microsecond"}})
+      : new Socket(urls[key]);
     socket.binaryType = "arraybuffer";
     const ws = socket,
       send = (x) => ws.send(typeof x === "string" ? x : JSON.stringify(x));
@@ -178,6 +182,11 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
           event: "subscribe",
           payload: ids,
         });
+      if (key === "gate:perp")
+        send({
+          time: Math.floor(Date.now()/1000),channel:"futures.obu",
+          event:"subscribe",payload:ids.map(symbol=>"ob."+symbol+".50"),
+        });
       if (venue === "hyperliquid")
         for (const coin of ids)
           for (const channel of ["trades", "l2Book"])
@@ -201,7 +210,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
       heartbeat.unref?.();
     };
     ws.onmessage = ({ data: raw }) => {
-      if (closed) return;
+      if (closed || ws !== socket || ws.readyState !== 1) return;
       lastMessage = Date.now();
       try {
         if (venue === "bingx" && typeof raw !== "string")
@@ -306,7 +315,17 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
                 Number(t.count) > 1,
               );
           }
-        if (venue === "gate" && d.event === "update")
+        if (key === "gate:perp" && d.channel === "futures.obu" && d.event === "update") {
+          const packet=d.result, symbol=symbolFromTopic(packet?.s);
+          if(symbols.has(symbol)){
+            if(!gateBuilders.has(symbol))gateBuilders.set(symbol,createGateBook());
+            const b=gateBuilders.get(symbol).apply(packet);
+            if(b.status==="resync")throw Error(b.reason);
+            if(b.status==="book")book(symbol,b.bids,b.asks,b.time,b.sequence);
+          }
+        }
+        if (venue === "gate" && d.event === "update" &&
+            d.channel === (type === "spot" ? "spot.trades" : "futures.trades"))
           for (const t of [].concat(d.result || [])) {
             const spot = type === "spot";
             trade(
@@ -315,7 +334,9 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
               t.price,
               spot ? t.amount : Math.abs(t.size),
               spot ? t.side : t.size > 0 ? "buy" : "sell",
-              require("./tape").milliseconds(t.create_time_ms ?? t.create_time),
+              !spot && Number.isSafeInteger(Number(t.create_time_us)) && Number(t.create_time_us)>0
+                ? Number(t.create_time_us)/1000
+                : require("./tape").milliseconds(t.create_time_ms ?? t.create_time),
             );
           }
         if (venue === "hyperliquid" && d.channel === "trades")
