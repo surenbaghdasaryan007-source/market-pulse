@@ -2,7 +2,7 @@
 (function () {
   const query=new URLSearchParams(location.search);
   const exact=MPNav.pair(query.get("venue"),query.get("product"));
-  let frequency=exact ? 10000 : 2000;
+  const liveStep=exact ? 10000 : 2000;
   const parent =
     document.querySelector(".liquidity-grid") ||
     document.querySelector(".book-layout") ||
@@ -14,7 +14,7 @@
   panel.className = "card liquidity-history restored-history";
   panel.id = "historicalHeatmap";
   panel.innerHTML =
-    '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. История начинается при первом подписчике; после сна или перезапуска Render теряется. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
+    '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. «Сейчас» хранит наблюдения в памяти. Вкладка «История 6ч» показывает отдельный фоновый архив для поддерживаемых пар. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
   const choose=document.createElement("button");
   choose.type="button";choose.className="btn ghost";choose.dataset.marketPicker="";
   if (!exact) choose.dataset.marketVenue="kraken:spot";
@@ -33,13 +33,83 @@
   const canvas = panel.querySelector("canvas"),
     g = canvas.getContext("2d");
   const field = (id) => panel.querySelector("#" + id);
-  let info = null;
-  function draw() {
-    const width = canvas.clientWidth || 600,
-      height = 430;
-    canvas.width = width * devicePixelRatio;
-    canvas.height = height * devicePixelRatio;
-    g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const modes=document.createElement("div");
+  modes.className="tool-toolbar";
+  modes.innerHTML='<button id="heatArchive" class="btn ghost" type="button" aria-pressed="false">История 6ч</button><button id="heatNow" class="btn ghost" type="button" aria-pressed="true">Сейчас</button><span id="heatArchiveInfo" class="tool-note" role="status"></span>';
+  panel.querySelector("#heatStatus").before(modes);
+  const archiveBtn=field("heatArchive"), liveBtn=field("heatNow"), archiveInfo=field("heatArchiveInfo");
+  let previous=null, mode="live", preferred=null, archiveGeneration=0, archiveTimer=0, drawFrame=0, resumeArchive=null;
+  function scheduleDraw() {
+    if (drawFrame || document.hidden) return;
+    drawFrame=requestAnimationFrame(()=>{
+      drawFrame=0;
+      renderCanvas();
+    });
+  }
+  function visibleRows() {return mode==="archive" ? previous?.rows || [] : rows;}
+  function updateBounds() {
+    const offset=field("heatOffset");
+    offset.max=Math.max(0,visibleRows().length-1);
+    if(+offset.value>+offset.max) offset.value=offset.max;
+  }
+  function activate(value) {
+    if(value==="archive"&&!previous?.rows.length)return;
+    if(mode!==value) field("heatOffset").value=0;
+    mode=value;
+    archiveBtn.setAttribute("aria-pressed",String(mode==="archive"));
+    liveBtn.setAttribute("aria-pressed",String(mode==="live"));
+    field("heatStatus").hidden=mode==="archive";
+    field("heatEvents").hidden=mode==="archive";
+    updateBounds();
+    scheduleDraw();
+  }
+  archiveBtn.onclick=()=>{preferred="archive";activate("archive");};
+  liveBtn.onclick=()=>{preferred="live";activate("live");};
+  function loadArchive(params) {
+    clearTimeout(archiveTimer);
+    const key=++archiveGeneration;
+    previous=null;
+    preferred=null;
+    archiveBtn.disabled=true;
+    activate("live");
+    archiveInfo.textContent="Проверяем архив…";
+    let busy=false;
+    async function refresh() {
+      if(document.hidden||key!==archiveGeneration||busy)return;
+      busy=true;
+      try{
+        const r=await fetch("/api/lab/depth-archive?"+new URLSearchParams(params),{signal:AbortSignal.timeout(8000)});
+        if(!r.ok)throw Error("archive");
+        const d=await r.json();
+        if(key!==archiveGeneration)return;
+        previous=d;
+        archiveBtn.disabled=!d.rows.length;
+        if(d.rows.length){
+          const time=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+          archiveInfo.textContent="Архив: "+d.rows.length+" снимков · "+time(d.rows[0].time)+"–"+time(d.rows.at(-1).time)+". Пропуски не заполняются.";
+          if(preferred!=="live")activate("archive");
+        }else{
+          activate("live");
+          archiveInfo.textContent=d.status==="not_collected" ? "Эта пара пока не собирается в фоне." :
+            d.status==="warming" ? "Фоновый архив накапливается." : "Архив временно недоступен.";
+        }
+        if(d.status==="not_collected"){resumeArchive=null;return;}
+      }catch{
+        if(key!==archiveGeneration)return;
+        archiveInfo.textContent="Архив временно недоступен.";
+      }finally{busy=false;}
+      if(key===archiveGeneration)archiveTimer=setTimeout(refresh,120000);
+    }
+    resumeArchive=refresh;
+    refresh();
+  }
+
+  function renderCanvas() {
+    const width=canvas.clientWidth, height=canvas.clientHeight;
+    if(width<1||height<1||!g)return;
+    const ratio=Math.min(2,devicePixelRatio||1), w=Math.round(width*ratio), h=Math.round(height*ratio);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+    g.setTransform(ratio,0,0,ratio,0,0);
     g.clearRect(0, 0, width, height);
     const palette = window.MPToolTheme?.() || {
       text: getComputedStyle(document.documentElement)
@@ -49,12 +119,10 @@
         .getPropertyValue("--text")
         .trim(),
     };
-    const n = +field("heatWindow").value,
+    const all=visibleRows(), frequency=mode==="archive" ? previous.intervalMs : liveStep;
+    const n = Math.min(240,+field("heatWindow").value),
       offset = +field("heatOffset").value,
-      visible = rows.slice(
-        Math.max(0, rows.length - offset - n),
-        rows.length - offset,
-      );
+      visible = all.slice(Math.max(0,all.length-offset-n),all.length-offset);
     if (!visible.length) {
       g.fillStyle = palette.text;
       g.fillText("Нет накопленной истории выбранного потока", 15, 30);
@@ -67,10 +135,12 @@
     const min = +field("heatMin").value,
       max = Math.max(...levels.map((x) => x.price * x.size)),
       intensity = +field("heatIntensity").value;
+    const archiveStart=Date.now()-6*3600000;
+    const start=mode==="archive" ? Math.min(archiveStart,visible[0].time) : visible[0].time;
+    const span=mode==="archive" ? Math.max(6*3600000,visible.at(-1).time-start) : Math.max(frequency,visible.at(-1).time-start);
     const x = (t) =>
         50 +
-        ((t - visible[0].time) /
-          Math.max(frequency, visible.at(-1).time - visible[0].time)) *
+        ((t-start)/span) *
           (width - 125),
       y = (p) => 20 + ((high - p) / (high - low)) * (height - 55);
     for (const s of visible) {
@@ -92,7 +162,7 @@
             Math.min(
               18,
               ((width - 125) * frequency) /
-                Math.max(frequency, visible.at(-1).time - visible[0].time) +
+                span +
                 1,
             ),
             3,
@@ -104,14 +174,14 @@
     g.beginPath();
     let prev = null;
     for (const s of visible) {
-      if (!prev || s.time - prev.time > frequency * (exact ? 2 : 3)) g.moveTo(x(s.time), y(s.mid));
+      if (!prev || s.time - prev.time > frequency * (mode==="archive" ? 1.8 : exact ? 2 : 3)) g.moveTo(x(s.time), y(s.mid));
       else g.lineTo(x(s.time), y(s.mid));
       prev = s;
     }
     g.stroke();
     g.fillStyle = palette.text;
     g.font = "10px monospace";
-    g.fillText(new Date(visible[0].time).toLocaleTimeString(), 45, height - 8);
+    g.fillText(new Date(start).toLocaleTimeString(), 45, height - 8);
     g.fillText(
       new Date(visible.at(-1).time).toLocaleTimeString(),
       width - 145,
@@ -133,10 +203,11 @@
     currentKey = key;
     stop?.();
     rows = [];
+    loadArchive({exchange,asset});
     lastBook = null;
-    draw();
+    scheduleDraw();
     stop = MPData.subscribe({ asset, exchange, kind: "book" }, (d) => {
-      info = d;
+      const beforeTime=rows.at(-1)?.time;
       if (d.history) rows = d.history;
       if (d.snapshot) {
         rows = [
@@ -161,13 +232,13 @@
       }
       field("heatStatus").textContent =
         `${d.status} · ${exchange} ${asset} · с ${new Date(rows[0]?.time || d.startedAt).toLocaleString()} · снимков ${rows.length} · последнее ${d.lastAt ? new Date(d.lastAt).toLocaleTimeString() : "—"}`;
-      draw();
+      if(mode==="live"&&beforeTime!==rows.at(-1)?.time){updateBounds();scheduleDraw();}
     });
   }
-  for (const el of panel.querySelectorAll("input")) el.oninput = draw;
+  for (const el of panel.querySelectorAll("input")) el.oninput = scheduleDraw;
   field("heatLive").onclick = () => {
     field("heatOffset").value = 0;
-    draw();
+    scheduleDraw();
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
@@ -175,7 +246,7 @@
       10,
       Math.min(+field("heatWindow").max, +field("heatWindow").value + Math.sign(e.deltaY) * 20),
     );
-    draw();
+    scheduleDraw();
   };
   let dragX = 0,
     offset = 0;
@@ -189,7 +260,7 @@
       field("heatOffset").value = Math.max(
         0,
         Math.min(
-          rows.length - 1,
+          visibleRows().length - 1,
           offset +
             Math.round(
               ((e.clientX - dragX) / canvas.clientWidth) *
@@ -197,12 +268,13 @@
             ),
         ),
       );
-      draw();
+      scheduleDraw();
     }
   };
-  new ResizeObserver(draw).observe(canvas);
-  addEventListener("mp:toolthemechange", draw);
+  new ResizeObserver(scheduleDraw).observe(canvas);
+  addEventListener("mp:toolthemechange", scheduleDraw);
   if(exact){
+    loadArchive(exact);
     const cap=180;
     field("heatWindow").max=cap;
     field("heatOffset").max=0;
@@ -212,12 +284,11 @@
         field("heatStatus").textContent=(rows.length?"Показана последняя доступная история · ":"Нет снимков · ")+d.error;
         return;
       }
-      frequency=d.intervalMs||10000;
       rows=d.history||[];
-      field("heatOffset").max=Math.max(0,rows.length-1);
+      if(mode==="live")updateBounds();
       field("heatStatus").textContent=exact.venue+" · "+exact.product+" · снимков "+rows.length+
         (rows.length ? " · с "+new Date(rows[0].time).toLocaleTimeString()+" до "+new Date(rows.at(-1).time).toLocaleTimeString() : "");
-      draw();
+      if(mode==="live")scheduleDraw();
     };
     addEventListener("mp:catalog-depth-history",onHistory);
     stop=()=>removeEventListener("mp:catalog-depth-history",onHistory);
@@ -226,5 +297,6 @@
     document.querySelector("#liquidityVenue").addEventListener("click",()=>requestAnimationFrame(subscribe));
     subscribe();
   }
-  addEventListener("pagehide", () => stop?.(), { once: true });
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden){clearTimeout(archiveTimer);resumeArchive?.();scheduleDraw();}});
+  addEventListener("pagehide",()=>{stop?.();++archiveGeneration;clearTimeout(archiveTimer);cancelAnimationFrame(drawFrame);},{once:true});
 })();
