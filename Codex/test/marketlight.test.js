@@ -42,3 +42,24 @@ test('an unavailable provider is reported and requests are rate-limited', async 
   assert.equal((await get('ETH')).status,'unavailable');
   assert.equal(calls,4);
 });
+
+test('catalog mode uses all provider tickers, reports actual exchange coverage and distinguishes missing from zero', async () => {
+  let calls=0;
+  const get=createMarketlightService({fetchImpl:async url=>{
+    calls++;
+    const h=new URL(url).searchParams.get('hours');
+    return {ok:true,json:async()=>({bySymbol:h==="1" ? [] : [{
+      symbol:'STRKUSDT',long:0,short:'0',total:'0',
+      byExchange:{'gate-futures':{long:0,short:0},'okx-swap':{long:0,short:0},'unknown':{long:null,short:null}}
+    }]})};
+  }});
+  const stark=await get("STRK",{catalog:true});
+  assert.deepEqual(stark.periods["1h"],{total:null,long:null,short:null});
+  assert.equal(stark.periodCoverage["1h"].status,"not_reported");
+  assert.deepEqual(stark.periods["4h"],{total:0,long:0,short:0});
+  assert.deepEqual(stark.periodCoverage["4h"],{status:"available",exchanges:["gate-futures","okx-swap"]});
+  const missing=await get("UNLISTED",{catalog:true});
+  assert.ok(Object.values(missing.periods).every(x=>x.total===null));
+  assert.equal(missing.scope,null);
+  assert.equal(calls,4);
+});

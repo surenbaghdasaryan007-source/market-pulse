@@ -19,7 +19,7 @@
     host.innerHTML = `<form class="market-picker-controls"><label>Биржа и рынок<select aria-label="Биржа и рынок"></select></label><label>Пара<input type="search" maxlength="60" placeholder="Например, STRK, XMR или EUR" autocomplete="off"></label><button type="submit" class="btn ghost">Найти</button></form>
       <p class="market-picker-status" role="status"></p>
       <p class="market-picker-note"></p>
-      <div class="table-scroll market-picker-scroll"><table class="tool-table"><thead><tr><th scope="col">Пара</th><th scope="col">Цена</th><th scope="col">24ч %</th><th scope="col">Объём 24ч</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-scroll market-picker-scroll"><table class="tool-table" data-enhanced><thead><tr><th scope="col">Пара</th><th scope="col">Цена</th><th scope="col">24ч %</th><th scope="col">Объём 24ч</th></tr></thead><tbody></tbody></table></div>
       <nav class="market-picker-pages" aria-label="Страницы каталога"><button class="btn ghost" type="button" data-prev>Назад</button><button class="btn ghost" type="button" data-next>Дальше</button></nav>`;
     const get = (s) => host.querySelector(s);
     const select = get("select"), input = get("input"), body = get("tbody"), status = get('[role="status"]');

@@ -1,5 +1,38 @@
 import { content, ctx, api, esc, fmt, table, row, script } from "/workbench.js";
+const periodLabels = ["1h","4h","12h","24h"];
+function aggregate(d) {
+  if (d.status === "unsupported_symbol") return "<p>У агрегатора нет подтверждённого соответствия для этого тикера.</p>";
+  if (d.status !== "ok") return "<p>Агрегатор временно недоступен.</p>";
+  return table(["Период","Всего, USDT","Long","Short","Покрытие"],
+    periodLabels.map(p=>{
+      const x=d.periods[p], cover=d.periodCoverage?.[p];
+      const note = cover?.status === "available" ? cover.exchanges.join(" · ") || "Биржи не уточнены"
+        : cover?.status === "unavailable" ? "Источник не ответил" : "Нет данных";
+      return row([p,fmt(x?.total),fmt(x?.long),fmt(x?.short),esc(note)]);
+    })) + '<p class="tool-note">Marketlight · '+esc(d.symbol)+' · '+esc(d.fetchedAt)+'. Агрегат по тикеру USDT-деривативов, не ликвидации выбранной spot-пары и не данные одной выбранной биржи.</p>';
+}
+async function mountPair() {
+  const params = new URLSearchParams({venue:ctx.venue,product:ctx.product});
+  content.innerHTML='<div class="tool-panel"><h2>Ликвидации: данные для выбранного тикера</h2><p data-liq-pair></p><div id="aggregateLiq" role="status">Загрузка…</div><p class="tool-note">Поставщик отдаёт ограниченный список тикеров для каждого окна. Прочерк не означает ноль. К выбранной паре прямую ленту не подмешиваем.</p><a href="/liquidations">К прямой ленте поддерживаемых фьючерсов</a></div>';
+  content.querySelector("[data-liq-pair]").textContent=ctx.venue+" · "+ctx.product;
+  const host=content.querySelector("#aggregateLiq");
+  let busy=false;
+  async function refresh() {
+    if (busy || document.hidden) return;
+    busy=true;
+    try {
+      const d=await api("/api/lab/catalog-liquidations?"+params);
+      host.innerHTML=aggregate(d);
+    } catch(e) {
+      host.textContent=e.message;
+    } finally {busy=false;}
+  }
+  await refresh();
+  const timer=setInterval(refresh,60000);
+  addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+}
 export async function mount() {
+  if (ctx.venue) return mountPair();
   await script("/data-client.js");
   content.innerHTML =
     '<div class="tool-toolbar"><label>Период <select id="liqPeriod"><option>1</option><option>4</option><option>12</option><option>24</option></select> часов</label><label>Актив <select id="liqAsset"><option value="all">Все 5</option>' +
@@ -115,23 +148,26 @@ export async function mount() {
   for (const el of content.querySelectorAll("input,select"))
     el.onchange = render;
   render();
-  api("/api/liquidations?asset=" + ctx.asset)
-    .then((d) => {
-      document.querySelector("#aggregateLiq").innerHTML =
-        d.status === "ok"
-          ? table(
-              ["Период", "Всего", "Long", "Short"],
-              Object.entries(d.periods).map(([p, v]) =>
-                row([p, fmt(v.total), fmt(v.long), fmt(v.short)]),
-              ),
-            ) +
-            `<p class="tool-note">Marketlight: ${esc(d.scope)} · ${esc(d.asset)} · ${esc(d.fetchedAt)}. Нет раздельных значений по биржам; с прямой лентой не складывается.</p>`
-          : "<p>OFFLINE · агрегатор недоступен</p>";
-    })
-    .catch(
-      () =>
-        (document.querySelector("#aggregateLiq").textContent =
-          "OFFLINE · агрегатор недоступен"),
-    );
+  let request = 0;
+  const choice = document.querySelector("#liqAsset");
+  if(MPNav.assets.includes(ctx.asset)) choice.value=ctx.asset;
+  async function loadAggregate() {
+    const generation=++request;
+    const target=document.querySelector("#aggregateLiq");
+    if(choice.value==="all"){
+      target.textContent="Выберите один актив для отдельной статистики Marketlight.";
+      return;
+    }
+    target.textContent="Загрузка…";
+    try{
+      const d = await api("/api/liquidations?" + new URLSearchParams({asset:choice.value}));
+      if(generation===request)target.innerHTML=aggregate(d);
+    }catch{
+      if(generation===request)target.textContent="Агрегатор недоступен.";
+    }
+  }
+  choice.onchange=()=>{render();loadAggregate();};
+  render();
+  loadAggregate();
   addEventListener("pagehide", () => stops.forEach((s) => s()), { once: true });
 }
