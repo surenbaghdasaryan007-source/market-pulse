@@ -60,6 +60,9 @@ function createDetector(market, publish) {
     received = 0,
     bookUpdates = 0,
     bookDrops = 0,
+    bookInvalid = 0,
+    bookRepeated = 0,
+    bookOutOfOrder = 0,
     lastBookTime = null;
   const bucketMs = 5000;
   function event(type, side, s, score, reason, key = "", period = 15000) {
@@ -367,6 +370,7 @@ function createDetector(market, publish) {
   function book(s) {
     if (!validBook(s)) {
       bookDrops++;
+      bookInvalid++;
       levels.clear();
       bookSince = 0;
       previousBook = null;
@@ -375,6 +379,8 @@ function createDetector(market, publish) {
     }
     if (previousBook && s.time <= previousBook.time) {
       bookDrops++;
+      if (s.time === previousBook.time) bookRepeated++;
+      else bookOutOfOrder++;
       return false;
     }
     bookUpdates++;
@@ -518,7 +524,7 @@ function createDetector(market, publish) {
     lastBookTime = null;
     lastTime = 0;
   }
-  return { trade, book, gap, stats: () => ({ received, drops, bookUpdates, bookDrops, lastBookTime }) };
+  return { trade, book, gap, stats: () => ({ received, drops, bookUpdates, bookDrops, bookInvalid, bookRepeated, bookOutOfOrder, lastBookTime }) };
 }
 function status(e, now, online) {
   if (!online) return "DATA UNAVAILABLE";
