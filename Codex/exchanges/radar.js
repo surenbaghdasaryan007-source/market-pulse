@@ -1,4 +1,5 @@
 "use strict";
+const { recentPrints } = require("./recent-prints");
 const universe = require("./universe"),
   { venues } = require("./adapters"),
   { connect, urls } = require("./streams"),
@@ -127,6 +128,7 @@ function monitor(key, v, priority) {
       detectors: new Map(),
       pins: new Map(),
       last: new Map(),
+      prints: new Map(),
       gaps: 0,
       issue: null,
       cpuMs: 0,
@@ -194,6 +196,8 @@ function monitor(key, v, priority) {
   p.stop?.();
   p.stop = null;
   p.last.clear();
+  for (const raw of p.prints.keys())
+    if (!selected.some((m) => m.raw === raw)) p.prints.delete(raw);
   p.liqs.clear();
   for (const raw of p.oi.keys())
     if (!selected.some((m) => m.raw === raw)) p.oi.delete(raw);
@@ -247,6 +251,8 @@ function monitor(key, v, priority) {
         start = performance.now();
       if (d?.trade(t)) {
         p.last.set(m.raw, t.time);
+        if (!p.prints.has(m.raw)) p.prints.set(m.raw, recentPrints());
+        p.prints.get(m.raw).push(t);
         p.issue = null;
       }
       p.cpuMs += performance.now() - start;
@@ -292,6 +298,7 @@ async function snapshot(key, priority) {
       last: p.last.get(m.raw) || null,
       ...p.detectors.get(m.raw).stats(),
     })),
+    ...(priority ? { tape: p?.detectors.has(priority) ? p.prints.get(priority)?.newest() || [] : [] } : {}),
     events: [...events.values()]
       .filter((e) => e.exchange + ":" + e.marketType === key)
       .reverse()
