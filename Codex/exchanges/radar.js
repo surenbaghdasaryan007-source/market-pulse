@@ -97,6 +97,8 @@ function health() {
     ),
     dropped: [...p.detectors.values()].reduce((n, d) => n + d.stats().drops, 0),
     bookUpdates: [...p.detectors.values()].reduce((n,d) => n + d.stats().bookUpdates,0),
+    bookSamples: [...p.detectors.values()].reduce((n,d) => n + d.stats().bookSamples,0),
+    latestSample: Math.max(0,...[...p.detectors.values()].map(d => d.stats().lastSampleTime || 0)) || null,
     bookDrops: [...p.detectors.values()].reduce((n,d) => n + d.stats().bookDrops,0),
     bookInvalid: [...p.detectors.values()].reduce((n,d) => n + d.stats().bookInvalid,0),
     bookRepeated: [...p.detectors.values()].reduce((n,d) => n + d.stats().bookRepeated,0),

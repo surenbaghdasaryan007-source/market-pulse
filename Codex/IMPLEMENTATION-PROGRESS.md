@@ -252,3 +252,7 @@ Isolated execution of the actual detector and timestamp functions passed: two 0.
 ### Follow-up — BingX spot L2
 
 Added public top-10 spot snapshots to the existing multiplexed trade connection, using the documented exchange timestamp and exact product identifier. The existing L2 validator remains in force. This is sampled depth, not a reconstructed full book. Swap depth is not enabled by this change because its limited-depth payload has different timestamp semantics. Added compressed-message integration regression coverage. CI and live venue verification pending.
+
+### Follow-up — actual BingX spot and perpetual depth messages
+
+The live BTC-USDT spot payload differs from the documented example: some responses carry top-level `timestamp` and `lastUpdateId` instead of `data.T`, and asks arrived in descending order. Normalize the order, validate exact product and topic, and distinguish publication-time samples from snapshots with a documented book timestamp. Add public perpetual top-10 depth at 500 ms to the existing trade socket. Its top-level `ts` measures message construction, not matching time. Both publication-time variants are reported separately in Algo Radar and excluded from Iceberg evidence; no claim of a full or synchronized book. See [BingX market WebSocket reference](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-ws-market/api-reference.md).
