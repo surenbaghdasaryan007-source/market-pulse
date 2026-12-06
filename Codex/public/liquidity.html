@@ -60,10 +60,9 @@
       <section class="page-head reveal">
         <div><p class="eyebrow">Стакан · сделки · ликвидации</p><h1>Ликвидность</h1></div>
         <div class="controls-row">
-          <label class="control select"><span>Актив</span><select id="liquidityAsset"><option>BTC</option><option>ETH</option><option>SOL</option><option>XRP</option><option>DOGE</option></select></label>
+          <div class="control"><span>Актив</span><button class="btn ghost" id="liquidityAssetPicker" type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog" data-market-picker data-market-venue="kraken:spot"><span data-asset-name>BTC</span> ▾</button></div><div hidden><select id="liquidityAsset"><option>BTC</option><option>ETH</option><option>SOL</option><option>XRP</option><option>DOGE</option></select></div>
           <div class="control"><span id="venueLabel">Биржа стакана</span><div class="segmented" role="radiogroup" aria-labelledby="venueLabel" id="liquidityVenue"><button type="button" role="radio" class="active" aria-checked="true" data-venue="hyperliquid">Hyperliquid</button><button type="button" role="radio" aria-checked="false" data-venue="kraken">Kraken</button></div></div>
           <label class="control select"><span>Крупные сделки от</span><select id="tradeThreshold"><option value="10000">10 000</option><option value="25000" selected>25 000</option><option value="50000">50 000</option><option value="100000">100 000</option><option value="500000">500 000</option></select></label>
-          <button class="btn ghost" type="button" data-market-picker>Все пары</button>
           <button class="btn ghost" id="liquidityRefresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>Обновить</button>
         </div>
       </section>
@@ -134,9 +133,9 @@
 <script src="/flow-core.js"></script>
 <script src="/data-client.js"></script>
 <script src="/navigation.js"></script>
-<script src="/liquidity.js?v=20261206"></script>
+<script src="/liquidity.js?v=20261206-2"></script>
 <script src="/historical-heatmap.js"></script>
-    <script src="/market-picker.js" defer></script>
+    <script src="/market-picker.js?v=20261206-2" defer></script>
 <script src="/restored-nav.js"></script>
 </body>
 </html>

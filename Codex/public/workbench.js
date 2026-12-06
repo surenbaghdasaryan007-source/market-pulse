@@ -120,7 +120,7 @@ if(qualified){
   $("#assetActions").hidden=false;
   $("#assetActions").innerHTML=esc(ctx.venue+" · "+ctx.product)+" "+[["/charts","График"],["/structure","SMC"],["/multi-timeframe","Таймфреймы"],["/sessions","Сессии"],["/orderflow","Order Flow"],["/multichart","Multichart"],["/risk","Риск"],["/replay","Replay"],["/backtest","Backtest"],["/algo-radar","Algo Radar"]].map(([p,t])=>'<a href="'+esc(link(p))+'">'+t+'</a>').join("");
 }else $("#assetActions").innerHTML = actions();
-if (MPNav.exactRoutes.has(location.pathname) && route !== "algo-radar") {
+if (MPNav.exactRoutes.has(location.pathname) && !["algo-radar","liquidations"].includes(route)) {
   const pick = document.createElement("button");
   pick.type = "button";
   pick.className = "btn ghost";

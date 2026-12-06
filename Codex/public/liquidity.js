@@ -6,7 +6,7 @@
     const host = document.querySelector(".main .content");
     const panel = document.createElement("section");
     panel.className = "card catalog-depth";
-    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" data-market-picker type="button">Все пары</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2 выбранной пары. История снимков отображается выше.</p><a href="/liquidity">Вернуться к обзору ликвидности</a>';
+    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" id="liquidityAssetPicker" data-market-picker type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog">Актив ▾</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2 выбранной пары. История снимков отображается выше.</p><a href="/liquidity">Вернуться к обзору ликвидности</a>';
     host.replaceChildren(panel);
     panel.querySelector("[data-depth-market]").textContent = selected.venue + " · " + selected.product;
     const status = panel.querySelector("[data-depth-state]");
@@ -329,7 +329,8 @@
       render();
     } finally { if (requestId === state.requestId) $('#liquidityRefresh').disabled = false; }
   }
-  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; state.data = null; try { localStorage.setItem('mp-liq-asset', state.asset); } catch {} startStream(); render(); showChart(); refresh(); refreshLiquidations(); });
+  const updateAssetPicker=()=>{const node=$('#liquidityAssetPicker [data-asset-name]');if(node)node.textContent=state.asset;};
+  $('#liquidityAsset').addEventListener('change', event => { state.asset = event.target.value; updateAssetPicker(); state.data = null; try { localStorage.setItem('mp-liq-asset', state.asset); } catch {} startStream(); render(); showChart(); refresh(); refreshLiquidations(); });
   $('#liquidityVenue').addEventListener('click', event => {
     const button = event.target.closest('[data-venue]');
     if (!button || button.dataset.venue === state.venue) return;
@@ -358,7 +359,7 @@
     }
   } catch {}
   window.MP?.palette?.register(() => [...$('#liquidityAsset').options].map(o => ({ group:'Активы', label:`${o.value} — стакан`, hint:'Ликвидность', icon:'depth', run:() => { $('#liquidityAsset').value = o.value; $('#liquidityAsset').dispatchEvent(new Event('change')); } })));
-  showChart(); render(); startStream(); refresh(); refreshLiquidations();
+  updateAssetPicker(); showChart(); render(); startStream(); refresh(); refreshLiquidations();
   setInterval(() => { if (document.visibilityState !== 'hidden') refresh(); }, 15000);
   setInterval(() => { if (document.visibilityState !== 'hidden') refreshLiquidations(); }, 60000);
   setInterval(() => {
