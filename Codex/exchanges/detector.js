@@ -289,14 +289,25 @@ function createDetector(market, publish) {
           const passive = side === "buy" ? "sell" : "buy",
             level =
               passive === "buy" ? previousBook.bids[0] : previousBook.asks[0];
-          if (level && level.price >= b.low && level.price <= b.high)
+          const key = (passive === "buy" ? "bid:" : "ask:") + level?.price;
+          const depth = levels.get(key), executions = b.passiveFills.get(key);
+          if (
+            depth && executions &&
+            depth.observations >= 3 &&
+            depth.start <= b.startTrade + 500 &&
+            Math.abs(depth.time - b.last) <= 750 &&
+            executions.count >= 3 &&
+            executions.notional >= (side === "buy" ? b.buy : b.sell) * 0.25 &&
+            level.price >= b.low && level.price <= b.high
+          )
             event(
               "Absorption",
               passive,
               stats,
               45 + Math.min(45, ratio * 8),
-              reason + " Встречная котировка удержалась в диапазоне.",
-              String(level.price),
+              reason + " Встречный уровень удерживался по L2; на нём наблюдалось " +
+                executions.count + " исполнений агрессора. Оценка, не подтверждение скрытого ордера.",
+              key,
             );
         }
       }
@@ -346,6 +357,7 @@ function createDetector(market, publish) {
         sell: 0,
         amount: 0,
         prints: [],
+        passiveFills: new Map(),
       };
     const b = current,
       volume = t.price * t.size;
@@ -360,11 +372,18 @@ function createDetector(market, publish) {
     b.delta += (t.side === "buy" ? 1 : -1) * t.size;
     if (b.prints.length < 12)
       b.prints.push({ time: t.time, price: t.price, volume });
-    const l = levels.get((t.side === "buy" ? "ask" : "bid") + ":" + t.price);
-    if (l && t.time >= l.time) {
+    const levelKey = (t.side === "buy" ? "ask:" : "bid:") + t.price;
+    const l = levels.get(levelKey);
+    if (l && t.time >= l.time && t.time - l.time <= 3000 && !t.aggregated && !t.noId && t.id != null) {
       l.filled += t.size;
       l.count++;
       l.last = t.time;
+      // Absorption requires real, identified, unaggregated executions at this
+      // exact opposite-side level within this trade bucket, not at nearby prices.
+      const fill = b.passiveFills.get(levelKey);
+      if (fill) { fill.count++; fill.notional += volume; }
+      else if (b.passiveFills.size < 32)
+        b.passiveFills.set(levelKey, { count: 1, notional: volume });
     }
     cadence(t);
     return true;
@@ -422,6 +441,7 @@ function createDetector(market, publish) {
             count: 0,
             filled: 0,
             reloads: 0,
+            observations: 1,
           });
           continue;
         }
@@ -469,6 +489,7 @@ function createDetector(market, publish) {
         old.filled = 0;
         old.size = size;
         old.time = s.time;
+        old.observations++;
         next.set(k, old);
       }
     }
