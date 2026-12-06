@@ -243,3 +243,22 @@ test("ranking excludes contracts with unknown size conversion", () => {
   const v = {markets:{rows:new Map(markets.map(m=>[m.raw,m]))},quotes:{rows:new Map(markets.map(m=>[m.raw,{volume:10000,rangePct:10}]))}};
   assert.deepEqual(radar.ranked(v).map(m=>m.raw),["B"]);
 });
+
+test("invalid or crossed L2 snapshots do not become iceberg evidence", () => {
+  const {validBook,createDetector}=require("../exchanges/detector");
+  const events=[],d=createDetector({exchange:"kraken",type:"spot",raw:"BTCUSD"},e=>events.push(e));
+  const b={time:1700000000000,bids:[{price:100,size:10}],asks:[{price:101,size:10}]};
+  assert.equal(validBook(b),true);
+  assert.equal(d.book(b),true);
+  assert.equal(d.book(b),false);
+  assert.equal(d.book({...b,time:b.time+100,asks:[{price:99,size:10}]}),false);
+  assert.equal(d.stats().bookUpdates,1);
+  assert.equal(d.stats().bookDrops,2);
+  assert.equal(d.stats().lastBookTime,null);
+  assert.equal(validBook({...b,bids:[{price:100,size:Infinity}]}),false);
+  assert.equal(validBook({...b,bids:[{price:99,size:1},{price:100,size:1}]}),false);
+  assert.equal(events.length,0);
+  assert.equal(d.book({...b,time:b.time+200}),true);
+  d.gap();
+  assert.equal(d.stats().lastBookTime,null);
+});

@@ -51,8 +51,11 @@ function connect(key, markets, callbacks) {
     const m = symbols.get(symbol);
     if (!m || !(m.multiplier > 0) || !Array.isArray(b) || !Array.isArray(a))
       return;
-    if (sequence != null && sequence <= (seq.get(symbol) ?? -1)) return;
-    if (sequence != null) seq.set(symbol, sequence);
+    if (sequence != null) {
+      const n = Number(sequence);
+      if (!Number.isSafeInteger(n) || n < 0 || n <= (seq.get(symbol) ?? -1)) return;
+      seq.set(symbol, n);
+    }
     const levels = (rs) =>
       rs.map(([p, s]) => ({
         price: Number(p),
