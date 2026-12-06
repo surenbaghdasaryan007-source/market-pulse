@@ -194,5 +194,47 @@
     }
     return events;
   }
-  return { scan, derivatives, score, executionPatterns };
+  // Trade-only pressure: the score describes observed imbalance, not a forecast.
+  // Baseline and current interval must both have actual executions.
+  function pressurePatterns(trades, { now = Date.now(), windowMs = 60000 } = {}) {
+    const unique = new Map();
+    for (const t of trades) {
+      if (t.id == null || !Number.isFinite(t.time) || t.time <= now-windowMs ||
+          t.time > now || !Number.isFinite(t.price*t.size) ||
+          !(t.price > 0 && t.size > 0) || !["buy","sell"].includes(t.side)) continue;
+      unique.set(String(t.id), t);
+    }
+    const rows = [...unique.values()].sort((a,b) => a.time-b.time);
+    const middle = now-windowMs/2;
+    const baseline = rows.filter(t => t.time <= middle);
+    const recent = rows.filter(t => t.time > middle);
+    if (baseline.length < 10 || recent.length < 10) return [];
+    const total = a => a.reduce((s,t) => s+t.price*t.size,0);
+    const volume = total(recent), prior = total(baseline);
+    if (!(prior > 0 && volume >= 1000)) return [];
+    const buy = total(recent.filter(t => t.side === "buy"));
+    const delta = buy-(volume-buy), imbalance = delta/volume;
+    const ratio = volume/prior;
+    if (Math.abs(imbalance) < 0.65 || ratio < 2) return [];
+    const direction = imbalance > 0 ? "buy" : "sell";
+    const change = (recent.at(-1).price/recent[0].price-1)*100;
+    const strength = Math.round(100*(0.6*Math.abs(imbalance)+0.4*Math.min(ratio/4,1)));
+    const base = {
+      time: recent.at(-1).time, price: recent.at(-1).price, value: volume,
+      score: strength,
+      components: { side: direction, trades: recent.length, observedNotional: volume,
+        deltaNotional: delta, volumeRatio: ratio, imbalance, movePct: change,
+        meanNotional: volume/recent.length, startTime: recent[0].time,
+        durationMs: recent.at(-1).time-recent[0].time,
+        baselineTrades: baseline.length, windowMs, method: "Observed trade sample only; compare equal half-windows; quote volume and aggressor imbalance" }
+    };
+    const events = [{...base, type: "aggressive-"+direction,
+      reason: "Аномальный наблюдаемый объём и однонаправленный перевес агрессоров относительно предыдущего окна"}];
+    if ((direction === "buy" && change >= 0.5) || (direction === "sell" && change <= -0.5)) {
+      events.push({...base, type: direction === "buy" ? "pump-activity" : "dump-activity",
+        reason: "Наблюдаемый перевес агрессоров, рост объёма и совпадающее движение цены; не прогноз"});
+    }
+    return events;
+  }
+  return { scan, derivatives, score, executionPatterns, pressurePatterns };
 });
