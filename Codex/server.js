@@ -1,5 +1,7 @@
 const http = require('node:http');
 const zlib = require('node:zlib');
+const gzip = require('node:util').promisify(zlib.gzip);
+const {createMarketCache} = require('./market-snapshot-cache');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { liquidity } = require('./liquidity');
@@ -52,8 +54,6 @@ const krakenCoins = [
   ['BNB','BNB','BNB','binancecoin'],
   ...activeAlts.map(({symbol, name, id}) => [symbol, symbol, name, id])
 ];
-let cache = null;
-let pending = null;
 let krakenPairsCache = null;
 let krakenSparksCache = null;
 let sparksPending = null;
@@ -195,7 +195,7 @@ async function loadSparks(list, complete = true) {
         const series = Object.entries(ohlc.result || {}).find(([k]) => k !== 'last')?.[1];
         if (Array.isArray(series)) krakenSparksCache.sparks.set(coin[3], series.slice(-42).map(point => Number(point[4])).filter(Number.isFinite));
       } catch { /* A missing mini-chart must not hide a quote. */ }
-      await new Promise(resolve => setTimeout(resolve, complete ? 1200 : 450));
+      if (next < list.length) await new Promise(resolve => setTimeout(resolve, complete ? 1200 : 450).unref());
     }
   }
   await Promise.all(complete ? [worker()] : [worker(), worker()]);
@@ -214,13 +214,13 @@ async function getCrypto() {
   if (!selected.length) throw new Error('пары USD недоступны');
   const tickers = await json(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(selected.map(x => x.key).join(','))}`);
   if (tickers.error?.length || !tickers.result) throw new Error(tickers.error?.join(', ') || 'нет котировок');
-  if (!krakenSparksCache) {
-    // First load: wait only for the two headline charts, the rest fill in the background.
-    krakenSparksCache = {time:0, sparks:new Map()};
-    await loadSparks(selected.filter(x => ['bitcoin', 'ethereum'].includes(x.coin[3])), false);
-  }
+  if (!krakenSparksCache) krakenSparksCache = {time:0,sparks:new Map()};
   if (Date.now() - krakenSparksCache.time >= 10 * 60 * 1000 && !sparksPending) {
-    sparksPending = loadSparks(selected).finally(() => { sparksPending = null; });
+    const isHeadline = x => ['bitcoin','ethereum'].includes(x.coin[3]);
+    sparksPending = (async()=>{
+      await loadSparks(selected.filter(isHeadline),false);
+      await loadSparks(selected.filter(x=>!isHeadline(x)),true);
+    })().catch(()=>{}).finally(()=>{sparksPending=null;});
   }
   const sparks = krakenSparksCache.sparks;
   const updated = new Date().toISOString();
@@ -267,10 +267,15 @@ async function loadMarkets() {
   if (failedQuotes) errors.push(`Yahoo Finance: недоступно инструментов ${failedQuotes} из ${instruments.length}`);
   return { rows, errors, fetchedAt: new Date().toISOString() };
 }
+const marketSnapshot = createMarketCache({load:loadMarkets});
 async function markets() {
-  if (cache && Date.now() - cache.time < 60000) return cache.data;
-  if (!pending) pending = loadMarkets().then(data => { cache = { time: Date.now(), data }; return data; }).finally(() => { pending = null; });
-  return pending;
+  const d = await marketSnapshot();
+  if(!krakenSparksCache?.sparks.size)return d;
+  const sparks=krakenSparksCache.sparks;
+  return {...d,rows:d.rows.map(r=>r.source==='Kraken'&&sparks.has(r.id)?{...r,spark:sparks.get(r.id)}:r)};
+}
+function marketSparks() {
+  return {series:Object.fromEntries(krakenSparksCache?.sparks||[]),pending:!!sparksPending};
 }
 // Translation runs on the server: no browser CORS or ad-block issues, and repeated headlines come from cache.
 const translations = new Map();
@@ -327,14 +332,26 @@ for(const route of ['algo-radar','unlocks','netflow','data-health','workspace','
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
-function send(req, res, status, body, headers = {}) {
+let activeCompression=0;
+function acceptsGzip(value){
+  return String(value||'').split(',').some(item=>{
+    const [name,...params]=item.trim().toLowerCase().split(';').map(s=>s.trim());
+    const q=params.find(x=>x.startsWith('q='));
+    return name==='gzip'&&(!q||Number(q.slice(2))>0);
+  });
+}
+async function send(req, res, status, body, headers = {}) {
   const type = headers['Content-Type'] || '';
   let payload = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   const out = { ...baseHeaders, ...headers, 'Vary':'Accept-Encoding' };
-  if (payload.length > 1024 && /json|text|javascript|svg/.test(type) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-    payload = zlib.gzipSync(payload, { level:6 });
-    out['Content-Encoding'] = 'gzip';
+  if (payload.length > 1024 && /json|text|javascript|svg/.test(type) &&
+      acceptsGzip(req.headers['accept-encoding']) && activeCompression<4) {
+    activeCompression++;
+    try {payload=await gzip(payload,{level:3});out['Content-Encoding']='gzip';}
+    catch { /* The uncompressed body is still valid. */ }
+    finally {activeCompression--;}
   }
+  if(res.destroyed)return;
   out['Content-Length'] = payload.length;
   res.writeHead(status, out);
   res.end(req.method === 'HEAD' ? undefined : payload);
@@ -355,7 +372,7 @@ async function serveStatic(req, res, pathname) {
   try {
     const content = await fs.readFile(file);
     const immutable = /^(vendor|logos|fonts)[\\/]/.test(relative);
-    send(req, res, 200, content, { 'Content-Type':type, 'Cache-Control': immutable ? 'public, max-age=86400' : 'no-cache' });
+    await send(req, res, 200, content, { 'Content-Type':type, 'Cache-Control': immutable ? 'public, max-age=86400' : 'no-cache' });
     return true;
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'EISDIR') return false;
@@ -470,6 +487,7 @@ const server = http.createServer(async (req, res) => {
       try { return sendJSON(req, res, 200, await calendar()); }
       catch { return sendJSON(req, res, 503, { error:'Календарь временно недоступен. Попробуйте позже.' }); }
     }
+    if (p === '/api/market-sparks') return sendJSON(req,res,200,marketSparks());
     if (p === '/api/markets') {
       try { return sendJSON(req, res, 200, await markets()); }
       catch { return sendJSON(req, res, 503, {error:'Котировки временно недоступны'}); }

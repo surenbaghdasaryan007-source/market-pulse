@@ -155,7 +155,7 @@ function applySort(rows, sort) {
     return dir * (x - y);
   });
 }
-function render() {
+function render(marketChanged = false) {
   const q = $('#search').value.trim().toLowerCase(), direction = $('#direction').value, sort = $('#sort').value, minimum = Number($('#minChange').value);
   const selectedAlts = state.category === ALT_CATEGORY;
   $('#altMethod').hidden = !selectedAlts;
@@ -206,9 +206,7 @@ function render() {
     th.setAttribute('aria-sort', on ? (spec[1] > 0 ? 'ascending' : 'descending') : 'none');
     btn.dataset.dir = on ? (spec[1] > 0 ? 'asc' : 'desc') : '';
   });
-  summary();
-  renderTradingWidgets();
-  renderMarketMap();
+  if (marketChanged) { summary(); renderTradingWidgets(); renderMarketMap(); }
   syncURL();
 }
 function syncURL() {
@@ -236,17 +234,46 @@ const scrollToScreener = () => $('#screenerSection').scrollIntoView({behavior: M
 const scrollToChart = () => $('#chartSection').scrollIntoView({behavior: MP.reducedMotion?.() ? 'auto' : 'smooth', block:'start'});
 
 let marketRefreshInFlight = false, lastMarketAttempt = 0, lastBriefRefresh = 0;
+let snapshotTime=null, sparkTimer=null, recheckTimer=null, recheckCount=0;
+function updateMiniCharts(attempt=0) {
+  clearTimeout(sparkTimer);
+  if(attempt>=5||document.hidden||!state.rows.some(r=>r.source==='Kraken'&&!r.spark?.length))return;
+  sparkTimer=setTimeout(async()=>{
+    if(document.hidden)return;
+    try{
+      const r=await fetch('/api/market-sparks',{signal:AbortSignal.timeout(5000)});
+      if(!r.ok)return;
+      const data=await r.json(),series=data.series||{};
+      let changed=false;
+      for(const row of state.rows){
+        const points=series[row.id];
+        if(row.source!=='Kraken'||!Array.isArray(points)||points.length<2||row.spark?.length)continue;
+        row.spark=points;changed=true;
+        const card=$(`[data-summary="${CSS.escape(row.id)}"] [data-spark]`);
+        if(card)card.innerHTML=spark(points,row.change,44);
+      }
+      if(changed&&$('#marketCatalogMain').hidden)render();
+      if(data.pending)updateMiniCharts(attempt+1);
+    }catch{}
+  },attempt<2?1200:3500);
+}
 async function refresh() {
   if (marketRefreshInFlight) return;
   marketRefreshInFlight = true;
+  clearTimeout(recheckTimer);
   lastMarketAttempt = Date.now();
   $('#refresh').classList.add('spinning');
   $('#refresh').setAttribute('aria-busy', 'true');
+  let paint=state.loading, retry=false;
   try {
     const response = await fetch('/api/markets', { cache:'no-store', signal:AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error('Ошибка сервера');
     const data = await response.json();
     if (!Array.isArray(data.rows) || !Array.isArray(data.errors) || !data.rows.length) throw new Error('Нет котировок');
+    paint ||= snapshotTime!==data.fetchedAt;
+    snapshotTime=data.fetchedAt;
+    retry=data.refreshing===true;
+    if(!retry || paint)recheckCount=0;
     const previous = new Map(state.rows.map(r => [r.id, r.price]));
     state.flash = new Map();
     for (const r of data.rows) {
@@ -255,8 +282,8 @@ async function refresh() {
     }
     state.rows = data.rows;
     state.loading = false;
-    $('#statusText').textContent = data.errors.length ? 'Частичные данные' : 'В сети';
-    $('.status').classList.toggle('warning', data.errors.length > 0);
+    $('#statusText').textContent = data.stale ? 'Последние котировки' : data.errors.length ? 'Частичные данные' : 'В сети';
+    $('.status').classList.toggle('warning', !!data.stale || data.errors.length > 0);
     $('.status').classList.remove('offline');
     const fetched = new Date(data.fetchedAt);
     $('#updateTime').textContent = Number.isNaN(fetched.getTime()) ? 'Данные обновлены.' : `Обновлено в ${timeFmt.format(fetched)}.`;
@@ -271,7 +298,12 @@ async function refresh() {
   } finally {
     lastMarketAttempt = Date.now(); marketRefreshInFlight = false;
     $('#refresh').classList.remove('spinning'); $('#refresh').removeAttribute('aria-busy');
-    render();
+    if(paint)render(true);
+    if(retry&&recheckCount<4){
+      recheckCount++;
+      recheckTimer=setTimeout(()=>{if(!document.hidden&&!marketRefreshInFlight)refresh();},1800);
+    }
+    updateMiniCharts();
     setTimeout(() => state.flash.clear(), 1600);
   }
 }
@@ -582,7 +614,7 @@ MP.palette?.register(() => [
 
 /* ---------- Boot ---------- */
 readURL();
-render();
+render(true);
 MP.revealOnScroll?.('.reveal-scroll');
 if ('IntersectionObserver' in window) {
   const chartObserver = new IntersectionObserver(entries => {
