@@ -30,7 +30,7 @@ test("Binance Spot shares combined trades and sampled book transport, suppresses
   try {
     socket.onopen();
     assert.match(socket.url,/\/stream$/);
-    assert.deepEqual(socket.sent[0].params,["btcusdt@trade","btcusdt@depth20@100ms"]);
+    assert.deepEqual(socket.sent[0].params,["btcusdt@trade","btcusdt@depth20@100ms","btcusdt@depth@100ms"]);
     const emit=d=>socket.onmessage({data:JSON.stringify(d)});
     emit({result:null,id:1});
     emit({...snapshot,stream:"ethusdt@depth20@100ms"});

@@ -1,6 +1,7 @@
 "use strict";
 const { createKrakenBook, parseKraken } = require("../public/orderbook-stream");
 const { createGateBook, symbolFromTopic } = require("./gate-orderbook");
+const { createBinanceSpotBook, parseDiff } = require("./binance-spot-book");
 const { unzipSync } = require("node:zlib");
 const urls = {
   "bingx:spot": "wss://open-api-ws.bingx.com/market",
@@ -83,7 +84,11 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
     attempt = 0,
     lastMessage = 0;
   const builders = new Map(),
-    seq = new Map(), gateBuilders = new Map();
+    seq = new Map(), gateBuilders = new Map(), binanceBuilders = new Map();
+  function clearBinanceBooks() {
+    for (const depth of binanceBuilders.values()) depth.close();
+    binanceBuilders.clear();
+  }
   function trade(symbol, id, price, size, side, time, aggregated = false) {
     const m = symbols.get(symbol);
     if (!m || (!id && id !== 0) || !(m.multiplier > 0)) return;
@@ -116,6 +121,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
     if (closed) return;
     builders.clear();
     gateBuilders.clear();
+    clearBinanceBooks();
     seq.clear();
     socket = gatePrefix
       ? new Socket(urls[key], { headers: {
@@ -148,7 +154,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
         send({
           method: "SUBSCRIBE",
           params: ids.flatMap((k) => type === "spot"
-            ? [k.toLowerCase() + "@trade", k.toLowerCase() + "@depth20@100ms"]
+            ? ["@trade", "@depth20@100ms", "@depth@100ms"].map(channel => k.toLowerCase() + channel)
             : [k.toLowerCase() + "@aggTrade"]),
           id: 1,
         });
@@ -253,7 +259,19 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
           throw Error("Биржа отклонила подписку");
         if (key === "binance:spot") {
           const depth = binanceSpotDepth(packet, lastMessage);
-          if (depth) book(depth.symbol, depth.bids, depth.asks, depth.receiptTime, depth.sequence, true);
+          if (depth && !binanceBuilders.get(depth.symbol)?.ready())
+            book(depth.symbol, depth.bids, depth.asks, depth.receiptTime, depth.sequence, true);
+          const diff = parseDiff(packet);
+          if (diff && symbols.has(diff.s)) {
+            if (!binanceBuilders.has(diff.s))
+              binanceBuilders.set(diff.s, createBinanceSpotBook({
+                symbol: diff.s,
+                publish: b => book(diff.s, b.bids, b.asks, b.time),
+                // Do not correlate a new reconstructed book across a lost segment.
+                gap: () => callbacks.gap(),
+              }));
+            binanceBuilders.get(diff.s).receive(diff);
+          }
         }
         const d = key === "binance:spot" && typeof packet.stream === "string" ? packet.data || {} : packet;
         if (venue === "kraken" && d.channel === "trade" && d.type === "update")
@@ -390,6 +408,8 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
       ws.close();
     };
     ws.onclose = () => {
+      if (ws !== socket) return;
+      clearBinanceBooks();
       clearInterval(heartbeat);
       if (closed) return;
       callbacks.gap();
@@ -403,6 +423,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
   open();
   return () => {
     closed = true;
+    clearBinanceBooks();
     clearTimeout(retry);
     clearInterval(heartbeat);
     if (socket?.readyState < 2) socket.close();

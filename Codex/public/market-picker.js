@@ -16,13 +16,14 @@
     const current = new URLSearchParams(location.search);
     const venues = nav.catalogVenues.filter(v => (!options.onlyVenue || v === options.onlyVenue) && (!nav.perpetualOnly.has(route) || v.endsWith(":perp")));
     const defaults = [options.venue,current.get("venue"),read(),...venues];
-    host.innerHTML = `<form class="market-picker-controls"><label>Биржа и рынок<select aria-label="Биржа и рынок"></select></label><label>Пара<input type="search" maxlength="60" placeholder="Например, STRK, XMR или EUR" autocomplete="off"></label><button type="submit" class="btn ghost">Найти</button></form>
+    host.innerHTML = `<form class="market-picker-controls"><label>Биржа и рынок<select aria-label="Биржа и рынок"></select></label><label>Пара<input type="search" maxlength="60" placeholder="Например, STRK, XMR или EUR" autocomplete="off"></label><button type="submit" class="btn ghost">Найти</button><details class="market-picker-filter"><summary>Категории и объём</summary><div class="market-picker-controls"><label>Категория<select data-category aria-label="Категория рынка"><option value="">Все пары</option><option value="new">Листинг за 30 дней</option><option value="volatile">Волатильные альткоины · диапазон ≥8%</option><option value="movers">Сильное движение · ±5% за 24ч</option><option value="active-volume">Оборот от 1 млн за 24ч</option><option value="wide-spread">Широкий спред · от 25 б.п.</option></select></label><label>Мин. оборот 24ч<select data-volume aria-label="Минимальный оборот"><option value="0">Без ограничений</option><option value="100000">100 000</option><option value="500000">500 000</option><option value="1000000">1 000 000</option><option value="5000000">5 000 000</option></select></label></div><p class="market-picker-note">Оборот в единицах котировки USD, USDT или USDC. Листинг отображается только там, где биржа публикует дату. Рыночные категории не присваивают теме токен по одному тикеру.</p></details></form>
       <p class="market-picker-status" role="status"></p>
       <p class="market-picker-note"></p>
       <div class="table-scroll market-picker-scroll"><table class="tool-table" data-enhanced><thead><tr><th scope="col">Пара</th><th scope="col">Цена</th><th scope="col">24ч %</th><th scope="col">Объём 24ч</th></tr></thead><tbody></tbody></table></div>
       <nav class="market-picker-pages" aria-label="Страницы каталога"><button class="btn ghost" type="button" data-prev>Назад</button><button class="btn ghost" type="button" data-next>Дальше</button></nav>`;
     const get = (s) => host.querySelector(s);
     const select = get("select"), input = get("input"), body = get("tbody"), status = get('[role="status"]');
+    const category=get("[data-category]"), volume=get("[data-volume]");
     const note = get(".market-picker-note"), prev = get("[data-prev]"), next = get("[data-next]");
     const listable = !!options.onPick || nav.exactRoutes.has(route);
     note.textContent = listable ? "Выбор откроет точную пару на выбранной бирже. Прочерк означает, что биржа не вернула значение." :
@@ -39,7 +40,7 @@
       pending?.abort();
       const controller = new AbortController(), request = ++serial;
       pending = controller;
-      const venue = select.value, params = new URLSearchParams({venue,search:input.value.trim().replace("/", " "),offset,limit:size});
+      const venue = select.value, params = new URLSearchParams({venue,search:input.value.trim().replace("/", " "),offset,limit:size,category:category.value,min:volume.value});
       status.textContent = "Загружаем каталог…";
       body.replaceChildren();
       prev.disabled = next.disabled = true;
@@ -49,8 +50,10 @@
         if (serial !== request) return;
         if(!res.ok || !Array.isArray(data.rows)) throw Error(data.error || "Источник недоступен");
         status.textContent = data.count
-          ? `${fmt(data.count)} пар · ${fmt(data.baseSymbols)} базовых активов · ${fmt(data.total)} найдено${data.total ? ` · ${fmt(data.offset+1)}–${fmt(data.offset+data.rows.length)}` : ""}${data.status === "Partial" ? " · данные частичные" : ""}`
+          ? `${fmt(data.count)} пар · ${fmt(data.baseSymbols)} разных базовых тикеров · ${fmt(data.total)} найдено${data.total ? ` · ${fmt(data.offset+1)}–${fmt(data.offset+data.rows.length)}` : ""}${data.status === "Partial" ? " · данные частичные" : ""}`
           : (data.status==="Offline" ? "Каталог биржи недоступен. Выберите другой рынок." : "Нет доступных пар.");
+        if((category.value && category.value!=="new" || Number(volume.value)>0) && !data.quoteFresh)
+          status.textContent += " · нет свежих котировок для фильтра";
         prev.disabled = data.offset <= 0;
         next.disabled = data.offset + data.rows.length >= data.total;
         for (const market of data.rows) {
@@ -84,6 +87,7 @@
       }
     }
     select.onchange = () => {remember(select.value);offset=0;load();};
+    category.onchange=volume.onchange=()=>{offset=0;load();};
     input.oninput = () => {clearTimeout(debounce); ++serial; pending?.abort(); body.replaceChildren(); prev.disabled=next.disabled=true; status.textContent="Поиск…"; debounce=setTimeout(()=>{offset=0;load();},250);};
     get("form").onsubmit = (e) => {e.preventDefault();offset=0;load();};
     prev.onclick = () => {offset=Math.max(0,offset-size);load();};

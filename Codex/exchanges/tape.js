@@ -143,6 +143,8 @@ async function tape(key, raw) {
   return cached("tape:" + key + ":" + raw, 5000, async () => ({
     key,
     raw,
+    base:m.base,
+    quote:m.quote,
     at: Date.now(),
     rows: await load(key, m),
   }));

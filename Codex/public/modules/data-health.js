@@ -1,7 +1,7 @@
 import { content, api, esc, fmt, table, row } from "/workbench.js";
 export async function mount() {
   content.innerHTML =
-    '<div id="healthStats" class="tool-grid"></div><button id="healthRefresh">Обновить</button><div id="healthRows"></div><h2>REST · фактические HTTP-запросы</h2><div id="restHealth"></div><h2>Algo Radar · общие WebSocket-подписки</h2><div id="algoHealth"></div><p class="tool-note">Live = соединение активно, не гарантия нового события. Delayed = старый снимок; Partial = ограниченный поток. Binance forceOrder отдаёт последнее событие символа за 1000мс. Bybit allLiquidation — поток событий без такой выборки. История начинается при подписке, не восстанавливает пропуски и теряется после перезапуска. Ограничения: 24 upstream / 50 SSE; до 900 L2-снимков и 12000 событий. Задержка здесь — возраст последнего принятого события, не сетевой RTT. REST недоступность отдельных бирж по региону не означает недоступности их WS.</p>';
+    '<div id="healthStats" class="tool-grid"></div><button id="healthRefresh">Обновить</button><div id="healthRows"></div><h2>REST · фактические HTTP-запросы</h2><div id="restHealth"></div><h2>Algo Radar · общие WebSocket-подписки</h2><div id="algoHealth"></div><h2>Биржи · возможности и покрытие</h2><div id="venueCapabilities"></div><p class="tool-note">Подключённый адаптер не означает, что источник отвечает. Статус каталога относится к последней фактической проверке; прочерк не означает ноль. Таблица не запускает дополнительные подключения.</p><p class="tool-note">Live = соединение активно, не гарантия нового события. Delayed = старый снимок; Partial = ограниченный поток. Binance forceOrder отдаёт последнее событие символа за 1000мс. Bybit allLiquidation — поток событий без такой выборки. История начинается при подписке, не восстанавливает пропуски и теряется после перезапуска. Ограничения: 24 upstream / 50 SSE; до 900 L2-снимков и 12000 событий. Задержка здесь — возраст последнего принятого события, не сетевой RTT. REST недоступность отдельных бирж по региону не означает недоступности их WS.</p>';
   let busy = false;
   async function refresh() {
     if (busy || document.hidden) return;
@@ -75,8 +75,24 @@ export async function mount() {
       busy = false;
     }
   }
-  document.querySelector("#healthRefresh").onclick = refresh;
-  await refresh();
+  const tags={available:"Доступен", stale:"Устарел",unavailable:"Недоступен",not_checked:"Не проверен"};
+  async function refreshCapabilities() {
+    try {
+      const d=await api("/api/lab/capabilities");
+      document.querySelector("#venueCapabilities").innerHTML=table(
+        ["Биржа","Каталог","Пар","REST", "Стакан WS","Funding / OI история","Проблема"],
+        d.rows.map(v=>row([
+          esc(v.key),esc(tags[v.marketState]||v.marketState),fmt(v.exactListings),
+          "Свечи · сделки · стакан",esc(v.ws.book||"—"),
+          (v.rest.fundingHistory?"Есть":"—")+" / "+(v.rest.oiHistory?"Есть":"—"),
+          esc(v.errors.join("; ") || "—")
+        ])));
+    } catch {
+      document.querySelector("#venueCapabilities").textContent="Таблица возможностей временно недоступна.";
+    }
+  }
+  document.querySelector("#healthRefresh").onclick = () => {refresh();refreshCapabilities();};
+  await Promise.allSettled([refresh(),refreshCapabilities()]);
   const t = setInterval(refresh, 10000);
   addEventListener("pagehide", () => clearInterval(t), { once: true });
 }
