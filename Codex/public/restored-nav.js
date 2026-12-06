@@ -20,6 +20,7 @@
       "M5 3v18 M2 8h6v7H2z M13 2v20 M10 5h6v8h-6z M21 3v18 M18 12h5v5h-5z",
     multichart: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     radar: "M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 12l8-8",
+    "algo-radar": "M3 12h4l3-7 4 14 3-7h4",
     structure: "M3 18l5-7 4 4 5-11 4 3",
     derivatives: "M4 20V9 M9 20V4 M14 20v-7 M19 20V6",
     arbitrage: "M3 7h18l-4-4 M21 17H3l4 4 M21 7l-4 4 M3 17l4-4",
