@@ -16,46 +16,73 @@
     panel.querySelector(".dom-controls").before(actions);
     const params = new URLSearchParams(selected);
     const key = params.toString();
-    const label = selected.venue + " · " + selected.product;
+    let label = selected.venue + " · " + selected.product;
+    const status = document.querySelector('#liquidityStatus');
     const update = patch => dom.update(key,label,patch);
+    const clock = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    const pairs = {kraken:'Kraken',gate:'Gate',hyperliquid:'Hyperliquid',bingx:'BingX',bitget:'Bitget',mexc:'MEXC',bybit:'Bybit',okx:'OKX',binance:'Binance'};
     update({});
-    let timer = null, controller = null, active = true;
-    async function refresh() {
-      if (!active || document.hidden || controller) return;
-      const request = controller = new AbortController();
-      const load = async name => {
-        const r = await fetch("/api/lab/"+name+"?"+params,{signal:AbortSignal.any([request.signal,AbortSignal.timeout(12000)])});
-        const d = await r.json();
-        if(!r.ok) throw Error(d.error || "Источник недоступен");
-        return d;
-      };
-      const stale = () => controller!==request || !active;
-      await Promise.allSettled([
-        load("depth-history").then(d => {
-          if(stale()) return;
-          update({book:d,quote:d.quote,base:d.base,status:"Снимок · "+new Date(d.at).toLocaleTimeString("ru-RU")});
-          dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:d}));
-        }).catch(e => {
-          if(stale()) return;
-          update({book:null,status:"Стакан недоступен",empty:e.message});
-          dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
-        }),
-        load("tape").then(d => {
-          if(stale()) return;
-          update({tape:d.rows,tapeStatus:d.rows.length?"Последние сделки · снимок":"Нет сделок в выборке"});
-        }).catch(() => {
-          if(!stale()) update({tape:[],tapeStatus:"Сделки недоступны"});
-        })
-      ]);
-      if(controller===request) controller=null;
+    let active=true, historyCursor, lastSnapshot=0, tapeAt=0;
+    function setStatus(message, offline=false) {
+      if(status.textContent!==message) status.textContent=message;
+      status.parentElement.classList.toggle('offline',offline);
     }
-    function start() { if (!timer) timer=setInterval(refresh,15000); refresh(); }
-    start();
-    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
-    addEventListener("pagehide",()=>{
-      active=false;clearInterval(timer);timer=null;controller?.abort();controller=null;
+    function registerFeed(name,onData,onError) {
+      let timer, request;
+      async function run() {
+        if (!active || document.hidden || request) return;
+        clearTimeout(timer);
+        const current=request=new AbortController();
+        const query=new URLSearchParams(params);
+        if(name==='depth-history' && historyCursor)query.set('since',historyCursor);
+        try {
+          const r=await fetch("/api/lab/"+name+"?"+query,{signal:AbortSignal.any([current.signal,AbortSignal.timeout(12000)])});
+          const d=await r.json();
+          if(!r.ok)throw Error(d.error || "Источник недоступен");
+          if(request===current && active)onData(d);
+        } catch(e) {
+          if(request===current && active)onError(e);
+        } finally {
+          if (request===current) {
+            request=null;
+            if(active && !document.hidden) timer=setTimeout(run,15000);
+          }
+        }
+      }
+      return {run, stop(){clearTimeout(timer);request?.abort();request=null;}};
+    }
+    const depth=registerFeed("depth-history",d=>{
+      const [exchange,type]=selected.venue.split(':');
+      if(d.base&&d.quote)label=(pairs[exchange]||exchange)+" · "+d.base+"/"+d.quote+" · "+(type==='spot'?'спот':'фьючерсы');
+      historyCursor=d.history?.at(-1)?.time || d.historyAfter || undefined;
+      const message="Снимок · "+clock.format(d.at);
+      if(lastSnapshot!==d.at) {
+        lastSnapshot=d.at;
+        update({book:{bids:d.bids,asks:d.asks},base:d.base,quote:d.quote,status:message,stale:false});
+      } else update({status:message,stale:false});
+      setStatus(message);
+      dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:d}));
+    },e=>{
+      const message=lastSnapshot?"Последний снимок · "+clock.format(lastSnapshot):"Стакан недоступен";
+      update({status:message,stale:true,empty:e.message});
+      setStatus(message,true);
+      dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
     });
-    addEventListener("pageshow",e=>{if(e.persisted){active=true;start();}});
+    const tape=registerFeed("tape",d=>{
+      const tapeStatus=d.rows.length?"Последние сделки · снимок":"Нет сделок в выборке";
+      if(tapeAt!==d.at){tapeAt=d.rows.length?d.at:0;update({tape:d.rows,tapeStatus});}
+      else update({tapeStatus});
+    },()=>{
+      update({tapeStatus:tapeAt?"Последние полученные · "+clock.format(tapeAt):"Сделки недоступны"});
+    });
+    const feeds=[depth,tape];
+    function run() {feeds.forEach(feed=>feed.run());}
+    function stop(){feeds.forEach(feed=>feed.stop());}
+    run();
+    document.addEventListener("visibilitychange",()=>document.hidden?stop():run());
+    // Refresh on re-entry instead of leaving a frozen heatmap after bfcache restores it.
+    addEventListener("pagehide",()=>{active=false;stop();});
+    addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
     return;
   }
   const dom = TerminalOrderBook.mount(document.querySelector("#terminalBook"));
@@ -87,24 +114,18 @@
     clearTimeout(stream.retry); clearInterval(stream.ping); clearTimeout(stream.renderTimer);
     stream.retry = stream.ping = stream.renderTimer = null;
     const oldSocket = stream.socket;
-    if (stream.book && state.data?.venues?.[stream.venue]) state.data.venues[stream.venue].book = null;
     stream.socket = null; stream.book = null; stream.venue = null; stream.lastUpdate = 0; stream.startedAt = 0; stream.attempts = 0; stream.tape = [];
     if (oldSocket) { oldSocket.onclose = null; oldSocket.onerror = null; oldSocket.onmessage = null; try { oldSocket.close(); } catch {} }
   }
   function applyStreamBook(book, generation) {
     if (generation !== stream.generation || !book?.bids?.length || !book?.asks?.length) return;
     stream.book = book; stream.lastUpdate = Date.now(); stream.attempts = 0;
-    if (!state.data) state.data = {venues:{
-      kraken:{market:`${state.asset}/USD · спот`, book:null, trades:null},
-      hyperliquid:{market:`${state.asset}/USDC · бессрочный фьючерс`, book:null, trades:null}
-    }, errors:[]};
-    if (state.data.venues?.[state.venue]) state.data.venues[state.venue].book = book;
     scheduleBook(generation);
   }
   function scheduleBook(generation) {
     if (!stream.renderTimer) stream.renderTimer = setTimeout(() => {
       stream.renderTimer = null;
-      if (generation === stream.generation) { updateNotice(); renderBook(); renderClusters(); }
+      if (generation === stream.generation) { updateNotice(); renderBook(); queueClusters(); }
     }, 260);
   }
   function applyTrades(rows, generation) {
@@ -168,7 +189,6 @@
       socket.onclose = () => {
         if (generation !== stream.generation) return;
         clearInterval(stream.ping); stream.ping = null; stream.socket = null; stream.book = null; stream.lastUpdate = 0; stream.tape = [];
-        if (state.data?.venues?.[venue]) state.data.venues[venue].book = null;
         renderBook(); renderClusters();
         refresh();
         stream.attempts++;
@@ -177,11 +197,23 @@
     }
     connect();
   }
+  let chartReady=false, chartVisible=false, chartKey;
+  const chartObserver=new IntersectionObserver(([entry])=>{
+    chartVisible=entry.isIntersecting;
+    if(chartVisible)showChart();
+  },{rootMargin:'120px'});
+  chartObserver.observe($('#liquidityChart'));
+  setTimeout(()=>{chartReady=true;showChart();},1500);
   function showChart() {
     const box = $('#liquidityChart');
     const symbol = state.venue === 'kraken' ? `KRAKEN:${state.asset}USD` : `HYPERLIQUID:${state.asset}USDC.P`;
+    const dark = (window.MP?.theme?.() || 'dark') === 'dark';
     $('#chartMarket').textContent = state.venue === 'kraken' ? `Kraken · ${state.asset}/USD · спот` : `Hyperliquid · ${state.asset}/USDC · perp`;
     $('#derivativesLink').href = `https://www.tradingview.com/symbols/${encodeURIComponent(state.asset)}USDC.P/fundamentals-derivatives/?exchange=HYPERLIQUID`;
+    if(!chartReady || !chartVisible)return;
+    const nextKey=symbol+':'+dark;
+    if(nextKey===chartKey)return;
+    chartKey=nextKey;
     box.replaceChildren();
     const container = document.createElement('div');
     container.className = 'tradingview-widget-container'; container.style.cssText = 'height:100%;width:100%';
@@ -189,28 +221,43 @@
     const credit = document.createElement('div'); credit.className = 'tradingview-widget-copyright';
     const link = document.createElement('a'); link.href = 'https://www.tradingview.com/'; link.target = '_blank'; link.rel = 'noopener noreferrer nofollow'; link.textContent = 'Графики от TradingView'; credit.append(link);
     const script = document.createElement('script'); script.async = true; script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-    const dark = (window.MP?.theme?.() || 'dark') === 'dark';
     script.textContent = JSON.stringify({autosize:true,symbol,interval:'60',timezone:'Etc/UTC',theme:dark ? 'dark' : 'light',style:'1',locale:'ru',backgroundColor:dark ? '#141416' : '#ffffff',gridColor:dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',allow_symbol_change:true,hide_side_toolbar:false,withdateranges:true});
     widget.style.height = '100%';
     container.append(widget, script); box.append(container);
   }
+  let lastTrades, fallbackTape=[];
   function renderBook() {
     const data = state.data?.venues?.[state.venue];
     const live = isLive(), quote = unit(state.venue);
-    const stamp = data?.book?.updatedAt && Date.parse(data.book.updatedAt);
-    const status = live ? 'Стакан · Live' : data?.book
-      ? 'Снимок'+(stamp?' · '+new Date(stamp).toLocaleTimeString('ru-RU'):'')
+    const book = live ? stream.book : data?.book;
+    const stamp = book?.updatedAt && Date.parse(book.updatedAt);
+    const status = live ? 'Стакан · Live' : book
+      ? (state.fetchError?'Последний снимок':'Снимок')+(stamp?' · '+new Date(stamp).toLocaleTimeString('ru-RU'):'')
       : state.data || state.fetchError ? 'Стакан недоступен' : 'Подключение…';
-    const tape = live && stream.tape.length ? stream.tape :
-      (data?.trades || []).map(t=>({...t,time:Date.parse(t.timestamp)}));
+    if(data?.trades!==lastTrades) {
+      lastTrades=data?.trades;
+      fallbackTape=(lastTrades || []).map(t=>({...t,time:Date.parse(t.timestamp)}));
+    }
+    const tape = live && stream.tape.length ? stream.tape : fallbackTape;
     const tapeStatus = live && stream.tape.length ? 'Live' : tape.length ? 'Последние сделки · снимок' :
       Array.isArray(data?.trades) ? 'Нет сделок в выборке' : state.data || state.fetchError ? 'Сделки недоступны' : null;
     dom.update(state.venue+':'+state.asset,(state.venue==='kraken'?'Kraken':'Hyperliquid')+' · '+(data?.market || state.asset+'/'+quote),
-      {book:data?.book,status,live,tape,tapeStatus,quote,base:state.asset,empty:state.data||state.fetchError?'Нет данных по стакану':null});
+      {book,status,live,stale:!live&&state.fetchError,tape,tapeStatus,quote,base:state.asset,empty:state.data||state.fetchError?'Нет данных по стакану':null});
+  }
+  let clusterTimer, clusterBook, clusterKey;
+  function queueClusters() {
+    if (!clusterTimer && !document.hidden) clusterTimer=setTimeout(()=>{
+      clusterTimer=null;
+      if (!document.hidden)renderClusters();
+    },1000);
   }
   function renderClusters() {
-    const book = state.data?.venues?.[state.venue]?.book;
+    const book = isLive() ? stream.book : state.data?.venues?.[state.venue]?.book;
+    const key=state.venue+':'+state.asset;
+    if(book===clusterBook && key===clusterKey)return;
+    clusterBook=book;clusterKey=key;
     if (!book?.bids?.length || !book?.asks?.length) {
+      $('#clusterStep').textContent='—';
       $('#clusters').innerHTML = '<div class="liquidity-empty">Скопления появятся после загрузки стакана выбранной биржи.</div>'; return;
     }
     const prices = [...book.bids, ...book.asks].map(row => row.price);
@@ -331,7 +378,6 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (requestId !== state.requestId) return;
-      if (isLive() && stream.venue === state.venue && data.venues?.[state.venue]) data.venues[state.venue].book = stream.book;
       state.data = data;
       state.fetchError = false;
       updateNotice();

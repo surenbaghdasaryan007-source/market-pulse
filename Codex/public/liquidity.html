@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="/styles.css?v=20261205">
   <link rel="stylesheet" href="/restored-tools.css">
   <link rel="stylesheet" href="/market-picker.css">
-  <link rel="stylesheet" href="/terminal-orderbook.css">
+  <link rel="stylesheet" href="/terminal-orderbook.css?v=20261206-polish">
 </head>
 <body class="page-liquidity">
 <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -28,7 +28,7 @@
       <span class="side-label">Пространство</span>
       <a class="nav-item" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Обзор рынка</span></a>
       <a class="nav-item" href="/?market=%D0%98%D0%B7%D0%B1%D1%80%D0%B0%D0%BD%D0%BD%D0%BE%D0%B5#screenerSection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z"/></svg><span>Избранное</span><em id="favCount">0</em></a>
-      <a class="nav-item active" href="/liquidity" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Ликвидность</span></a>
+      <a class="nav-item active" href="/liquidity" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span>Стакан</span></a>
       <a class="nav-item" href="/news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg><span>Новости</span></a>
       <span class="side-label">Рынки</span>
       <a class="nav-item" href="/?market=%D0%9A%D1%80%D0%B8%D0%BF%D1%82%D0%BE%D0%B2%D0%B0%D0%BB%D1%8E%D1%82%D1%8B#screenerSection"><span class="dot dot-crypto" aria-hidden="true"></span><span>Криптовалюты</span></a>
@@ -48,7 +48,7 @@
   <main class="main" id="main">
     <header class="topbar glass">
       <button class="icon-button" id="sidebarToggle" type="button" aria-label="Свернуть боковое меню" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
-      <div class="crumbs"><span>Пространство</span><span aria-hidden="true">/</span><strong>Ликвидность</strong></div>
+      <div class="crumbs"><span>Пространство</span><span aria-hidden="true">/</span><strong>Стакан</strong></div>
       <div class="top-actions">
         <button class="top-search" type="button" data-open-palette aria-label="Быстрый переход"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Поиск</span><kbd><span data-mod-key>⌘</span>K</kbd></button>
         <button class="icon-button theme-cycle" type="button" data-theme-cycle aria-label="Сменить тему"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
@@ -59,7 +59,7 @@
 
     <div class="content">
       <section class="page-head reveal">
-        <div><p class="eyebrow">Стакан · сделки · ликвидации</p><h1>Ликвидность</h1></div>
+        <div><p class="eyebrow">Стакан · сделки · ликвидации</p><h1>Стакан и ликвидность</h1></div>
         <div class="controls-row">
           <div class="control"><span>Актив</span><button class="btn ghost" id="liquidityAssetPicker" type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog" data-market-picker data-market-venue="kraken:spot"><span data-asset-name>BTC</span> ▾</button></div><div hidden><select id="liquidityAsset"><option>BTC</option><option>ETH</option><option>SOL</option><option>XRP</option><option>DOGE</option></select></div>
           <div class="control"><span id="venueLabel">Биржа стакана</span><div class="segmented" role="radiogroup" aria-labelledby="venueLabel" id="liquidityVenue"><button type="button" role="radio" class="active" aria-checked="true" data-venue="hyperliquid">Hyperliquid</button><button type="button" role="radio" aria-checked="false" data-venue="kraken">Kraken</button></div></div>
@@ -150,9 +150,9 @@
 <script src="/flow-core.js"></script>
 <script src="/data-client.js"></script>
 <script src="/navigation.js"></script>
-<script src="/terminal-orderbook.js"></script>
-<script src="/liquidity.js?v=20261206-dom"></script>
-<script src="/historical-heatmap.js?v=20261206-dom"></script>
+<script src="/terminal-orderbook.js?v=20261206-polish"></script>
+<script src="/liquidity.js?v=20261206-polish"></script>
+<script src="/historical-heatmap.js?v=20261206-polish"></script>
     <script src="/market-picker.js?v=20261206-2" defer></script>
 <script src="/restored-nav.js"></script>
 </body>

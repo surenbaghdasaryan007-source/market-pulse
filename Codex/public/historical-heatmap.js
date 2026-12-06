@@ -279,16 +279,23 @@
     field("heatWindow").max=cap;
     field("heatOffset").max=0;
     field("heatStatus").textContent="Ожидаем первый снимок · "+exact.venue+" · "+exact.product;
+    let historyLabel;
     const onHistory = ({detail:d})=>{
       if(d.error){
         field("heatStatus").textContent=(rows.length?"Показана последняя доступная история · ":"Нет снимков · ")+d.error;
         return;
       }
-      rows=d.history||[];
-      if(mode==="live")updateBounds();
-      field("heatStatus").textContent=exact.venue+" · "+exact.product+" · снимков "+rows.length+
+      const isDelta=Number.isSafeInteger(d.historyAfter) && rows.at(-1)?.time===d.historyAfter;
+      if(isDelta && !d.history?.length && rows[0]?.time===d.historyFrom) {
+        if(historyLabel && field("heatStatus").textContent!==historyLabel)field("heatStatus").textContent=historyLabel;
+        return;
+      }
+      if(isDelta)rows=[...rows.filter(row=>row.time>=d.historyFrom),...(d.history||[])].slice(-cap);
+      else rows=d.history||[];
+      historyLabel=exact.venue+" · "+exact.product+" · снимков "+rows.length+
         (rows.length ? " · с "+new Date(rows[0].time).toLocaleTimeString()+" до "+new Date(rows.at(-1).time).toLocaleTimeString() : "");
-      if(mode==="live")scheduleDraw();
+      field("heatStatus").textContent=historyLabel;
+      if(mode==="live"){updateBounds();scheduleDraw();}
     };
     addEventListener("mp:catalog-depth-history",onHistory);
     stop=()=>removeEventListener("mp:catalog-depth-history",onHistory);

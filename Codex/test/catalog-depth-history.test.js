@@ -27,3 +27,13 @@ test("crossed order books cannot seed the heatmap",async()=>{
  const service=createDepthHistory({load:async()=>({at:10000,bids:[{price:101,size:1}],asks:[{price:100,size:1}]})});
  await assert.rejects(service.observe("kraken:spot","STRKEUR"),/Некорректный снимок/);
 });
+
+test("history sync sends only new observations and falls back to a full snapshot on a missing cursor",()=>{
+ const {historySince}=require("../exchanges/depth-history");
+ const data={at:200,history:[{time:100},{time:150},{time:200}]};
+ assert.equal(historySince(data,null),data);
+ assert.equal(historySince(data,"50"),data);
+ assert.equal(historySince(data,"bad"),data);
+ assert.deepEqual(historySince(data,"150"),{...data,history:[{time:200}],historyAfter:150,historyFrom:100});
+ assert.deepEqual(historySince(data,"200"),{...data,history:[],historyAfter:200,historyFrom:100});
+});
