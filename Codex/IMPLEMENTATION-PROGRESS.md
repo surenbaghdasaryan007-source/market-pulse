@@ -276,3 +276,28 @@ The heatmap coalesces drawing requests, caps drawable snapshots and pixel densit
 ### Sequence-checked Gate Futures L2
 
 Gate USDT perpetual Algo Radar now uses the public 50-level futures.obu feed alongside futures.trades on the same socket. It keeps all contiguous absolute-quantity deltas, starts only at a full snapshot, drops duplicates and resets on a missing sequence, malformed levels or a crossed book. Contract sizes are converted through the market's published multiplier; the decimal-size header avoids rounding and the microsecond timestamp header is requested. Emission to the detector is capped to one snapshot per instrument per 160 ms (12 levels per side) without dropping updates from the locally maintained book. Spot is unchanged. No claim that detected Iceberg hypotheses identify a specific trader or hidden order.
+
+### Follow-up — terminal DOM and public live feeds
+
+The Liquidity page now has a single ladder with exact venue/pair selection, price grouping, base/quote units, pause and recent trades. The desktop navigation entry is «Стакан». Fonts and numeral styling follow the main screener. Historical L2 remains separate; the browser requests only new samples after the first history response.
+
+Public L2-capable adapters may push the latest valid book and tape over one shared server-to-browser stream per requested market, gated to 500 ms. It is not a zero-network-latency guarantee and not a promise of fresh exchange activity every half-second. This has independent limits of 12 instrument streams and 48 subscribers, separate from Radar's three pools and up to 24 deep subscriptions. The DOM uses labeled REST snapshots when native depth is missing, the group cap is reached, or the stream disconnects. Exchange observations are not interpolated. Local Gate Futures BTC_USDT trial: 13 live frames, median 500 ms between emissions, 12 levels each side and 28 recent trades.
+
+### Follow-up — Gate Spot and evidence for absorption
+
+Gate Spot uses the sequence-validated public `spot.obu` depth feed alongside trades, with a snapshot before accepting deltas and resubscription on a gap or invalid book. A short direct Gate trial with eight instrument subscriptions observed 313 book emissions and 102 trades without reconnects. The detector now requires several sequential depth observations across a defended interval and several unique individual fills at the defended price for Absorption. Sampled snapshots and aggregate fills cannot substitute; Iceberg also rejects stale and aggregate evidence. Controlled positive and negative replay is not a measurement of market-wide precision or false-positive rate.
+
+### Follow-up — exact futures history
+
+Qualified Funding and Open Interest views use native history where supported, limited to recent history through public APIs. Gate and Bybit support funding and OI adapters; Hyperliquid supports funding history. Gate OI applies the contract multiplier to express base units; missing public series remain unavailable. Live checks from the working environment verified Gate BTC funding/OI and Hyperliquid BTC funding. Bybit's primary host returned HTTP 403; the documented alternative global-mainnet host returned real BTC funding and OI in the development probe. The full Bybit production catalog is independently incomplete, so chart access from a full catalog is not implied.
+
+
+### Follow-up — exact Arbitrage context
+
+Selecting an exact instrument no longer redirects to Chart from Arbitrage or silently reuses BTC. It displays the native selected order book and compares only same-quote contracts from the explicit asset identity mappings, anchored to the selection. An unmapped listing can still display its native bid and ask, without pretending symbol spelling establishes cross-venue identity. The existing fees and synthetic execution estimates are not executable arbitrage.
+
+Qualified funding alerts now use the latest public settlement, and qualified OI alerts require two contiguous hourly public observations for the selected product. Missing or outdated data do not count as zero. Existing browser-visible scheduling, local storage, cooldown, and Telegram delivery authorization are unchanged. These alerts are not a server-side 24/7 notifier.
+
+### Follow-up — Binance Spot sampled depth
+
+The public combined trade and top-20 depth stream delivers native Binance Spot snapshots. The exact symbol is taken from the subscription envelope, updates with duplicate or reversed sequence IDs are discarded, and missing exchange event timestamps are treated as publication-time estimates. The sample is usable for the order-book display, not for sequenced absorption/refill evidence. A direct BTC/ETH/SOL trial produced 165 checked depth snapshots and 204 trades in 9 seconds. The Binance perpetual catalog still returned HTTP 451 from the deployed region; no unofficial relay is inserted.

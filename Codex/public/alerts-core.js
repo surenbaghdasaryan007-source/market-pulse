@@ -41,5 +41,16 @@
       ? values.some((v) => v === true)
       : values.every((v) => v === true);
   }
-  return { evaluate, matches };
+  function derivativeMetric(kind, data, now = Date.now()) {
+    if (data?.status !== "ok" || !Array.isArray(data.rows)) return null;
+    const latest = data.rows.at(-1), before = data.rows.at(-2), hour = 3600000;
+    const valid = row => Number.isFinite(row?.value) && Number.isSafeInteger(row.time) && row.time > 0;
+    if (!valid(latest) || latest.time > now) return null;
+    if (kind === "funding")
+      return now - latest.time < 25 * hour ? {value:latest.value,time:latest.time} : null;
+    if (kind !== "oi" || data.interval !== "1h" || !valid(before) || before.value <= 0 || latest.value < 0 ||
+        now - latest.time >= 2 * hour || latest.time - before.time !== hour) return null;
+    return {value:(latest.value / before.value - 1) * 100,time:latest.time};
+  }
+  return { evaluate, matches, derivativeMetric };
 });

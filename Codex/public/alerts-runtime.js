@@ -155,7 +155,21 @@
         failures.push(e.message);
       }
     }
-    if (types.some((t) => ["oi", "funding"].includes(t)))
+    const derivativeTypes=[...new Set(types.filter(t=>["oi","funding"].includes(t)))];
+    if (derivativeTypes.length && rule.venue && rule.product) {
+      const observations = await Promise.all(derivativeTypes.map(async kind=>{
+        try {
+          const d=await json("/api/lab/derivative-history?"+new URLSearchParams({venue:rule.venue,product:rule.product,kind}));
+          return {kind,metric:AlertsCore.derivativeMetric(kind,d)};
+        } catch {return {kind,metric:null};}
+      }));
+      for (const {kind,metric} of observations) {
+        out[kind]=metric?.value ?? null;
+        if (!metric) failures.push(kind+" · нет свежей истории выбранной пары");
+        else if(rule.logic==="AND" || types.every(t=>derivativeTypes.includes(t)))
+          out._eventIds=[...(out._eventIds||[]),kind+":"+metric.time];
+      }
+    } else if (derivativeTypes.length)
       try {
         const d = await json("/api/lab/derivatives"),
           r = d.rows.find((x) => x.asset === asset),
@@ -229,7 +243,7 @@
     try {
       await Promise.all(
         [
-          "/alerts-core.js",
+          "/alerts-core.js?v=derivatives",
           "/structure-core.js",
           "/arbitrage-core.js",
           "/whale-core.js",

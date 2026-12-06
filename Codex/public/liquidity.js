@@ -22,7 +22,14 @@
     const clock = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const pairs = {kraken:'Kraken',gate:'Gate',hyperliquid:'Hyperliquid',bingx:'BingX',bitget:'Bitget',mexc:'MEXC',bybit:'Bybit',okx:'OKX',binance:'Binance'};
     update({});
-    let active=true, historyCursor, lastSnapshot=0, tapeAt=0;
+    const canStream = new Set(['kraken:spot','hyperliquid:perp','gate:perp','gate:spot','binance:spot','bingx:spot','bingx:perp',
+      'okx:spot','okx:perp','bitget:spot','bitget:perp']);
+    let active=true, historyCursor, lastSnapshot=0, fallbackBook, tapeAt=0, fallbackTape=[];
+    let streamSource, streamRetry, liveBook, liveTape=[], liveAt=0;
+    function marketLabel(base,quote) {
+      const [exchange,type]=selected.venue.split(':');
+      if(base&&quote)label=(pairs[exchange]||exchange)+" · "+base+"/"+quote+" · "+(type==='spot'?'спот':'фьючерсы');
+    }
     function setStatus(message, offline=false) {
       if(status.textContent!==message) status.textContent=message;
       status.parentElement.classList.toggle('offline',offline);
@@ -51,33 +58,74 @@
       }
       return {run, stop(){clearTimeout(timer);request?.abort();request=null;}};
     }
+    function renderFallback(error) {
+      const message=lastSnapshot?(error?"Последний снимок · ":"Снимок · ")+clock.format(lastSnapshot):error?"Стакан недоступен":"Подключение…";
+      if (!liveBook) {
+        update({book:fallbackBook,status:message,live:false,stale:!!error,empty:error || null});
+        setStatus(message,!!error);
+      }
+    }
     const depth=registerFeed("depth-history",d=>{
-      const [exchange,type]=selected.venue.split(':');
-      if(d.base&&d.quote)label=(pairs[exchange]||exchange)+" · "+d.base+"/"+d.quote+" · "+(type==='spot'?'спот':'фьючерсы');
+      marketLabel(d.base,d.quote);
       historyCursor=d.history?.at(-1)?.time || d.historyAfter || undefined;
-      const message="Снимок · "+clock.format(d.at);
       if(lastSnapshot!==d.at) {
         lastSnapshot=d.at;
-        update({book:{bids:d.bids,asks:d.asks},base:d.base,quote:d.quote,status:message,stale:false});
-      } else update({status:message,stale:false});
-      setStatus(message);
+        fallbackBook={bids:d.bids,asks:d.asks};
+      }
+      update({base:d.base,quote:d.quote});
+      renderFallback();
       dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:d}));
     },e=>{
-      const message=lastSnapshot?"Последний снимок · "+clock.format(lastSnapshot):"Стакан недоступен";
-      update({status:message,stale:true,empty:e.message});
-      setStatus(message,true);
+      renderFallback(e.message);
       dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
     });
     const tape=registerFeed("tape",d=>{
-      const tapeStatus=d.rows.length?"Последние сделки · снимок":"Нет сделок в выборке";
-      if(tapeAt!==d.at){tapeAt=d.rows.length?d.at:0;update({tape:d.rows,tapeStatus});}
-      else update({tapeStatus});
+      if(tapeAt!==d.at){tapeAt=d.at;fallbackTape=d.rows;}
+      if(!liveTape.length) update({tape:fallbackTape,tapeStatus:fallbackTape.length?"Последние сделки · снимок":"Нет сделок в выборке"});
     },()=>{
-      update({tapeStatus:tapeAt?"Последние полученные · "+clock.format(tapeAt):"Сделки недоступны"});
+      if(!liveTape.length)update({tapeStatus:tapeAt?"Последние полученные · "+clock.format(tapeAt):"Сделки недоступны"});
     });
+    function useFallback() {
+      liveBook=null;liveAt=0;liveTape=[];
+      renderFallback();
+      update({tape:fallbackTape,tapeStatus:fallbackTape.length?"Последние сделки · снимок":null});
+    }
+    function startStream() {
+      if (!active||document.hidden||streamSource||!canStream.has(selected.venue)||typeof EventSource==="undefined")return;
+      const source=streamSource=new EventSource("/api/lab/live-depth?"+params);
+      source.onmessage=({data})=>{
+        if(streamSource!==source)return;
+        let d;
+        try {d=JSON.parse(data);}catch{return;}
+        if(d.status!=="live" || !d.book || !Number.isFinite(d.receivedAt)){
+          if(liveBook || liveTape.length)useFallback();
+          return;
+        }
+        marketLabel(d.base,d.quote);
+        const tapeChanged=(d.tape?.[0]?.id!==liveTape[0]?.id || d.tape?.length!==liveTape.length);
+        if(tapeChanged)liveTape=Array.isArray(d.tape)?d.tape:[];
+        if(liveAt!==d.receivedAt || !liveBook){liveAt=d.receivedAt;liveBook=d.book;}
+        const mode=d.book.sampled?"Live · снимки L2":"Live · до 2/с";
+        update({book:liveBook,live:true,stale:false,status:mode,base:d.base,quote:d.quote,
+          tape:liveTape.length?liveTape:fallbackTape,
+          tapeStatus:liveTape.length?"Live":fallbackTape.length?"Последние сделки · снимок":null});
+        setStatus(mode);
+      };
+      source.onerror=()=>{
+        if(streamSource!==source)return;
+        if(liveBook||liveTape.length)useFallback();
+        if(source.readyState===EventSource.CLOSED){
+          streamSource=null;streamRetry=setTimeout(startStream,30000);
+        }
+      };
+    }
     const feeds=[depth,tape];
-    function run() {feeds.forEach(feed=>feed.run());}
-    function stop(){feeds.forEach(feed=>feed.stop());}
+    function run() {feeds.forEach(feed=>feed.run());startStream();}
+    function stop(){
+      feeds.forEach(feed=>feed.stop());
+      clearTimeout(streamRetry);streamSource?.close();streamSource=null;
+      if(liveBook || liveTape.length)useFallback();
+    }
     run();
     document.addEventListener("visibilitychange",()=>document.hidden?stop():run());
     // Refresh on re-entry instead of leaving a frozen heatmap after bfcache restores it.
@@ -126,7 +174,7 @@
     if (!stream.renderTimer) stream.renderTimer = setTimeout(() => {
       stream.renderTimer = null;
       if (generation === stream.generation) { updateNotice(); renderBook(); queueClusters(); }
-    }, 260);
+    }, 500);
   }
   function applyTrades(rows, generation) {
     if (generation !== stream.generation || !rows.length) return;

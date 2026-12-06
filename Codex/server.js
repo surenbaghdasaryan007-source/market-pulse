@@ -387,6 +387,7 @@ const server = http.createServer(async (req, res) => {
       if ((p === '/api/lab/telegram' && req.method !== 'POST') || (p !== '/api/lab/telegram' && req.method !== 'GET'))
         return sendJSON(req, res, 405, {error:'Метод не поддерживается'});
       try {
+        if (p === '/api/lab/live-depth') return await require('./exchanges/live-depth').sse(req,res,url);
         if (p === '/api/lab/stream') return hub.sse(req, res, url);
         if (p === '/api/lab/stream-batch') return hub.sseBatch(req,res,url);
         let data;
@@ -395,6 +396,7 @@ const server = http.createServer(async (req, res) => {
           await u.refresh(key); data=u.page(key,url.searchParams);
         } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));
         else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
+        else if (p === '/api/lab/derivative-history') data=await require('./exchanges/derivative-history').derivativeHistory(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('kind'));
         else if (p === '/api/lab/instrument') data=await require('./exchanges/instrument').instrument(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/catalog-liquidations') {
           const venue=url.searchParams.get('venue'),product=url.searchParams.get('product');
@@ -419,10 +421,16 @@ const server = http.createServer(async (req, res) => {
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
         else if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
         else if (p === '/api/lab/netflow') data = await require('./netflow-service').netflow(url.searchParams.get('address')||undefined);
-        else if (p === '/api/lab/health') data = {...hub.health(),algo:require('./exchanges/radar').health()};
+        else if (p === '/api/lab/health') data = {...hub.health(),algo:require('./exchanges/radar').health(),liveDepth:require('./exchanges/live-depth').health()};
         else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
         else if (p === '/api/lab/telegram') data = await require('./telegram').deliver(req);
-        else if (p === '/api/lab/arbitrage') data = await require('./arbitrage-data').comparisons(url.searchParams.get('asset') || 'BTC');
+        else if (p === '/api/lab/arbitrage') {
+          const arb=require('./arbitrage-data'),venue=url.searchParams.get('venue'),product=url.searchParams.get('product');
+          if(venue || product){
+            if(!venue || !product)throw Object.assign(Error('Укажите биржу и пару'),{status:400});
+            data=await arb.exactComparisons(venue,product);
+          } else data=await arb.comparisons(url.searchParams.get('asset') || 'BTC');
+        }
         else if (p === '/api/lab/whale-candidates') {
           const asset = url.searchParams.get('asset') || 'BTC';
           if (!hub.ASSETS.includes(asset)) throw Object.assign(new Error('Неверный актив'), {status:400});
