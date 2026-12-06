@@ -1,4 +1,5 @@
 "use strict";
+const { BYBIT_MARKET } = require("./bybit-market");
 const { TF, candle, normalize } = require("../chart-data");
 const { request, cached } = require("../data-hub");
 const { refresh } = require("./universe");
@@ -33,7 +34,7 @@ async function load(key, m, tf) {
     );
   } else if (exchange === "bybit") {
     raw = await request(
-      "https://api.bybit.com/v5/market/kline?category=" +
+      BYBIT_MARKET + "kline?category=" +
         (spot ? "spot" : "linear") +
         "&symbol=" +
         s +

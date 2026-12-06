@@ -1,16 +1,15 @@
 "use strict";
 
 const { refresh } = require("./universe");
+const { BYBIT_MARKET:BYBIT } = require("./bybit-market");
 const { cached, num, request } = require("../data-hub");
 
 const LIMIT = 96;
 const HOUR = 3600000;
 const GATE = "https://api.gateio.ws/api/v4/futures/usdt/";
-// Bybit documents both hostnames for its global mainnet.
-const BYBIT = "https://api.bytick.com/v5/market/";
 const supports = (venue, kind) =>
   ["gate:perp", "bybit:perp"].includes(venue) ||
-  (venue === "hyperliquid:perp" && kind === "funding");
+  (["hyperliquid:perp","okx:perp","bitget:perp"].includes(venue) && kind === "funding");
 const httpError = (message, status) => Object.assign(new Error(message), { status });
 
 function normalize(rows, mapper, kind, now) {
@@ -78,6 +77,22 @@ function createDerivativeHistory({ lookup = refresh, fetchJSON = request, cache 
         mapper = funding
           ? row => [Number(row.fundingRateTimestamp), num(row.fundingRate) === null ? null : num(row.fundingRate) * 100]
           : row => [Number(row.timestamp), num(row.openInterest)];
+      } else if (venue === "okx:perp") {
+        source = "OKX";
+        const payload=await fetchJSON("https://www.okx.com/api/v5/public/funding-rate-history?instId="+symbol+"&limit="+LIMIT);
+        if(payload?.code!=="0" || !Array.isArray(payload.data) ||
+           payload.data.some(row=>row?.instId!==product || row.instType!=="SWAP"))
+          throw httpError("OKX вернул некорректную историю контракта",502);
+        data=payload.data;
+        mapper=row=>[Number(row.fundingTime),num(row.realizedRate)===null ? null : num(row.realizedRate)*100];
+      } else if (venue === "bitget:perp") {
+        source = "Bitget";
+        const payload=await fetchJSON("https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol="+symbol+
+          "&productType=USDT-FUTURES&pageNo=1&pageSize="+LIMIT);
+        if(payload?.code!=="00000" || !Array.isArray(payload.data) || payload.data.some(row=>row?.symbol!==product))
+          throw httpError("Bitget вернул некорректную историю контракта",502);
+        data=payload.data;
+        mapper=row=>[Number(row.fundingTime),num(row.fundingRate)===null ? null : num(row.fundingRate)*100];
       } else {
         source = "Hyperliquid";
         interval = "1h";

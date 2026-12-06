@@ -69,3 +69,16 @@ test("Bybit's official alternate mainnet verifies the market when bulk catalog i
  assert.ok(calls.every(x=>x.hostname==="api.bytick.com" && x.searchParams.get("symbol")==="BTCUSDT"));
  await assert.rejects(load("bybit:perp","ETHUSDT","oi"),{status:404});
 });
+
+test("OKX settled and Bitget reported funding preserve exact products",async()=>{
+  const now=1800000000000;
+  const helper=createDerivativeHistory({
+    lookup:async()=>({markets:{rows:new Map([["BTC-USDT-SWAP",{base:"BTC"}],["BTCUSDT",{base:"BTC"}]])}}),
+    cache:(_,__,fn)=>fn(), now:()=>now,
+    fetchJSON:async url=>url.includes("okx.com") ? {code:"0",data:[
+      {instId:"BTC-USDT-SWAP",instType:"SWAP",fundingTime:String(now-1000),fundingRate:"0.02",realizedRate:"-0.0008"}
+    ]} : {code:"00000",data:[{symbol:"BTCUSDT",fundingTime:String(now-1000),fundingRate:"0.0005"}]}
+  });
+  assert.equal((await helper("okx:perp","BTC-USDT-SWAP","funding")).rows[0].value,-.08);
+  assert.equal((await helper("bitget:perp","BTCUSDT","funding")).rows[0].value,.05);
+});

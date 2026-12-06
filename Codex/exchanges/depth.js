@@ -1,4 +1,5 @@
 "use strict";
+const { BYBIT_MARKET } = require("./bybit-market");
 const { request, cached } = require("../data-hub");
 const { refresh } = require("./universe");
 async function book(key, raw) {
@@ -55,7 +56,7 @@ async function book(key, raw) {
     } else if (ex === "bybit") {
       d = (
         await request(
-          "https://api.bybit.com/v5/market/orderbook?category=" +
+          BYBIT_MARKET + "orderbook?category=" +
             (spot ? "spot" : "linear") +
             "&symbol=" +
             id +
