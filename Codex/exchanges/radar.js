@@ -131,10 +131,12 @@ function monitor(key, v, priority) {
     }
   }
   if (priority && v.markets.rows.has(priority)) p.pins.set(priority, now);
-  for (const [k, t] of p.pins) if (now - t > 90000) p.pins.delete(k);
+  for (const [k, t] of p.pins)
+    if (now - t > 90000 || !v.markets.rows.has(k)) p.pins.delete(k);
   while (p.pins.size > 4) p.pins.delete(p.pins.keys().next().value);
+  const removedMarket = p.markets.some((m) => !v.markets.rows.has(m.raw));
   if (
-    now - p.lastSelection < 60000 &&
+    !removedMarket && now - p.lastSelection < 60000 &&
     (!priority || p.detectors.has(priority) || now - p.lastSelection < 10000)
   )
     return p;
@@ -157,8 +159,7 @@ function monitor(key, v, priority) {
   p.lastSelection = now;
   p.activeCount = active.length;
   if (
-    !selected.length ||
-    selected
+    selected.length > 0 && selected
       .map((m) => m.raw)
       .sort()
       .join("|") ===
@@ -169,6 +170,7 @@ function monitor(key, v, priority) {
   )
     return p;
   p.stop?.();
+  p.stop = null;
   p.last.clear();
   p.liqs.clear();
   for (const raw of p.oi.keys())
@@ -176,6 +178,10 @@ function monitor(key, v, priority) {
   p.markets = selected;
   p.detectors.clear();
   p.issue = null;
+  if (!selected.length) {
+    p.issue = "Нет подходящих активных инструментов";
+    return p;
+  }
   for (const m of selected)
     p.detectors.set(
       m.raw,
