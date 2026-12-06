@@ -171,4 +171,26 @@ async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
     },
   );
 }
-module.exports = { radar };
+async function instrumentRadar(venue,product,timeframe,options={}) {
+  const data = await require("./exchanges/candles").candles(venue, product, timeframe);
+  const seconds = TF[timeframe]*60;
+  const rules = {
+    volumeRatio: Math.max(1,Math.min(20,Number(options.volumeRatio)||2)),
+    movePct: Math.max(.01,Math.min(50,Number(options.movePct)||1)),
+    volatilityRatio: Math.max(1,Math.min(20,Number(options.volatilityRatio)||2)),
+  };
+  const events = core.scan(data.candles,{...rules,seconds}).map(e=>({
+    ...e,asset:product,exchange:data.exchange,market:data.market,venue,product,
+  }));
+  const last = data.candles.findLast(c=>(c.time+seconds)*1000<=Date.now());
+  for (const e of structures.scan(data.candles,{seconds,timeframe}).events) {
+    if(!last || e.confirmedAt < last.time-seconds*2 ||
+      !["BOS","CHoCH","MSS","FVG","Order Block","Liquidity Sweep","Compression"].includes(e.type)) continue;
+    events.push({id:e.id,asset:product,exchange:data.exchange,market:data.market,venue,product,
+      type:e.type,reason:e.reason,time:(e.confirmedAt+seconds)*1000,score:null});
+  }
+  return {rules,events,coverage:[{asset:product,exchange:venue,status:"REST",updatedAt:data.fetchedAt}],
+    time:Date.now(),universe:[product],
+    method:"Выбранная пара · закрытые свечи OHLCV. Funding, ликвидации и крупные сделки не входят в этот режим."};
+}
+module.exports = { radar, instrumentRadar };

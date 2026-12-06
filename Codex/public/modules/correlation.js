@@ -1,6 +1,8 @@
+import {mountCatalogComparison} from "./catalog-comparison.js";
 import { content, ctx, esc, fmt, table, row, link } from "/workbench.js";
 import { core, universe } from "./pro-shared.js";
 export async function mount() {
+  if(ctx.venue) return mountCatalogComparison("correlation");
   const c = await core();
   content.innerHTML = `<div class="tool-toolbar"><label>Окно <select id="period">${["1H", "4H", "24H", "7D", "30D", "90D"].map((v) => `<option ${v === "7D" ? "selected" : ""}>${v}</option>`).join("")}</select></label><label>Мин. |r| <input id="minR" type="number" min="0" max="1" step=".1" value="0"></label><button id="compute">Рассчитать</button></div><p id="coverage" class="tool-status"></p><div id="matrix"></div><div class="tool-toolbar"><label>Сравнить <select id="compare">${MPNav.assets.map((v) => `<option ${v === "ETH" ? "selected" : ""}>${v}</option>`).join("")}</select></label></div><div id="comparison"></div><p class="tool-note">Pearson по логарифмическим доходностям: только одинаковые timestamps закрытых свечей одной биржи. Пары с разрывом между свечами исключены. Цвет показывает знак корреляции; это не прогноз. График — нормализованная доходность на общей истории. Требуется минимум 3 совпадающих доходности.</p>`;
   let data = [];

@@ -1,4 +1,44 @@
 (() => {
+  const q = new URLSearchParams(location.search);
+  const selected = MPNav.pair(q.get("venue"), q.get("product"));
+  if (selected) {
+    document.body.dataset.catalogDepth = "true";
+    const host = document.querySelector(".main .content");
+    const panel = document.createElement("section");
+    panel.className = "card catalog-depth";
+    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" data-market-picker type="button">Все пары</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2, не историческая тепловая карта. Данные разных рынков не смешиваются.</p><a href="/liquidity">Открыть историческую карту для поддерживаемых активов</a>';
+    host.replaceChildren(panel);
+    panel.querySelector("[data-depth-market]").textContent = selected.venue + " · " + selected.product;
+    const status = panel.querySelector("[data-depth-state]");
+    const body = panel.querySelector("tbody");
+    const number = new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:10});
+    let busy = false;
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const r = await fetch("/api/lab/depth?"+new URLSearchParams(selected),{signal:AbortSignal.timeout(15000)});
+        const d = await r.json();
+        if(!r.ok) throw Error(d.error || "Стакан недоступен");
+        body.replaceChildren();
+        for(const [side,levels] of [["Продажа",d.asks],["Покупка",d.bids]]) for(const level of levels) {
+          const tr=document.createElement("tr");
+          for(const value of [side,number.format(level.price),number.format(level.size)]) {
+            const td=document.createElement("td");td.textContent=value;tr.append(td);
+          }
+          body.append(tr);
+        }
+        status.textContent="Снимок получен в "+new Date(d.at).toLocaleTimeString();
+      } catch(e) {
+        body.replaceChildren();
+        status.textContent=e.message;
+      } finally {busy=false;}
+    }
+    refresh();
+    const timer=setInterval(refresh,15000);
+    addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+    return;
+  }
   const $ = selector => document.querySelector(selector);
   const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
   const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0 };

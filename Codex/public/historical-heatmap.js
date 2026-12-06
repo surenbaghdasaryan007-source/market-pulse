@@ -1,5 +1,6 @@
 /* Actual sampled L2 states. Disappearance is a book change, never a claimed execution. */
 (function () {
+  if (document.body.dataset.catalogDepth) return;
   const parent =
     document.querySelector(".liquidity-grid") ||
     document.querySelector(".book-layout") ||

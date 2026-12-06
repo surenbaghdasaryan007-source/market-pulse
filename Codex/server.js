@@ -395,7 +395,13 @@ const server = http.createServer(async (req, res) => {
             const trades = await hub.request('https://api.hyperliquid.xyz/info', {type:'recentTrades', coin:asset});
             return {source:'Hyperliquid recentTrades', time:Date.now(), addresses:[...new Set(trades.flatMap(t => t.users || []).filter(a => /^0x[a-fA-F0-9]{40}$/.test(a)))].slice(0,12)};
           });
-        } else if (p === '/api/lab/radar') data = await require('./radar-service').radar(url.searchParams.get('exchange') || 'kraken', url.searchParams.get('timeframe') || '1H', Object.fromEntries(url.searchParams));
+        } else if (p === '/api/lab/radar') {
+          const params=Object.fromEntries(url.searchParams), service=require('./radar-service');
+          if (params.venue || params.product) {
+            if (!params.venue || !params.product) throw Object.assign(Error('Укажите биржу и пару'), {status:400});
+            data = await service.instrumentRadar(params.venue,params.product,params.timeframe||'1H',params);
+          } else data=await service.radar(params.exchange||'kraken',params.timeframe||'1H',params);
+        }
         else if (p === '/api/lab/derivatives') data = await hub.derivativeSnapshot();
         else if (p === '/api/lab/wallet') data = await hub.wallet(url.searchParams.get('address') || '');
         else if (p === '/api/lab/history') data = hub.stream(url.searchParams.get('exchange') || 'kraken', url.searchParams.get('asset') || 'BTC', url.searchParams.get('kind') || 'book').envelope();

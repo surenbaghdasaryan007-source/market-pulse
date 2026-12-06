@@ -57,9 +57,20 @@ export async function mount() {
         assetSelect.add(new Option(c.product,c.product,true,true));
         exchangeSelect.add(new Option(c.venue,c.venue,true,true));
       }
-      const choose=document.createElement('a');
-      choose.textContent='Каталог';
-      choose.href='/algo-radar?'+new URLSearchParams({tab:'catalog',cell:i,...(c.venue?{venue:c.venue}:{})});
+      const choose=document.createElement('button');
+      choose.type='button';
+      choose.textContent='Все пары';
+      choose.onclick=()=>window.MPMarketPicker.open({
+        venue:c.venue || c.exchange+":spot",
+        onPick(market){
+          Object.assign(c,market,{asset:market.product,exchange:market.venue.split(":")[0]});
+          const query = new URLSearchParams(location.search);
+          if (ctx.venue && i === (Number(query.get("cell")) || 0))
+            history.replaceState(null,"",MPNav.pairHref("/multichart",market,{cell:i,timeframe:c.timeframe}));
+          save();
+          mountCells();
+        }
+      });
       box.querySelector('header').append(choose);
       grid.append(box);
       const chart = MPChart.create(box.querySelector(".tool-chart"), {

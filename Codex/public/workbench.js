@@ -28,9 +28,9 @@ for (const [key, value] of new URLSearchParams(location.search))
   contextQuery.set(key, value);
 export const ctx = MPNav.context(contextQuery);
 const pageQuery=new URLSearchParams(location.search);
-const exactRoutes=["structure","multi-timeframe","sessions","replay","backtest","orderflow","multichart","risk"];
-const venue=pageQuery.get("venue"), product=pageQuery.get("product");
-export const qualified=exactRoutes.includes(location.pathname.slice(1)) && /^(binance|bybit|bingx|okx|gate|mexc|bitget|kraken|hyperliquid):(spot|perp)$/.test(venue) && typeof product==="string" && /^[\p{L}\p{N}_.:/ -]{1,100}$/u.test(product);
+const {venue,product} = MPNav.pair(pageQuery.get("venue"), pageQuery.get("product")) || {};
+export const qualified = location.pathname !== "/algo-radar" && MPNav.exactRoutes.has(location.pathname) && !!venue &&
+  (!MPNav.perpetualOnly.has(location.pathname) || venue.endsWith(":perp"));
 if(qualified)Object.assign(ctx,{venue,product,exchange:venue.split(":")[0],asset:product});
 else store.set("context", ctx);
 export const content = $("#toolContent");
@@ -120,6 +120,15 @@ if(qualified){
   $("#assetActions").hidden=false;
   $("#assetActions").innerHTML=esc(ctx.venue+" · "+ctx.product)+" "+[["/charts","График"],["/structure","SMC"],["/multi-timeframe","Таймфреймы"],["/sessions","Сессии"],["/orderflow","Order Flow"],["/multichart","Multichart"],["/risk","Риск"],["/replay","Replay"],["/backtest","Backtest"],["/algo-radar","Algo Radar"]].map(([p,t])=>'<a href="'+esc(link(p))+'">'+t+'</a>').join("");
 }else $("#assetActions").innerHTML = actions();
+if (MPNav.exactRoutes.has(location.pathname) && route !== "algo-radar") {
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "btn ghost";
+  pick.dataset.marketPicker = "";
+  pick.textContent = "Все пары";
+  $("#contextControls").before(pick);
+}
+
 for (const id of ["contextAsset", "contextExchange", "contextTF"])
   $("#" + id).onchange = () =>
     (location.href = link(location.pathname, $("#contextAsset").value, {

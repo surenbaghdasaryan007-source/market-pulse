@@ -13,6 +13,7 @@
   <link rel="preload" href="/fonts/inter-cyrillic-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css?v=20261205">
   <link rel="stylesheet" href="/restored-tools.css">
+  <link rel="stylesheet" href="/market-picker.css">
 </head>
 <body class="page-overview">
 <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -79,9 +80,10 @@
 
       <section class="card screener reveal-scroll" id="screenerSection" aria-labelledby="screenerTitle">
         <div class="card-head">
-          <div><h2 id="screenerTitle">Скринер <span class="count" id="totalCount">0</span></h2><p>Крипта — спот Kraken. Индексы и Forex — справочные котировки Yahoo Finance.</p></div>
-          <div class="head-meta"><span class="live-dot" aria-hidden="true"></span><a class="link-arrow" href="/algo-radar?tab=catalog">Все биржи</a><span id="refreshDescription">Автообновление: 1 мин</span></div>
+          <div><h2 id="screenerTitle">Скринер <span class="count" id="totalCount">0</span></h2><p>На витрине — подборка Kraken, индексы и Forex. Полный криптокаталог — в «Все пары».</p></div>
+          <div class="head-meta"><span class="live-dot" aria-hidden="true"></span><button type="button" class="btn ghost" id="marketCatalogToggle" aria-controls="marketCatalogMain" aria-expanded="false">Все пары</button><span id="refreshDescription">Автообновление: 1 мин</span></div>
         </div>
+        <div id="marketCatalogMain" hidden></div>
         <div class="screener-bar">
           <div class="segmented tabs" role="tablist" aria-label="Рынок">
             <button class="tab active" role="tab" type="button" data-category="Все">Все</button>
@@ -230,6 +232,7 @@
 <script src="/translate.js"></script>
 <script src="/app.js?v=20261205"></script>
 <script src="/navigation.js"></script>
+    <script src="/market-picker.js" defer></script>
 <script src="/restored-nav.js"></script>
 </body>
 </html>

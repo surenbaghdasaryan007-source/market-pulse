@@ -43,7 +43,7 @@ export async function candles(
       }),
   );
 }
-export async function universe(tf = ctx.timeframe, assets = MPNav.assets) {
+export async function universe(tf = ctx.timeframe, assets = ctx.venue ? [ctx.product] : MPNav.assets) {
   const out = [];
   for (let i = 0; i < assets.length; i += 2)
     out.push(
