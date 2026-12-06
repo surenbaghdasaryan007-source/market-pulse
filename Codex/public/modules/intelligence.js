@@ -1,6 +1,7 @@
 import {
   content,
   ctx,
+  qualified,
   api,
   esc,
   fmt,
@@ -10,8 +11,83 @@ import {
   store,
   script,
 } from "/workbench.js";
+const QUALIFIED_PROMPTS = ["Сводка по выбранной паре", "Структура и компрессия на 1H", "Повышенный объём", "Ликвидность рядом с ценой"];
+const STRUCTURE_TYPES = new Set(["BOS","CHoCH","MSS","FVG","Order Block","Liquidity Sweep","Compression"]);
+export function qualifiedEvents(data, venue, product, intent) {
+  return (data.events || [])
+    .filter(e=>e.venue===venue && e.product===product && Number.isFinite(e.time))
+    .filter(e=>intent.summary ||
+      (intent.compression && e.type==="Compression") ||
+      (intent.structure && STRUCTURE_TYPES.has(e.type)) ||
+      (intent.volume && e.type==="volume"))
+    .sort((a,b)=>b.time-a.time).slice(0,30);
+}
+async function mountQualified() {
+  const {venue,product}=ctx, exact={venue,product};
+  const name=esc(venue+" · "+product);
+  content.innerHTML=`<section class="tool-panel"><h2>Алгоритмическая аналитика · ${name}</h2><p class="tool-note">Анализируется только выбранная пара. События рассчитаны по правилам на реальных данных, без прогноза и без языковой модели.</p><form id="intelligenceForm" class="tool-toolbar"><input id="intelligenceQuery" style="flex:1;min-width:200px" aria-label="Аналитический запрос" maxlength="500"><button type="submit">Анализировать</button></form><div class="tool-toolbar">${QUALIFIED_PROMPTS.map(q=>`<button type="button" data-prompt="${q}">${q}</button>`).join("")}</div></section><div id="intelligenceAnswer" aria-live="polite"></div>`;
+  const answer=content.querySelector("#intelligenceAnswer"), input=content.querySelector("#intelligenceQuery");
+  let request=0;
+  async function run() {
+    const q=input.value.trim(), current=++request, intent=IntelligenceCore.interpret(q);
+    const tf=intent.timeframe || ctx.timeframe;
+    const wantsOHLCV=intent.summary || intent.compression || intent.structure || intent.volume;
+    const blocks=[];
+    if(intent.oiDivergence)blocks.push("<p class='tool-note'>Дивергенция OI и цены для точной пары не рассчитывается: текущих значений недостаточно без синхронизированной истории.</p>");
+    if(!wantsOHLCV && !intent.liquidity) {
+      answer.innerHTML=blocks.join("") || "<p class='tool-note'>Выберите сводку, структуру, компрессию, объём или скопления ликвидности.</p>";
+      return;
+    }
+    answer.innerHTML="<p class='tool-status'>REST · получаем данные выбранной пары…</p>";
+    await Promise.all([
+      wantsOHLCV ? (async()=>{
+        let html="<h2>Свечи · "+esc(tf)+"</h2>";
+        try {
+          const d=await api("/api/lab/radar?"+new URLSearchParams({...exact,timeframe:tf}));
+          const coverage=d.coverage?.find(c=>c.asset===product && c.exchange===venue);
+          if(!coverage || coverage.status!=="REST") throw Error("Источник не подтвердил покрытие выбранной пары");
+          const observed=Date.parse(coverage.updatedAt);
+          html+="<p class='tool-status'>REST · "+name+" · "+esc(Number.isFinite(observed)?new Date(observed).toLocaleString():"время получения не указано")+"</p>";
+          const events=qualifiedEvents(d,venue,product,intent);
+          html+=table(["Событие","Время","Score","Наблюдение"],events.map(e=>row([
+            esc(e.type),esc(new Date(e.time).toLocaleString()),fmt(e.score,0),esc(e.reason)
+          ])));
+          html+="<p class='tool-note'>"+esc(d.method)+"</p>";
+        }catch(e){html+="<p class='tool-error'>Свечи недоступны · "+esc(e.message)+"</p>";}
+        blocks[1]=html;
+      })() : null,
+      intent.liquidity ? (async()=>{
+        let html="<h2>Снимок лимитных заявок</h2>";
+        try {
+          const d=await api("/api/lab/depth?"+new URLSearchParams(exact));
+          if(d.key!==venue || d.raw!==product || !Number.isFinite(d.at) || !d.bids?.length || !d.asks?.length || d.bids[0].price>=d.asks[0].price)
+            throw Error("Нет проверенного снимка выбранного рынка");
+          const mid=(d.bids[0].price+d.asks[0].price)/2;
+          if(!(mid>0) || !Number.isFinite(mid)) throw Error("Некорректные цены снимка");
+          if(Date.now()-d.at>30000)throw Error("Последний снимок устарел");
+          const levels=[...d.bids.map(l=>({...l,side:"Bid"})),...d.asks.map(l=>({...l,side:"Ask"}))]
+            .map(l=>({...l,value:l.price*l.size,distance:Math.abs(l.price/mid-1)*100}))
+            .filter(l=>Number.isFinite(l.value) && l.value>=100000 && Number.isFinite(l.distance) && l.distance<=.5)
+            .sort((a,b)=>b.value-a.value).slice(0,10);
+          html+="<p class='tool-status'>REST · "+name+" · "+esc(new Date(d.at).toLocaleString())+"</p>";
+          html+=table(["Сторона","Цена","Стоимость · "+(d.quote||"котировка"),"От mid, %"],levels.map(l=>row([esc(l.side),fmt(l.price,12),fmt(l.value),fmt(l.distance,4)])));
+          html+="<p class='tool-note'>Уровни от 100 000 единиц котировки в пределах 0,5% от середины стакана. Видимая глубина ограничена снимком; заявки могут быть сняты. Снимок и свечи не подтверждают одновременность событий.</p>";
+        }catch(e){html+="<p class='tool-error'>Стакан недоступен · "+esc(e.message)+"</p>";}
+        blocks[2]=html;
+      })() : null
+    ]);
+    if(current!==request)return;
+    answer.innerHTML="<p class='tool-note'>Запрос: "+esc(q)+" · анализируется "+name+"</p>"+
+      blocks.join("")+'<p><a href="'+esc(MPNav.pairHref("/charts",exact,{timeframe:tf}))+'">Открыть график той же пары</a></p>';
+  }
+  content.querySelector("#intelligenceForm").onsubmit=e=>{e.preventDefault();run();};
+  content.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{input.value=b.dataset.prompt;run();});
+  input.value=QUALIFIED_PROMPTS[0];
+  await run();
+}
 export async function mount() {
   await script("/intelligence-core.js");
+  if(qualified)return mountQualified();
   await script("/structure-core.js");
   content.innerHTML = `<section class="tool-panel"><h2>Алгоритмическая аналитика</h2><p class="tool-note">Детерминированный движок правил по реальным данным. Языковая модель и платные AI API не используются. Ответ показывает применённые условия, источник и время наблюдения.</p><form id="intelligenceForm" class="tool-toolbar"><input id="intelligenceQuery" style="flex:1;min-width:200px" aria-label="Аналитический запрос" placeholder="Найди активы с компрессией на 1H" maxlength="500"><button type="submit">Анализировать</button></form><div class="tool-toolbar">${["Найди активы с компрессией на 1H", "Покажи монеты, где растёт OI и падает цена", "Найди повышенный объём возле скоплений ликвидности", "Сводка по рынку"].map((q) => `<button data-prompt="${q}">${q}</button>`).join("")}</div></section><div id="intelligenceAnswer"></div>`;
   let busy = false,
