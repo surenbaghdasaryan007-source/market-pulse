@@ -222,3 +222,24 @@ test("liquid reference prefers observed turnover over extreme thin-market range"
   assert.equal(liquidReference(v).raw,"BTCUSD");
   assert.equal(liquidReference({...v,quotes:{rows:new Map()}}),null);
 });
+
+test("offline empty venue never consumes a deep-monitor group slot", async (t) => {
+  const universe = require("../exchanges/universe");
+  const radar = require("../exchanges/radar");
+  t.mock.method(universe, "refresh", async () => ({
+    markets:{rows:new Map(),error:"HTTP 403"},
+    quotes:{rows:new Map(),error:"HTTP 403",at:0}
+  }));
+  for (const key of ["bybit:spot","bybit:perp","binance:spot","kraken:spot"]) {
+    const result = await radar.snapshot(key);
+    assert.equal(result.instruments.length,0);
+    assert.match(result.issue,/HTTP 403/);
+    assert.equal(radar.health().some(p=>p.key===key),false);
+  }
+});
+test("ranking excludes contracts with unknown size conversion", () => {
+  const radar = require("../exchanges/radar");
+  const markets = [{raw:"A",quote:"USDT",multiplier:null},{raw:"B",quote:"USDT",multiplier:1}];
+  const v = {markets:{rows:new Map(markets.map(m=>[m.raw,m]))},quotes:{rows:new Map(markets.map(m=>[m.raw,{volume:10000,rangePct:10}]))}};
+  assert.deepEqual(radar.ranked(v).map(m=>m.raw),["B"]);
+});
