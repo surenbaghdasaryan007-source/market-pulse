@@ -255,6 +255,35 @@ export async function mount() {
     chart?.destroy();
     render();
   }
+  const catalogList = document.createElement("section");
+  catalogList.className = "tool-panel";
+  catalogList.innerHTML = '<h2>Пары из общего каталога</h2><button type="button">Добавить любую пару</button><p class="tool-status" role="status"></p><div data-catalog-watch></div>';
+  content.after(catalogList);
+  let extra = store.get("catalog-watchlist",[]);
+  if (!Array.isArray(extra)) extra=[];
+  extra=extra.map(p=>MPNav.pair(p?.venue,p?.product)).filter(Boolean).slice(0,100);
+  const format = () => {
+    const host = catalogList.querySelector("[data-catalog-watch]");
+    host.replaceChildren();
+    for(const pair of extra) {
+      const item=document.createElement("p"), link=document.createElement("a"), remove=document.createElement("button");
+      link.href=MPNav.pairHref("/charts",pair,{timeframe:ctx.timeframe});
+      link.textContent=pair.product+" · "+pair.venue;
+      remove.textContent="Убрать";remove.type="button";
+      remove.onclick=()=>{extra=extra.filter(x=>x!==pair);store.set("catalog-watchlist",extra);format();};
+      item.append(link," ",remove);host.append(item);
+    }
+  };
+  catalogList.querySelector("button").onclick=()=>window.MPMarketPicker.open({
+    onPick(pair){
+      const status=catalogList.querySelector('[role="status"]');
+      if(extra.some(x=>x.venue===pair.venue&&x.product===pair.product)){status.textContent="Пара уже в списке.";return;}
+      if(extra.length>=100){status.textContent="В списке уже 100 пар.";return;}
+      extra.push(pair);store.set("catalog-watchlist",extra);format();
+      status.textContent="Добавлена "+pair.product+" · "+pair.venue;
+    }
+  });
+  format();
   render();
   await load();
   addEventListener("pagehide", () => chart?.destroy(), { once: true });

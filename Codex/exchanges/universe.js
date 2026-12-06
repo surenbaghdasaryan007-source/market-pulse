@@ -88,13 +88,14 @@ function page(key, q) {
           (a.value - b.value),
   );
   const offset = Math.max(0, Math.trunc(Number(q.get("offset")) || 0));
+  const limit = Math.max(1, Math.min(75, Math.trunc(Number(q.get("limit")) || 75)));
   return {
     key,
     deep: !!require("./streams").urls[key],
     count: v.markets.rows.size,
     baseSymbols: new Set([...v.markets.rows.values()].map((r) => r.base)).size,
     total: rows.length,
-    offset,
+    offset, limit,
     venues: Object.keys(venues),
     sources: venues[key].sources,
     marketTime: v.markets.at || null,
@@ -106,7 +107,7 @@ function page(key, q) {
           ? "Partial"
           : "Offline"
         : "REST",
-    rows: rows.slice(offset, offset + 75).map(({ m, t }) => ({ ...m, ...t })),
+    rows: rows.slice(offset, offset + limit).map(({ m, t }) => ({ ...m, ...t })),
   };
 }
 module.exports = { venue, refresh, page, dollarQuotes };

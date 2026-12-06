@@ -69,9 +69,22 @@
     ],
   ];
   const assets = ["BTC", "ETH", "SOL", "XRP", "DOGE"];
+  const catalogVenues = ["kraken:spot", "hyperliquid:perp", ...["binance","bybit","bingx","okx","gate","mexc","bitget"].flatMap(x=>[x+":spot", x+":perp"])];
+  const exactRoutes = new Set(["/charts","/structure","/multi-timeframe","/sessions","/replay","/backtest","/orderflow","/multichart","/risk","/algo-radar","/volatility","/radar","/funding","/open-interest","/liquidity","/correlation","/strength","/alerts"]);
+  const perpetualOnly = new Set(["/funding","/open-interest"]);
+  function pair(venue, product) {
+    return catalogVenues.includes(venue) && typeof product === "string" &&
+      /^[\p{L}\p{N}_.:/ -]{1,100}$/u.test(product) && product.trim() === product
+      ? {venue,product} : null;
+  }
+  function pairHref(route, market, extra = {}) {
+    const target = exactRoutes.has(route) && (!perpetualOnly.has(route) || market.venue.endsWith(":perp")) ? route : "/charts";
+    return target + "?" + new URLSearchParams({...extra,...market});
+  }
+
   return {
     groups,
-    assets,
+    assets, catalogVenues, exactRoutes, perpetualOnly, pair, pairHref,
     items: groups.flatMap((g) => g[1]),
     context(search) {
       const q = new URLSearchParams(search);

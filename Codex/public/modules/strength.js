@@ -1,6 +1,8 @@
+import {mountCatalogComparison} from "./catalog-comparison.js";
 import { content, ctx, esc, fmt, table, row, link } from "/workbench.js";
 import { core, universe } from "./pro-shared.js";
 export async function mount() {
+  if(ctx.venue) return mountCatalogComparison("strength");
   const c = await core();
   content.innerHTML = `<div class="tool-toolbar"><label>Benchmark <select id="benchmark"><option>BTC</option><option>ETH</option><option value="market">Равновзвешенный рынок 5 активов</option>${MPNav.assets
     .filter((a) => !["BTC", "ETH"].includes(a))

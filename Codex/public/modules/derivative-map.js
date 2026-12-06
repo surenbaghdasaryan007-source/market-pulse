@@ -1,6 +1,20 @@
-import { content, api, esc, fmt, table, row, link } from "/workbench.js";
+import { content, ctx, api, esc, fmt, table, row, link } from "/workbench.js";
 import { equitySVG } from "./pro-shared.js";
+async function selectedContract(kind) {
+  content.textContent = "Загружаем данные контракта…";
+  const d = await api("/api/lab/instrument?" + new URLSearchParams({venue:ctx.venue,product:ctx.product}));
+  const t = d.ticker;
+  const isFunding = kind === "funding";
+  const value = isFunding ? (Number.isFinite(t.funding) ? t.funding*100 : null) : t.oiBase ?? t.oiNative;
+  const unit = isFunding ? "% · ставка биржи" : Number.isFinite(t.oiBase) ? d.market.base : "единицы источника";
+  content.innerHTML = table(["Контракт",isFunding?"Funding":"Open Interest","Единицы","Источник"],[
+    row([esc(d.market.raw),fmt(value,8),esc(unit),esc(ctx.venue)])
+  ]) + '<p class="tool-note"></p>';
+  content.querySelector(".tool-note").textContent = "Текущий снимок. История этого контракта не подставляется из других рынков."
+    +(d.errors?.length ? " Часть данных недоступна: "+d.errors.join("; ") : "");
+}
 export async function mountMap(kind) {
+  if(ctx.venue) return selectedContract(kind);
   content.innerHTML = `<div class="tool-toolbar"><button id="refresh">Обновить</button><label>Актив <select id="selectedAsset">${MPNav.assets.map((a) => `<option>${a}</option>`).join("")}</select></label></div><p id="mapStatus" class="tool-status"></p><div id="mapRows"></div><div id="mapHistory"></div><p class="tool-note">Проверенное покрытие этого раздела: Hyperliquid perpetual USDC. Funding исходно за 1 час; 8h — линейная нормализация ×8, не обещание следующего начисления. OI исходно в монетах, USD = OI × mark price; разные единицы не складываются. История — реальные наблюдения при запросах к серверу, ограничена жизнью процесса. Нет 24/7 сборщика; неполное окно не выдаётся за полное. Неточное изменение при недостаточном окне скрывается.</p>`;
   let d = null;
   function render() {

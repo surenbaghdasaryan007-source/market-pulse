@@ -591,7 +591,7 @@
   }
   $("#pairForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    if(catalog){location.href="/algo-radar?"+new URLSearchParams({venue,tab:"catalog"});return;}
+    if(catalog){window.MPMarketPicker.open({venue,timeframe:state.timeframe});return;}
     const value = $("#terminalPair").value.trim().toUpperCase();
     if (!/^[A-Z0-9]{4,24}$/.test(value)) {
       message("Введите пару, например BTCUSD или ETHUSDT.");

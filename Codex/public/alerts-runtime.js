@@ -64,11 +64,12 @@
       )
     ) {
       try {
-        if (!["kraken", "binance", "bybit"].includes(exchange))
+        if (!rule.venue && !["kraken", "binance", "bybit"].includes(exchange))
           throw new Error(
             "Для цены/структуры выберите поддерживаемую spot-биржу",
           );
         const d = await json(
+          rule.venue && rule.product ? "/api/lab/candles?" + new URLSearchParams({venue:rule.venue,product:rule.product,timeframe:rule.timeframe}) :
           "/api/chart?" +
             new URLSearchParams({
               exchange,
@@ -120,7 +121,7 @@
               ...get("structure-rules", {}),
               seconds,
             }),
-            lastTime = closed.at(-1).time,
+            lastTime = closed.at(-1)?.time,
             previous = get("smc-alert:" + rule.id, null),
             changes = StructureCore.lifecycleChanges(
               previous,

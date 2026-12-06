@@ -11,7 +11,7 @@ import {
   script,
 } from "/workbench.js";
 export async function mount() {
-  content.innerHTML = "<p>Сканирование пяти ликвидных активов…</p>";
+  content.textContent = ctx.venue ? "Сканирование "+ctx.product+"…" : "Сканирование подборки активов…";
   const rules = store.get("radar-rules", {
     volumeRatio: 2,
     movePct: 1,
@@ -25,7 +25,7 @@ export async function mount() {
     asset: "all",
     minScore: 0,
   });
-  content.innerHTML = `<div class="tool-toolbar"><label>Событие <select id="eventType"><option value="all">Все</option>${["volume", "price", "volatility", "impulse", "breakout", "oi", "funding", "divergence", "large-trade", "liquidations", "BOS", "CHoCH", "MSS", "FVG", "Order Block", "Liquidity Sweep", "Compression"].map((x) => `<option>${x}</option>`).join("")}</select></label><label>Актив <select id="eventAsset"><option value="all">Все</option>${d.universe.map((x) => `<option>${x}</option>`).join("")}</select></label><label>Score ≥ <input id="minScore" type="number" min="0" max="100" value="${filter.minScore}"></label><button id="radarPreset">Сильные аномалии ≥ 60</button><details><summary>Пороги обнаружения</summary><label>Объём × <input id="radarVolumeRatio" type="number" min="1" max="20" step=".1" value="${rules.volumeRatio}"></label><label>Движение % <input id="radarMovePct" type="number" min=".01" max="50" step=".1" value="${rules.movePct}"></label><label>Волатильность × <input id="radarVolatilityRatio" type="number" min="1" max="20" step=".1" value="${rules.volatilityRatio}"></label><button id="applyRadarRules">Применить</button></details><button id="refreshRadar">Обновить</button></div><p class="tool-note">${esc(d.method)}</p><p id="radarLiveStatus" class="tool-status">REST · ${new Date(d.time).toLocaleString()}</p><div id="radarRows"></div><details class="tool-panel"><summary>Покрытие и источники</summary>${table(
+  content.innerHTML = `<div class="tool-toolbar"><label>Событие <select id="eventType"><option value="all">Все</option>${["volume", "price", "volatility", "impulse", "breakout", "oi", "funding", "divergence", "large-trade", "liquidations", "BOS", "CHoCH", "MSS", "FVG", "Order Block", "Liquidity Sweep", "Compression"].map((x) => `<option>${esc(x)}</option>`).join("")}</select></label><label>Актив <select id="eventAsset"><option value="all">Все</option>${d.universe.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label><label>Score ≥ <input id="minScore" type="number" min="0" max="100" value="${filter.minScore}"></label><button id="radarPreset">Сильные аномалии ≥ 60</button><details><summary>Пороги обнаружения</summary><label>Объём × <input id="radarVolumeRatio" type="number" min="1" max="20" step=".1" value="${rules.volumeRatio}"></label><label>Движение % <input id="radarMovePct" type="number" min=".01" max="50" step=".1" value="${rules.movePct}"></label><label>Волатильность × <input id="radarVolatilityRatio" type="number" min="1" max="20" step=".1" value="${rules.volatilityRatio}"></label><button id="applyRadarRules">Применить</button></details><button id="refreshRadar">Обновить</button></div><p class="tool-note">${esc(d.method)}</p><p id="radarLiveStatus" class="tool-status">REST · ${new Date(d.time).toLocaleString()}</p><div id="radarRows"></div><details class="tool-panel"><summary>Покрытие и источники</summary>${table(
     ["Актив", "Биржа", "Статус", "Обновление"],
     d.coverage.map((c) =>
       row([
@@ -35,12 +35,12 @@ export async function mount() {
         esc(c.error || new Date(c.updatedAt).toLocaleString()),
       ]),
     ),
-  )}</details><p class="tool-note">Окно: ${esc(ctx.timeframe)}. Порог объёма ${rules.volumeRatio}×, движения ${rules.movePct}%, волатильности ${rules.volatilityRatio}×; score и фильтры не являются торговым сигналом. Крупные сделки и ликвидации появятся после наблюдения соответствующих потоков. Для OI/funding выберите Hyperliquid.</p>`;
+  )}</details><p class="tool-note">Окно: ${esc(ctx.timeframe)}. Порог объёма ${rules.volumeRatio}×, движения ${rules.movePct}%, волатильности ${rules.volatilityRatio}×; score и фильтры не являются торговым сигналом. Для выбранной пары доступен анализ свечей; режим подборки поддерживает дополнительные источники.</p>`;
   const type = document.querySelector("#eventType"),
     asset = document.querySelector("#eventAsset"),
     min = document.querySelector("#minScore");
   type.value = filter.type;
-  asset.value = filter.asset;
+  asset.value = d.universe.includes(filter.asset) ? filter.asset : "all";
   function render() {
     filter = { type: type.value, asset: asset.value, minScore: +min.value };
     store.set("radar-filters", filter);
@@ -67,7 +67,7 @@ export async function mount() {
       ["Актив", "Рынок", "Событие", "Score ↕", "Причина", "Время"],
       events.map((e) =>
         row([
-          `<a href="${e.exchange === "hyperliquid" ? link("/liquidity", e.asset, { exchange: "hyperliquid" }) + "#liquidityChart" : link("/charts", e.asset, { exchange: e.exchange, symbol: e.asset + (e.exchange === "kraken" ? "USD" : "USDT"), event: e.type, eventTime: Math.floor(e.time / 1000) })}">${esc(e.asset)} ↗</a>`,
+          `<a href="${e.venue ? esc(MPNav.pairHref("/charts",{venue:e.venue,product:e.product},{timeframe:ctx.timeframe})) : e.exchange === "hyperliquid" ? link("/liquidity", e.asset, { exchange: "hyperliquid" }) + "#liquidityChart" : link("/charts", e.asset, { exchange: e.exchange, symbol: e.asset + (e.exchange === "kraken" ? "USD" : "USDT"), event: e.type, eventTime: Math.floor(e.time / 1000) })}">${esc(e.asset)} ↗</a>`,
           esc(e.exchange + " " + (e.market || "")),
           esc(e.type),
           fmt(e.score, 0),
@@ -116,7 +116,7 @@ export async function mount() {
   render();
   await script("/data-client.js");
   const stops = [];
-  if (["kraken", "binance", "bybit", "hyperliquid"].includes(ctx.exchange))
+  if (!ctx.venue && ["kraken", "binance", "bybit", "hyperliquid"].includes(ctx.exchange))
     for (const asset of MPNav.assets)
       stops.push(
         MPData.subscribe(
@@ -124,7 +124,7 @@ export async function mount() {
           () => {},
         ),
       );
-  if (ctx.exchange === "bybit")
+  if (!ctx.venue && ctx.exchange === "bybit")
     for (const asset of MPNav.assets)
       stops.push(
         MPData.subscribe(

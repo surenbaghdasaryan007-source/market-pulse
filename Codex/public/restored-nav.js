@@ -43,7 +43,13 @@
   for (const key of ["asset", "exchange", "timeframe"])
     if (query.has(key)) stored[key] = query.get(key);
   const ctx = model.context(new URLSearchParams(stored));
+  const explicitPair = model.pair(query.get("venue"),query.get("product")), lastPair = get("catalog-pair",{});
+  if (explicitPair) save("catalog-pair",explicitPair);
+  const selectedPair = explicitPair || model.pair(lastPair.venue,lastPair.product);
   function hrefFor(href) {
+    if (selectedPair && model.exactRoutes.has(href) &&
+        (!model.perpetualOnly.has(href) || selectedPair.venue.endsWith(":perp")))
+      return model.pairHref(href,selectedPair,{timeframe:ctx.timeframe});
     if (href === "/charts" && ctx.exchange === "hyperliquid")
       return (
         "/liquidity?" +
@@ -91,6 +97,12 @@
   let pins = get("pinned-sections", []),
     closed = get("restored-categories", []);
   nav.classList.add("mp-restored-nav");
+  const allPairs = document.createElement("button");
+  allPairs.type = "button";
+  allPairs.className = "nav-item";
+  allPairs.dataset.marketPicker = "";
+  allPairs.innerHTML = svg("charts") + "<span>Все пары</span>";
+  nav.append(allPairs);
   const makeLink = ([id, label, href], withPin = true) => {
     const row = document.createElement("div");
     row.className = "restored-nav-row";
@@ -201,7 +213,11 @@
           (location.href = "/?category=" + encodeURIComponent(b.dataset.side)),
       );
   });
-  for (const a of nav.querySelectorAll("a.nav-item")) {
+  for (const a of document.querySelectorAll(".side-nav a.nav-item, .dock a")) {
+    const target = new URL(a.href);
+    if (selectedPair && target.origin === location.origin && model.exactRoutes.has(target.pathname) &&
+        (!model.perpetualOnly.has(target.pathname) || selectedPair.venue.endsWith(":perp")))
+      a.href = model.pairHref(target.pathname,selectedPair,{timeframe:ctx.timeframe});
     const u = new URL(a.href);
     const active =
       u.origin === location.origin &&
@@ -259,6 +275,7 @@
   }
   document.addEventListener("keydown", (e) => {
     if (!document.body.classList.contains("restored-nav-open")) return;
+    if (e.target.closest("dialog[open]")) return;
     if (e.key === "Escape") closeNav();
     if (e.key === "Tab") {
       const items = [...sidebar.querySelectorAll("a,button,summary")].filter(
