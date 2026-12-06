@@ -52,3 +52,23 @@ test("regular execution patterns are directional and reject stale, duplicate and
   assert.equal(r.executionPatterns(trades.map((t,i) => ({...t, time: i === 3 ? t.time + 900 : t.time})), {now}).length, 0);
   assert.equal(r.executionPatterns([...trades, ...trades.map((t,i) => ({...t,id:"sell"+i,side:"sell",time:t.time+100}))], {now}).length, 0);
 });
+
+test("pressure signals require a populated baseline and meaningful directional volume", () => {
+  const now = 120000;
+  const baseline = Array.from({length: 12}, (_,i) => ({
+    id:"base"+i, time:now-59000+i*2000, price:100, size:1, side:i%2?"buy":"sell"
+  }));
+  const burst = Array.from({length: 12}, (_,i) => ({
+    id:"burst"+i, time:now-29000+i*2000, price:100+i*0.1, size:4, side:"buy"
+  }));
+  const events = r.pressurePatterns([...baseline,...burst],{now});
+  assert.deepEqual(events.map(e=>e.type), ["aggressive-buy","pump-activity"]);
+  assert(events.every(e=>e.score>=0 && e.score<=100));
+  assert.equal(r.pressurePatterns(burst,{now}).length,0);
+  assert.equal(r.pressurePatterns([...baseline,...burst.map((t,i)=>({...t,side:i%2?"buy":"sell"}))],{now}).length,0);
+  assert.equal(r.pressurePatterns([...baseline,...burst.map(t=>({...t,id:"repeat"}))],{now}).length,0);
+  const down = burst.map((t,i)=>({...t,price:100-i*0.1,side:"sell"}));
+  assert.deepEqual(r.pressurePatterns([...baseline,...down],{now}).map(e=>e.type),["aggressive-sell","dump-activity"]);
+  const flat = burst.map(t=>({...t,price:100}));
+  assert.deepEqual(r.pressurePatterns([...baseline,...flat],{now}).map(e=>e.type),["aggressive-buy"]);
+});
