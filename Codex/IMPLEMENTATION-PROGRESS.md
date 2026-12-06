@@ -242,3 +242,7 @@ Production recheck exposed that an empty Bybit pool (HTTP 403) consumed one of t
 ### Follow-up — L2 data integrity
 
 Production PR #18 verified simultaneous Kraken, Binance and OKX spot deep monitoring (24 selected, 110 observed executions, zero drops/gaps in the sample); Bybit 403 no longer consumes a pool. Added numeric sequence ordering, strict finite/sorted/non-crossed book validation, book update/rejection counters and last valid book timestamp. Invalid books reset L2 evidence to avoid false refill patterns; stale snapshots are ignored. New regression cases added, not yet executed. This does not add L2 support to venues without validated book feeds.
+
+### Follow-up — Kraken timestamp precision
+
+PR #19 production verified 287 accepted Kraken and 135 OKX L2 updates, with 139 Kraken rejections and zero OKX rejections in the sample. Date.parse truncates submillisecond precision, a plausible contributor to repeated timestamps; exact cause distribution not yet measured. Preserve RFC3339 fractional milliseconds in Kraken trades and books. Classify rejected snapshots as invalid, repeated timestamp or out-of-order. Added regression coverage. Full suite and post-deploy counts pending. Initial production 503 cleared after application startup.
