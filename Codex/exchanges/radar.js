@@ -74,6 +74,17 @@ function ranked(v) {
   };
   return eligible.sort((a, b) => score(b) - score(a)).slice(0, 100);
 }
+// Reserve a liquid reference market to verify actual trade ingestion even
+// when highly volatile, thinly traded products dominate the anomaly shortlist.
+function liquidReference(v) {
+  const turnover = m => {
+    const q = v.quotes.rows.get(m.raw);
+    return q?.volume ?? (q?.baseVolume > 0 ? q.baseVolume * q.price : 0);
+  };
+  return [...v.markets.rows.values()]
+    .filter(m => universe.dollarQuotes.has(m.quote) && m.multiplier > 0 && turnover(m) > 0)
+    .sort((a,b) => turnover(b)-turnover(a))[0] || null;
+}
 function health() {
   const now = Date.now();
   return [...pools.values()].map((p) => ({
@@ -140,6 +151,7 @@ function monitor(key, v, priority) {
     (!priority || p.detectors.has(priority) || now - p.lastSelection < 10000)
   )
     return p;
+  const reference = liquidReference(v);
   const active = ranked(v),
     previous = new Set(p.markets.map((m) => m.raw)),
     limit = process.memoryUsage().rss > 350 * 1048576 ? 4 : maxInstruments;
@@ -151,6 +163,7 @@ function monitor(key, v, priority) {
         ...Array.from(p.pins.keys(), (id) => v.markets.rows.get(id)).filter(
           Boolean,
         ),
+        ...(reference ? [reference] : []),
         ...keep,
         ...active,
       ].map((m) => [m.raw, m]),
@@ -179,7 +192,7 @@ function monitor(key, v, priority) {
   p.detectors.clear();
   p.issue = null;
   if (!selected.length) {
-    p.issue = "Нет подходящих активных инструментов";
+    p.issue = [v.markets.error, v.quotes.error].filter(Boolean).join("; ") || "Нет подходящих активных инструментов";
     return p;
   }
   for (const m of selected)
@@ -256,7 +269,9 @@ async function snapshot(key, priority) {
     key,
     supported: !!urls[key],
     issue:
-      p?.issue || (!p && urls[key] ? "Лимит групп или нет подписки" : null),
+      p?.issue || [v.markets.error, v.quotes.error].filter(Boolean).join("; ") || (!p && urls[key] ? "Лимит групп или нет подписки" : null),
+    catalogErrors: [v.markets.error, v.quotes.error].filter(Boolean),
+    priorityMissing: !!priority && !v.markets.rows.has(priority),
     gaps: p?.gaps ?? null,
     capacity: maxGroups * maxInstruments,
     activeCount: p?.activeCount || 0,
@@ -272,4 +287,4 @@ async function snapshot(key, priority) {
       .map((e) => ({ ...e, status: status(e, now, online(e.raw)) })),
   };
 }
-module.exports = { snapshot, ranked, events, health };
+module.exports = { snapshot, ranked, liquidReference, events, health };
