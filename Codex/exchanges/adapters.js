@@ -1,6 +1,7 @@
 "use strict";
 // Every instrument is identified by venue, market and the venue's own product id.
 const { request, num } = require("../data-hub");
+const { BYBIT_MARKET, bybitCatalog, bybitRows } = require("./bybit-market");
 const step = (decimals) =>
   Number.isInteger(Number(decimals)) && decimals != null
     ? 10 ** -Number(decimals)
@@ -109,40 +110,26 @@ for (const type of ["spot", "perp"]) {
         ),
       ),
   );
-  const by = "https://api.bybit.com/v5/market/",
-    cat = "?category=" + (spot ? "spot" : "linear");
-  function byRows(d) {
-    if (d.retCode !== 0) throw Error("Bybit: " + d.retMsg);
-    return d.result.list;
-  }
-  function byMarkets(d) {
-    return byRows(d)
+  const byCategory = spot ? "spot" : "linear";
+  const cat = "?category=" + byCategory;
+  function byMarkets(rows) {
+    return rows
       .filter(
-        (r) =>
-          r.status === "Trading" &&
-          (spot ||
-            (r.contractType === "LinearPerpetual" && r.settleCoin === "USDT")),
+        (r) => r.status === "Trading" &&
+          (spot || (r.contractType === "LinearPerpetual" && r.settleCoin === "USDT")),
       )
-      .map((r) =>
-        market(
-          r.symbol,
-          r.baseCoin,
-          r.quoteCoin,
-          r.priceFilter.tickSize,
-          r.lotSizeFilter.qtyStep ?? r.lotSizeFilter.basePrecision,
-          1,
-          r.launchTime,
-        ),
-      );
+      .map((r) => market(r.symbol,r.baseCoin,r.quoteCoin,r.priceFilter?.tickSize,
+        r.lotSizeFilter?.qtyStep ?? r.lotSizeFilter?.basePrecision,1,r.launchTime))
+      .filter(Boolean);
   }
   register(
     "bybit",
     type,
-    by + "instruments-info" + cat,
-    by + "tickers" + cat,
-    byMarkets,
+    BYBIT_MARKET + "instruments-info" + cat,
+    BYBIT_MARKET + "tickers" + cat,
+    (d)=>byMarkets(bybitRows(d,byCategory)),
     (d) =>
-      byRows(d).map((r) =>
+      bybitRows(d,byCategory).map((r) =>
         ticker(
           r.symbol,
           r.lastPrice,
@@ -162,26 +149,7 @@ for (const type of ["spot", "perp"]) {
         ),
       ),
   );
-  if (!spot)
-    venues["bybit:perp"].getMarkets = async () => {
-      const rows = [],
-        seen = new Set();
-      let cursor = "";
-      do {
-        const d = await request(
-          by +
-            "instruments-info" +
-            cat +
-            "&limit=1000&cursor=" +
-            encodeURIComponent(cursor),
-        );
-        rows.push(...byMarkets(d));
-        cursor = d.result.nextPageCursor;
-        if (cursor && seen.has(cursor)) throw Error("Bybit: repeated cursor");
-        seen.add(cursor);
-      } while (cursor);
-      return rows;
-    };
+  venues["bybit:"+type].getMarkets=async()=>byMarkets(await bybitCatalog(byCategory));
   const bx =
     "https://open-api.bingx.com/openApi/" +
     (spot ? "spot/v1/" : "swap/v2/quote/");

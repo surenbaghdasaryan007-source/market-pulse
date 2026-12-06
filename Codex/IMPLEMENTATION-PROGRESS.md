@@ -301,3 +301,9 @@ Qualified funding alerts now use the latest public settlement, and qualified OI 
 ### Follow-up — Binance Spot sampled depth
 
 The public combined trade and top-20 depth stream delivers native Binance Spot snapshots. The exact symbol is taken from the subscription envelope, updates with duplicate or reversed sequence IDs are discarded, and missing exchange event timestamps are treated as publication-time estimates. The sample is usable for the order-book display, not for sequenced absorption/refill evidence. A direct BTC/ETH/SOL trial produced 165 checked depth snapshots and 204 trades in 9 seconds. The Binance perpetual catalog still returned HTTP 451 from the deployed region; no unofficial relay is inserted.
+
+### Follow-up — Bybit official public catalog and qualified REST
+
+When the primary Bybit API hostname returns HTTP 403, the documented alternative global-mainnet hostname is suitable for the same public metadata. The exact catalog, candles, current REST depth and recent-tape adapters now use that hostname. Linear instruments follow the native cursor to include later pages, deduplicate exact symbols, and fail closed on malformed or cyclic pagination. Spot does not use cursor pagination. No inference of missing instruments, provider proxy or paid API is introduced.
+
+The same exact history view and Funding alert now support settled OKX and Bitget funding. OKX uses realized rates, not predictions; both sources must match the requested instrument. These are free recent observations, not a claim of complete all-time histories.

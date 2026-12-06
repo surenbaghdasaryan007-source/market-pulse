@@ -27,7 +27,7 @@ export async function mount() {
   const unsupported = new Set(["algo","liquidations","large-trade","position","arbitrage"]);
   const hourlyOI = ["gate:perp","bybit:perp"];
   if(!hourlyOI.includes(ctx.venue))unsupported.add("oi");
-  if(![...hourlyOI,"hyperliquid:perp"].includes(ctx.venue))unsupported.add("funding");
+  if(![...hourlyOI,"hyperliquid:perp","okx:perp","bitget:perp"].includes(ctx.venue))unsupported.add("funding");
   function label(type,venue) {
     if(venue && type==="funding")return "Последний расчёт Funding %";
     if(venue && type==="oi")return "Изменение OI за 1ч, %";

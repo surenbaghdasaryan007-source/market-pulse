@@ -1,4 +1,5 @@
 "use strict";
+const { BYBIT_MARKET } = require("./bybit-market");
 const { request, cached } = require("../data-hub");
 const { refresh } = require("./universe");
 const milliseconds = (t) => (Number(t) < 1e11 ? Number(t) * 1000 : Number(t));
@@ -97,7 +98,7 @@ async function load(key, m) {
     );
   } else if (ex === "bybit") {
     const d = await request(
-      "https://api.bybit.com/v5/market/recent-trade?category=" +
+      BYBIT_MARKET + "recent-trade?category=" +
         (spot ? "spot" : "linear") +
         "&symbol=" +
         id +
