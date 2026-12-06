@@ -159,7 +159,7 @@ function monitor(key, v, priority) {
   p.lastSelection = now;
   p.activeCount = active.length;
   if (
-    selected
+    selected.length > 0 && selected
       .map((m) => m.raw)
       .sort()
       .join("|") ===
