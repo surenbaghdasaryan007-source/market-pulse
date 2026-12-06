@@ -379,6 +379,16 @@ const server = http.createServer(async (req, res) => {
         } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));
         else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
         else if (p === '/api/lab/instrument') data=await require('./exchanges/instrument').instrument(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/catalog-liquidations') {
+          const venue=url.searchParams.get('venue'),product=url.searchParams.get('product');
+          const v=await require('./exchanges/universe').refresh(venue),m=v.markets.rows.get(product);
+          if(!m) throw Object.assign(Error(v.markets.error || 'Пара не найдена на выбранном рынке'),{status:v.markets.error?503:404});
+          const asset=m.base.toUpperCase(), selected={venue,product,base:m.base,quote:m.quote};
+          data=/^[A-Z0-9]{1,30}$/.test(asset)
+            ? {...await marketlight(asset,{catalog:true}),selected}
+            : {status:'unsupported_symbol',selected};
+        }
+        else if (p === '/api/lab/depth-history') data=await require('./exchanges/depth-history').observe(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/depth') data=await require('./exchanges/depth').book(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');

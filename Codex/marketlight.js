@@ -6,7 +6,7 @@ function createMarketlightService({ fetchImpl = fetch } = {}) {
   let cached = null;
   let pending = null;
   const amount = value => {
-    if ((typeof value !== 'number' && typeof value !== 'string') || value === '') return null;
+    if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   };
@@ -29,12 +29,16 @@ function createMarketlightService({ fetchImpl = fetch } = {}) {
         const label = `${PERIODS[index]}h`;
         if (result.status === 'rejected') { failedPeriods.push(label); return; }
         const source = result.value;
-        const coins = {};
+        const coins = new Map();
         for (const item of source.bySymbol) {
           if (typeof item.symbol !== 'string' || !item.symbol.endsWith('USDT')) continue;
           const asset = item.symbol.slice(0, -4);
-          if (!ASSETS.has(asset)) continue;
-          coins[asset] = { total:amount(item.total), long:amount(item.long), short:amount(item.short) };
+          if (!/^[A-Z0-9]{1,30}$/.test(asset)) continue;
+          const exchanges = Object.entries(item.byExchange || {})
+            .filter(([name,v]) => /^[a-z0-9-]{1,35}$/.test(name) &&
+              (amount(v?.long) !== null || amount(v?.short) !== null))
+            .map(([name])=>name).sort();
+          coins.set(asset,{total:amount(item.total),long:amount(item.long),short:amount(item.short),exchanges});
         }
         periods[label] = { coins, fromMs:amount(source.fromMs), toMs:amount(source.toMs) };
       });
@@ -46,17 +50,22 @@ function createMarketlightService({ fetchImpl = fetch } = {}) {
     })().finally(() => { pending = null; });
     return pending;
   }
-  return async function liquidations(asset) {
-    if (!ASSETS.has(asset)) return { status:'invalid_asset' };
+  return async function liquidations(asset,{catalog=false}={}) {
+    if (!(catalog ? /^[A-Z0-9]{1,30}$/.test(asset) : ASSETS.has(asset))) return { status:'invalid_asset' };
     const data = await getSummaries();
     if (data.status !== 'ok') return { status:data.status };
-    const periods = {};
+    const periods = {}, periodCoverage = {};
     for (const hours of PERIODS) {
-      const key = `${hours}h`, source = data.periods[key];
-      periods[key] = source?.coins[asset] || {total:null, long:null, short:null};
+      const key = `${hours}h`, source = data.periods[key], item=source?.coins.get(asset);
+      const {total=null,long=null,short=null,exchanges=[]}=item || {};
+      periods[key] = {total,long,short};
+      periodCoverage[key] = {status:!source ? "unavailable" : item && [total,long,short].some(x=>x!==null) ? "available" : "not_reported",exchanges};
     }
-    return { status:'ok', asset, symbol:`${asset}USDT`, source:'Marketlight', scope:'binance-bybit-okx',
-      fetchedAt:data.fetchedAt, periods, failedPeriods:data.failedPeriods };
+    const exchanges=[...new Set(Object.values(periodCoverage).flatMap(x=>x.exchanges))].sort();
+    return {status:"ok",asset,symbol:`${asset}USDT`,source:"Marketlight",
+      scope:exchanges.join(" · ") || null,periodCoverage,
+      fetchedAt:data.fetchedAt,periods,failedPeriods:data.failedPeriods};
+
   };
 }
 module.exports = { createMarketlightService };

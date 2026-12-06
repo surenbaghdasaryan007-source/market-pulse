@@ -6,7 +6,7 @@
     const host = document.querySelector(".main .content");
     const panel = document.createElement("section");
     panel.className = "card catalog-depth";
-    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" data-market-picker type="button">Все пары</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2, не историческая тепловая карта. Данные разных рынков не смешиваются.</p><a href="/liquidity">Открыть историческую карту для поддерживаемых активов</a>';
+    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" data-market-picker type="button">Все пары</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2 выбранной пары. История снимков отображается выше.</p><a href="/liquidity">Вернуться к обзору ликвидности</a>';
     host.replaceChildren(panel);
     panel.querySelector("[data-depth-market]").textContent = selected.venue + " · " + selected.product;
     const status = panel.querySelector("[data-depth-state]");
@@ -17,7 +17,7 @@
       if (busy || document.hidden) return;
       busy = true;
       try {
-        const r = await fetch("/api/lab/depth?"+new URLSearchParams(selected),{signal:AbortSignal.timeout(15000)});
+        const r = await fetch("/api/lab/depth-history?"+new URLSearchParams(selected),{signal:AbortSignal.timeout(15000)});
         const d = await r.json();
         if(!r.ok) throw Error(d.error || "Стакан недоступен");
         body.replaceChildren();
@@ -29,14 +29,17 @@
           body.append(tr);
         }
         status.textContent="Снимок получен в "+new Date(d.at).toLocaleTimeString();
+        dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{...d}}));
       } catch(e) {
         body.replaceChildren();
         status.textContent=e.message;
+        dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
       } finally {busy=false;}
     }
     refresh();
     const timer=setInterval(refresh,15000);
     addEventListener("pagehide",()=>clearInterval(timer),{once:true});
+    addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
     return;
   }
   const $ = selector => document.querySelector(selector);
@@ -294,7 +297,7 @@
       state.liquidationDisplayedAsset = asset;
       const date = new Date(data.fetchedAt);
       const missing = data.failedPeriods?.length ? ` Не загрузились периоды: ${data.failedPeriods.join(', ')}.` : '';
-      $('#liquidationInfo').textContent = `Источник: Marketlight. Контракт ${data.symbol}; Binance Futures, Bybit Perpetual и OKX Swap, не Kraken и Hyperliquid. Отсутствие значения не означает ноль. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.${missing}`;
+      $('#liquidationInfo').textContent = `Источник: Marketlight. Контракт ${data.symbol}; Биржи: ${data.scope || 'не указаны поставщиком'}. Это агрегат по USDT-деривативам. Отсутствие значения не означает ноль. Запрошено в ${date.toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit'})}.${missing}`;
     } catch {
       if (requestId !== state.liquidationRequestId) return;
       clearLiquidations('Нет данных');

@@ -1,6 +1,8 @@
 /* Actual sampled L2 states. Disappearance is a book change, never a claimed execution. */
 (function () {
-  if (document.body.dataset.catalogDepth) return;
+  const query=new URLSearchParams(location.search);
+  const exact=MPNav.pair(query.get("venue"),query.get("product"));
+  let frequency=exact ? 10000 : 2000;
   const parent =
     document.querySelector(".liquidity-grid") ||
     document.querySelector(".book-layout") ||
@@ -13,7 +15,15 @@
   panel.id = "historicalHeatmap";
   panel.innerHTML =
     '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. История начинается при первом подписчике; после сна или перезапуска Render теряется. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
-  if (parent.matches(".content")) parent.append(panel);
+  const choose=document.createElement("button");
+  choose.type="button";choose.className="btn ghost";choose.dataset.marketPicker="";
+  choose.textContent="Все пары";panel.querySelector(".tool-toolbar").prepend(choose);
+  if(exact){
+    panel.querySelector("h2").textContent="Historical Liquidity Heatmap · "+exact.product;
+    panel.querySelector(".tool-note:last-child").textContent=
+      "Реальные снимки стакана выбранной биржи, до 15 уровней на сторону. Сбор начинается при просмотре, примерно один снимок за 10–15 секунд. До 180 снимков и одного часа в памяти сервера; после перезапуска история начинается заново. Пустые интервалы не заполняются. Линия показывает середину стакана, не цену сделки.";
+    parent.querySelector(".catalog-depth")?.before(panel);
+  } else if (parent.matches(".content")) parent.append(panel);
   else parent.before(panel);
   let rows = [],
     stop = null,
@@ -59,7 +69,7 @@
     const x = (t) =>
         50 +
         ((t - visible[0].time) /
-          Math.max(2000, visible.at(-1).time - visible[0].time)) *
+          Math.max(frequency, visible.at(-1).time - visible[0].time)) *
           (width - 125),
       y = (p) => 20 + ((high - p) / (high - low)) * (height - 55);
     for (const s of visible) {
@@ -80,8 +90,8 @@
             y(l.price),
             Math.min(
               18,
-              ((width - 125) * 2000) /
-                Math.max(2000, visible.at(-1).time - visible[0].time) +
+              ((width - 125) * frequency) /
+                Math.max(frequency, visible.at(-1).time - visible[0].time) +
                 1,
             ),
             3,
@@ -93,7 +103,7 @@
     g.beginPath();
     let prev = null;
     for (const s of visible) {
-      if (!prev || s.time - prev.time > 6000) g.moveTo(x(s.time), y(s.mid));
+      if (!prev || s.time - prev.time > frequency * (exact ? 2 : 3)) g.moveTo(x(s.time), y(s.mid));
       else g.lineTo(x(s.time), y(s.mid));
       prev = s;
     }
@@ -106,8 +116,9 @@
       width - 145,
       height - 8,
     );
-    g.fillText(high.toFixed(2), width - 68, 20);
-    g.fillText(low.toFixed(2), width - 68, height - 35);
+        const compact=new Intl.NumberFormat("en-US",{maximumSignificantDigits:8,notation:high<0.0001?"scientific":"standard"});
+    g.fillText(compact.format(high),width-72,20);
+    g.fillText(compact.format(low),width-72,height-35);
   }
   function subscribe() {
     const asset = document.querySelector("#liquidityAsset").value,
@@ -161,7 +172,7 @@
     e.preventDefault();
     field("heatWindow").value = Math.max(
       10,
-      Math.min(900, +field("heatWindow").value + Math.sign(e.deltaY) * 20),
+      Math.min(+field("heatWindow").max, +field("heatWindow").value + Math.sign(e.deltaY) * 20),
     );
     draw();
   };
@@ -189,13 +200,30 @@
     }
   };
   new ResizeObserver(draw).observe(canvas);
-  document
-    .querySelector("#liquidityAsset")
-    .addEventListener("change", subscribe);
-  document
-    .querySelector("#liquidityVenue")
-    .addEventListener("click", () => requestAnimationFrame(subscribe));
   addEventListener("mp:toolthemechange", draw);
-  subscribe();
+  if(exact){
+    const cap=180;
+    field("heatWindow").max=cap;
+    field("heatOffset").max=0;
+    field("heatStatus").textContent="Ожидаем первый снимок · "+exact.venue+" · "+exact.product;
+    const onHistory = ({detail:d})=>{
+      if(d.error){
+        field("heatStatus").textContent=(rows.length?"Показана последняя доступная история · ":"Нет снимков · ")+d.error;
+        return;
+      }
+      frequency=d.intervalMs||10000;
+      rows=d.history||[];
+      field("heatOffset").max=Math.max(0,rows.length-1);
+      field("heatStatus").textContent=exact.venue+" · "+exact.product+" · снимков "+rows.length+
+        (rows.length ? " · с "+new Date(rows[0].time).toLocaleTimeString()+" до "+new Date(rows.at(-1).time).toLocaleTimeString() : "");
+      draw();
+    };
+    addEventListener("mp:catalog-depth-history",onHistory);
+    stop=()=>removeEventListener("mp:catalog-depth-history",onHistory);
+  }else{
+    document.querySelector("#liquidityAsset").addEventListener("change", subscribe);
+    document.querySelector("#liquidityVenue").addEventListener("click",()=>requestAnimationFrame(subscribe));
+    subscribe();
+  }
   addEventListener("pagehide", () => stop?.(), { once: true });
 })();
