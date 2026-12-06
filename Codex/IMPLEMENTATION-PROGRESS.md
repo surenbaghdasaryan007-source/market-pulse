@@ -230,3 +230,7 @@ Code is in exchanges/, server.js, public/catalog-feed.js, public/charts*, public
 ### Follow-up — subscription lifecycle
 
 After PR #15, obsolete deep subscriptions are released when their instruments disappear from a refreshed catalog, even during the selection cooldown. Missing pins are discarded. An empty eligible selection clears detectors and disconnects the old pool instead of retaining it. Source refresh failures still retain the last catalog; this change does not treat outages as delistings. Code review only; runtime regression verification pending.
+
+### Follow-up — production trade coverage
+
+Production Kraken monitor received six accepted STRK executions, but the initial high-range shortlist was dominated by sparse markets. Reserve one highest-turnover eligible dollar-quoted reference instrument within the existing deep cap, after user pins. Keep the volatility shortlist for remaining slots. Surface catalog errors in monitor responses and flag unknown exact product IDs. Production Bybit REST returned HTTP 403 from Render; no proxy or substitute quotes introduced. Kraken BTC/USD exact native product ID is XXBTZUSD. Binance and OKX spot catalogs responded successfully during the check. Added a regression test for reference selection; test execution pending at commit time.
