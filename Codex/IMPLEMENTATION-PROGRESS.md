@@ -238,3 +238,7 @@ Production Kraken monitor received six accepted STRK executions, but the initial
 ### Follow-up — deep-monitor capacity on source failures
 
 Production recheck exposed that an empty Bybit pool (HTTP 403) consumed one of three group slots, causing Binance to be refused while Kraken and OKX were monitored. Empty pools are now released immediately, while the response retains its source error. Products without a known positive contract multiplier are excluded from deep selection and pins, not from the general catalog. Added offline-capacity and contract eligibility regression cases. Runtime and suite verification pending at commit time.
+
+### Follow-up — L2 data integrity
+
+Production PR #18 verified simultaneous Kraken, Binance and OKX spot deep monitoring (24 selected, 110 observed executions, zero drops/gaps in the sample); Bybit 403 no longer consumes a pool. Added numeric sequence ordering, strict finite/sorted/non-crossed book validation, book update/rejection counters and last valid book timestamp. Invalid books reset L2 evidence to avoid false refill patterns; stale snapshots are ignored. New regression cases added, not yet executed. This does not add L2 support to venues without validated book feeds.
