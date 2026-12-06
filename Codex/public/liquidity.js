@@ -5,46 +5,63 @@
     document.body.dataset.catalogDepth = "true";
     const host = document.querySelector(".main .content");
     const panel = document.createElement("section");
-    panel.className = "card catalog-depth";
-    panel.innerHTML = '<div class="card-head"><div><h2>Стакан выбранной пары</h2><p data-depth-market></p></div><button class="btn ghost" id="liquidityAssetPicker" data-market-picker type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog">Актив ▾</button></div><p data-depth-state role="status"></p><div class="table-scroll"><table class="tool-table"><thead><tr><th>Сторона</th><th>Цена</th><th>Количество</th></tr></thead><tbody></tbody></table></div><p class="tool-note">Текущий снимок L2 выбранной пары. История снимков отображается выше.</p><a href="/liquidity">Вернуться к обзору ликвидности</a>';
+    panel.className = "card catalog-depth terminal-dom";
+    panel.id = "terminalBook";
+    panel.setAttribute("aria-labelledby","bookTitle");
     host.replaceChildren(panel);
-    panel.querySelector("[data-depth-market]").textContent = selected.venue + " · " + selected.product;
-    const status = panel.querySelector("[data-depth-state]");
-    const body = panel.querySelector("tbody");
-    const number = new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:10});
-    let busy = false;
+    const dom = TerminalOrderBook.mount(panel);
+    const actions = document.createElement("div");
+    actions.className = "dom-controls";
+    actions.innerHTML = '<button class="btn ghost" id="liquidityAssetPicker" data-market-picker type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog">Актив ▾</button><a class="btn ghost" href="/liquidity">К обзору</a>';
+    panel.querySelector(".dom-controls").before(actions);
+    const params = new URLSearchParams(selected);
+    const key = params.toString();
+    const label = selected.venue + " · " + selected.product;
+    const update = patch => dom.update(key,label,patch);
+    update({});
+    let timer = null, controller = null, active = true;
     async function refresh() {
-      if (busy || document.hidden) return;
-      busy = true;
-      try {
-        const r = await fetch("/api/lab/depth-history?"+new URLSearchParams(selected),{signal:AbortSignal.timeout(15000)});
+      if (!active || document.hidden || controller) return;
+      const request = controller = new AbortController();
+      const load = async name => {
+        const r = await fetch("/api/lab/"+name+"?"+params,{signal:AbortSignal.any([request.signal,AbortSignal.timeout(12000)])});
         const d = await r.json();
-        if(!r.ok) throw Error(d.error || "Стакан недоступен");
-        body.replaceChildren();
-        for(const [side,levels] of [["Продажа",d.asks],["Покупка",d.bids]]) for(const level of levels) {
-          const tr=document.createElement("tr");
-          for(const value of [side,number.format(level.price),number.format(level.size)]) {
-            const td=document.createElement("td");td.textContent=value;tr.append(td);
-          }
-          body.append(tr);
-        }
-        status.textContent="Снимок получен в "+new Date(d.at).toLocaleTimeString();
-        dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{...d}}));
-      } catch(e) {
-        body.replaceChildren();
-        status.textContent=e.message;
-        dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
-      } finally {busy=false;}
+        if(!r.ok) throw Error(d.error || "Источник недоступен");
+        return d;
+      };
+      const stale = () => controller!==request || !active;
+      await Promise.allSettled([
+        load("depth-history").then(d => {
+          if(stale()) return;
+          update({book:d,quote:d.quote,base:d.base,status:"Снимок · "+new Date(d.at).toLocaleTimeString("ru-RU")});
+          dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:d}));
+        }).catch(e => {
+          if(stale()) return;
+          update({book:null,status:"Стакан недоступен",empty:e.message});
+          dispatchEvent(new CustomEvent("mp:catalog-depth-history",{detail:{error:e.message}}));
+        }),
+        load("tape").then(d => {
+          if(stale()) return;
+          update({tape:d.rows,tapeStatus:d.rows.length?"Последние сделки · снимок":"Нет сделок в выборке"});
+        }).catch(() => {
+          if(!stale()) update({tape:[],tapeStatus:"Сделки недоступны"});
+        })
+      ]);
+      if(controller===request) controller=null;
     }
-    refresh();
-    const timer=setInterval(refresh,15000);
-    addEventListener("pagehide",()=>clearInterval(timer),{once:true});
-    addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
+    function start() { if (!timer) timer=setInterval(refresh,15000); refresh(); }
+    start();
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
+    addEventListener("pagehide",()=>{
+      active=false;clearInterval(timer);timer=null;controller?.abort();controller=null;
+    });
+    addEventListener("pageshow",e=>{if(e.persisted){active=true;start();}});
     return;
   }
+  const dom = TerminalOrderBook.mount(document.querySelector("#terminalBook"));
   const $ = selector => document.querySelector(selector);
   const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
-  const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0 };
+  const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0, tape:[] };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const formatters = new Map();
   function format(value, max = 2) {
@@ -56,13 +73,6 @@
   function unit(venue) { return venue === 'kraken' ? 'USD' : 'USDC'; }
   function isLive() {
     return !!stream.book && !!stream.socket && stream.socket.readyState === WebSocket.OPEN && Date.now() - stream.lastUpdate < 25000;
-  }
-  function updateIndicator() {
-    const badge = $('#bookIndicator');
-    const live = isLive();
-    badge.textContent = live ? 'Live' : 'Снимок · 15 с';
-    badge.classList.toggle('live', live);
-    badge.title = live ? 'Прямое соединение с выбранной биржей' : 'Нет живого потока: используется периодический снимок';
   }
   function updateNotice() {
     const live = isLive();
@@ -78,9 +88,8 @@
     stream.retry = stream.ping = stream.renderTimer = null;
     const oldSocket = stream.socket;
     if (stream.book && state.data?.venues?.[stream.venue]) state.data.venues[stream.venue].book = null;
-    stream.socket = null; stream.book = null; stream.venue = null; stream.lastUpdate = 0; stream.startedAt = 0; stream.attempts = 0;
+    stream.socket = null; stream.book = null; stream.venue = null; stream.lastUpdate = 0; stream.startedAt = 0; stream.attempts = 0; stream.tape = [];
     if (oldSocket) { oldSocket.onclose = null; oldSocket.onerror = null; oldSocket.onmessage = null; try { oldSocket.close(); } catch {} }
-    updateIndicator();
   }
   function applyStreamBook(book, generation) {
     if (generation !== stream.generation || !book?.bids?.length || !book?.asks?.length) return;
@@ -90,10 +99,22 @@
       hyperliquid:{market:`${state.asset}/USDC · бессрочный фьючерс`, book:null, trades:null}
     }, errors:[]};
     if (state.data.venues?.[state.venue]) state.data.venues[state.venue].book = book;
+    scheduleBook(generation);
+  }
+  function scheduleBook(generation) {
     if (!stream.renderTimer) stream.renderTimer = setTimeout(() => {
       stream.renderTimer = null;
-      if (generation === stream.generation) { updateIndicator(); updateNotice(); renderBook(); renderClusters(); }
-    }, 350);
+      if (generation === stream.generation) { updateNotice(); renderBook(); renderClusters(); }
+    }, 260);
+  }
+  function applyTrades(rows, generation) {
+    if (generation !== stream.generation || !rows.length) return;
+    const unique = new Map();
+    for (const trade of [...stream.tape,...rows]) {
+      if (trade.time>0 && trade.price>0 && trade.size>0 && trade.id!=null) unique.set(String(trade.id),trade);
+    }
+    stream.tape = [...unique.values()].sort((a,b)=>b.time-a.time).slice(0,40);
+    scheduleBook(generation);
   }
   function startStream() {
     stopStream();
@@ -111,8 +132,11 @@
       const krakenBook = venue === 'kraken' ? OrderBookStream.createKrakenBook(25) : null;
       socket.onopen = () => {
         if (generation !== stream.generation) return;
-        if (venue === 'kraken') socket.send(JSON.stringify({method:'subscribe', params:{channel:'book', symbol:[`${asset}/USD`], depth:25, snapshot:true}}));
-        else {
+        if (venue === 'kraken') {
+          socket.send(JSON.stringify({method:'subscribe', params:{channel:'book', symbol:[`${asset}/USD`], depth:25, snapshot:true}}));
+          socket.send(JSON.stringify({method:'subscribe', params:{channel:'trade', symbol:[`${asset}/USD`], snapshot:true}}));
+        } else {
+          socket.send(JSON.stringify({method:'subscribe', subscription:{type:'trades', coin:asset}}));
           socket.send(JSON.stringify({method:'subscribe', subscription:{type:'l2Book', coin:asset}}));
           stream.ping = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({method:'ping'})); }, 30000);
         }
@@ -122,9 +146,18 @@
         try {
           const packet = venue === 'kraken' ? OrderBookStream.parseKraken(String(event.data)) : JSON.parse(String(event.data));
           if (venue === 'kraken') {
-            if (packet.method === 'subscribe' && packet.success === false) { socket.close(); return; }
+            if (packet.method === 'subscribe' && packet.success === false) {
+              if (packet.result?.channel !== 'trade' && !/trade/i.test(packet.error || '')) socket.close();
+              return;
+            }
+            if (packet.channel === 'trade' && Array.isArray(packet.data)) {
+              applyTrades(packet.data.map(t=>({id:t.trade_id,time:Date.parse(t.timestamp),price:+t.price,size:+t.qty,side:t.side})),generation);
+              return;
+            }
             const book = krakenBook.apply(packet);
             if (book) applyStreamBook(book, generation);
+          } else if (packet.channel === 'trades' && Array.isArray(packet.data)) {
+            applyTrades(packet.data.filter(t=>t.coin===asset).map(t=>({id:t.tid,time:+t.time,price:+t.px,size:+t.sz,side:t.side==='B'?'buy':t.side==='A'?'sell':null})),generation);
           } else if (packet.channel === 'l2Book' && packet.data?.coin === asset && Array.isArray(packet.data.levels)) {
             const levels = list => Array.isArray(list) ? list.map(item => ({price:Number(item.px),size:Number(item.sz)})).filter(item => Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.size) && item.size > 0) : [];
             applyStreamBook({bids:levels(packet.data.levels[0]), asks:levels(packet.data.levels[1]), updatedAt:new Date().toISOString()}, generation);
@@ -134,8 +167,7 @@
       socket.onerror = () => { try { socket.close(); } catch {} };
       socket.onclose = () => {
         if (generation !== stream.generation) return;
-        clearInterval(stream.ping); stream.ping = null; stream.socket = null; stream.book = null; stream.lastUpdate = 0;
-        updateIndicator();
+        clearInterval(stream.ping); stream.ping = null; stream.socket = null; stream.book = null; stream.lastUpdate = 0; stream.tape = [];
         if (state.data?.venues?.[venue]) state.data.venues[venue].book = null;
         renderBook(); renderClusters();
         refresh();
@@ -163,32 +195,18 @@
     container.append(widget, script); box.append(container);
   }
   function renderBook() {
-    updateIndicator();
-    const venue = state.data?.venues?.[state.venue];
-    $('#bookMarket').textContent = venue?.market || 'Выберите биржу';
-    const book = venue?.book;
-    if (!book || !book.bids.length || !book.asks.length) {
-      $('#bidTotal').textContent = '—'; $('#askTotal').textContent = '—';
-      $('#bookImbalance').textContent = '—'; $('#bookImbalanceBar').style.width = '50%';
-      $('#asks').innerHTML = ''; $('#bids').innerHTML = '';
-      $('#bookSpread').textContent = state.data ? 'Стакан этой биржи недоступен' : 'Ожидание данных…';
-      return;
-    }
-    const bids = book.bids.slice().sort((a,b) => b.price - a.price).slice(0,20);
-    const asks = book.asks.slice().sort((a,b) => a.price - b.price).slice(0,20);
-    const sum = rows => rows.reduce((total, row) => total + row.price * row.size, 0);
-    const bidValue = sum(bids), askValue = sum(asks), totalDepth = bidValue + askValue;
-    $('#bidTotal').textContent = `${format(bidValue)} ${unit(state.venue)}`;
-    $('#askTotal').textContent = `${format(askValue)} ${unit(state.venue)}`;
-    const imbalance = totalDepth ? (bidValue - askValue) / totalDepth * 100 : null;
-    $('#bookImbalance').textContent = imbalance === null ? '—' : `${imbalance > 0 ? '+' : ''}${format(imbalance, 1)}%`;
-    $('#bookImbalanceBar').style.width = `${totalDepth ? Math.max(0, Math.min(100, bidValue / totalDepth * 100)) : 50}%`;
-    const maximum = Math.max(...bids.map(row => row.price * row.size), ...asks.map(row => row.price * row.size), 1);
-    const line = (row, side) => `<div class="book-row ${side}" style="--depth:${Math.min(100, row.price * row.size / maximum * 100).toFixed(2)}%"><span>${price(row.price)}</span><span>${format(row.size, 6)}</span><span>${format(row.price * row.size)}</span></div>`;
-    $('#asks').innerHTML = asks.slice().reverse().map(row => line(row, 'sell')).join('');
-    $('#bids').innerHTML = bids.map(row => line(row, 'buy')).join('');
-    const spread = asks[0].price - bids[0].price, mid = (asks[0].price + bids[0].price) / 2;
-    $('#bookSpread').textContent = `Спред ${price(spread)} ${unit(state.venue)} · ${format(mid ? spread / mid * 100 : 0, 3)}%`;
+    const data = state.data?.venues?.[state.venue];
+    const live = isLive(), quote = unit(state.venue);
+    const stamp = data?.book?.updatedAt && Date.parse(data.book.updatedAt);
+    const status = live ? 'Стакан · Live' : data?.book
+      ? 'Снимок'+(stamp?' · '+new Date(stamp).toLocaleTimeString('ru-RU'):'')
+      : state.data || state.fetchError ? 'Стакан недоступен' : 'Подключение…';
+    const tape = live && stream.tape.length ? stream.tape :
+      (data?.trades || []).map(t=>({...t,time:Date.parse(t.timestamp)}));
+    const tapeStatus = live && stream.tape.length ? 'Live' : tape.length ? 'Последние сделки · снимок' :
+      Array.isArray(data?.trades) ? 'Нет сделок в выборке' : state.data || state.fetchError ? 'Сделки недоступны' : null;
+    dom.update(state.venue+':'+state.asset,(state.venue==='kraken'?'Kraken':'Hyperliquid')+' · '+(data?.market || state.asset+'/'+quote),
+      {book:data?.book,status,live,tape,tapeStatus,quote,base:state.asset,empty:state.data||state.fetchError?'Нет данных по стакану':null});
   }
   function renderClusters() {
     const book = state.data?.venues?.[state.venue]?.book;
