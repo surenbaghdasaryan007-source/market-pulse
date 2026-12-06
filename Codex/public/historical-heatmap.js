@@ -17,7 +17,8 @@
     '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. История начинается при первом подписчике; после сна или перезапуска Render теряется. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
   const choose=document.createElement("button");
   choose.type="button";choose.className="btn ghost";choose.dataset.marketPicker="";
-  choose.textContent="Все пары";panel.querySelector(".tool-toolbar").prepend(choose);
+  if (!exact) choose.dataset.marketVenue="kraken:spot";
+  choose.textContent="Выбрать пару";panel.querySelector(".tool-toolbar").prepend(choose);
   if(exact){
     panel.querySelector("h2").textContent="Historical Liquidity Heatmap · "+exact.product;
     panel.querySelector(".tool-note:last-child").textContent=

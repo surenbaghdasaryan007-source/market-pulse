@@ -110,8 +110,9 @@
   }
   window.MPMarketPicker = {open};
   document.addEventListener("click",(event)=>{
-    if (!event.target.closest("[data-market-picker]")) return;
-    open({timeframe: document.querySelector("[data-timeframe][aria-pressed=true]")?.dataset.timeframe});
+    const trigger = event.target.closest("[data-market-picker]");
+    if (!trigger) return;
+    open({venue:trigger.dataset.marketVenue,timeframe: document.querySelector("[data-timeframe][aria-pressed=true]")?.dataset.timeframe});
   });
   const toggle=document.querySelector("#marketCatalogToggle"), host=document.querySelector("#marketCatalogMain");
   let clean;
