@@ -110,7 +110,7 @@ if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.excha
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar"].includes(route)) {
+if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar", "volume-bridge"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }
