@@ -388,6 +388,11 @@ const server = http.createServer(async (req, res) => {
             ? {...await marketlight(asset,{catalog:true}),selected}
             : {status:'unsupported_symbol',selected};
         }
+        else if (p === '/api/lab/depth-archive') {
+          const api=require('./exchanges/depth-archive'),exchange=url.searchParams.get('exchange'),asset=url.searchParams.get('asset');
+          const legacy=Object.hasOwn(api.LEGACY,exchange)&&Object.hasOwn(api.LEGACY[exchange],asset) ? api.LEGACY[exchange][asset] : null;
+          data=await api.archive(legacy?exchange+(exchange==='kraken'?':spot':':perp'):url.searchParams.get('venue'),legacy||url.searchParams.get('product'));
+        }
         else if (p === '/api/lab/depth-history') data=await require('./exchanges/depth-history').observe(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/depth') data=await require('./exchanges/depth').book(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));

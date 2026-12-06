@@ -46,8 +46,11 @@
   const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
   const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0 };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  const formatters = new Map();
   function format(value, max = 2) {
-    return Number.isFinite(value) ? new Intl.NumberFormat('en-US', {maximumFractionDigits:max}).format(value) : '—';
+    if (!Number.isFinite(value)) return '—';
+    if (!formatters.has(max)) formatters.set(max,new Intl.NumberFormat('en-US',{maximumFractionDigits:max}));
+    return formatters.get(max).format(value);
   }
   function price(value) { return format(value, value < 1 ? 6 : value < 100 ? 4 : 2); }
   function unit(venue) { return venue === 'kraken' ? 'USD' : 'USDC'; }
@@ -87,12 +90,10 @@
       hyperliquid:{market:`${state.asset}/USDC · бессрочный фьючерс`, book:null, trades:null}
     }, errors:[]};
     if (state.data.venues?.[state.venue]) state.data.venues[state.venue].book = book;
-    updateIndicator();
-    updateNotice();
     if (!stream.renderTimer) stream.renderTimer = setTimeout(() => {
       stream.renderTimer = null;
-      if (generation === stream.generation) { renderBook(); renderClusters(); }
-    }, 200);
+      if (generation === stream.generation) { updateIndicator(); updateNotice(); renderBook(); renderClusters(); }
+    }, 350);
   }
   function startStream() {
     stopStream();
