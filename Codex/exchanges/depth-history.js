@@ -24,7 +24,7 @@ function createDepthHistory({load=book,now=Date.now,maxKeys=20,maxSamples=180,st
       store.delete(key);
       store.set(key,{history:bounded,touch:time});
       while(store.size>maxKeys)store.delete(store.keys().next().value);
-      return {key:d.key,raw:d.raw,at:d.at,bids,asks,history:bounded,intervalMs:step,retentionMs:ttl,maxSnapshots:maxSamples};
+      return {key:d.key,raw:d.raw,base:d.base,quote:d.quote,at:d.at,bids,asks,history:bounded,intervalMs:step,retentionMs:ttl,maxSnapshots:maxSamples};
     })().finally(()=>pending.delete(key));
     pending.set(key,task);
     return task;

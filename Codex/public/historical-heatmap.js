@@ -23,9 +23,9 @@
     panel.querySelector("h2").textContent="Historical Liquidity Heatmap · "+exact.product;
     panel.querySelector(".tool-note:last-child").textContent=
       "Реальные снимки стакана выбранной биржи, до 15 уровней на сторону. Сбор начинается при просмотре, примерно один снимок за 10–15 секунд. До 180 снимков и одного часа в памяти сервера; после перезапуска история начинается заново. Пустые интервалы не заполняются. Линия показывает середину стакана, не цену сделки.";
-    parent.querySelector(".catalog-depth")?.before(panel);
+    parent.querySelector(".catalog-depth")?.after(panel);
   } else if (parent.matches(".content")) parent.append(panel);
-  else parent.before(panel);
+  else (parent.querySelector(".liq-main > .card") || parent).after(panel);
   let rows = [],
     stop = null,
     currentKey = "",

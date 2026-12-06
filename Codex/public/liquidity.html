@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/styles.css?v=20261205">
   <link rel="stylesheet" href="/restored-tools.css">
   <link rel="stylesheet" href="/market-picker.css">
+  <link rel="stylesheet" href="/terminal-orderbook.css">
 </head>
 <body class="page-liquidity">
 <a class="skip-link" href="#main">Перейти к содержимому</a>
@@ -68,6 +69,7 @@
       </section>
       <div id="liquidityNotice" class="notice" role="status" hidden></div>
       <section class="liq-layout">
+        <section class="card orderbook terminal-dom" id="terminalBook" aria-labelledby="bookTitle"></section>
         <div class="liq-main">
           <section class="card reveal" aria-labelledby="liqChartTitle">
             <div class="card-head"><div><h2 id="liqChartTitle">График</h2><p>Kraken — спот к USD, Hyperliquid — бессрочные к USDC. Книги разных бирж не смешиваются.</p></div><span id="chartMarket" class="market-chip">—</span></div>
@@ -106,16 +108,6 @@
             <p class="fine">Фильтр по размеру, а не доказательство «кита». USD и USDC показаны раздельно.</p>
           </section>
         </div>
-        <aside class="card orderbook" aria-labelledby="bookTitle">
-          <div class="card-head"><div><h2 id="bookTitle">Стакан</h2><p id="bookMarket">Выберите биржу</p></div><span class="book-indicator" id="bookIndicator">Подключение</span></div>
-          <div class="book-summary"><div><span>Покупки · 20 уровней</span><strong class="positive" id="bidTotal">—</strong></div><div><span>Продажи · 20 уровней</span><strong class="negative" id="askTotal">—</strong></div></div>
-          <div class="book-imbalance"><span>Дисбаланс заявок</span><strong id="bookImbalance">—</strong><div><i id="bookImbalanceBar"></i></div></div>
-          <div class="book-columns"><span>Цена</span><span>Объём</span><span>Сумма</span></div>
-          <div id="asks" class="book-levels"></div>
-          <div class="book-spread" id="bookSpread">Ожидание данных…</div>
-          <div id="bids" class="book-levels"></div>
-          <p class="fine">Суммы по показанным уровням, не вся ликвидность биржи. Дисбаланс = (покупки − продажи) / сумма.</p>
-        </aside>
       </section>
       <footer class="page-footer"><span>Данные для информационных целей · не инвестиционная рекомендация</span><span>Kraken · Hyperliquid · Marketlight · TradingView</span></footer>
     </div>
@@ -127,14 +119,40 @@
   <a href="/news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg><span>Новости</span></a>
   <button type="button" data-open-palette><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Поиск</span></button>
 </nav>
+<template id="terminalBookTemplate">
+  <div class="card-head dom-head"><div><h2 id="bookTitle">Стакан заявок</h2><p data-dom-market></p></div><span class="book-indicator" data-dom-status>Подключение…</span></div>
+  <div class="dom-controls">
+    <label>Шаг цены <select data-dom-group><option value="0">Без группировки</option><option value="0.00001">Мелкий</option><option value="0.0001">Средний</option><option value="0.001">Крупный</option></select></label>
+    <label>Объём <select data-dom-unit><option value="base">В монетах</option><option value="quote">В валюте цены</option></select></label>
+    <button class="btn ghost" data-dom-pause type="button" aria-pressed="false">Пауза</button>
+  </div>
+  <div class="dom-workspace">
+    <div class="dom-ladder" role="table" aria-label="Лестница лимитных заявок">
+      <div class="dom-cols" role="row"><span role="columnheader">Цена</span><span role="columnheader" data-dom-volume>Объём</span><span role="columnheader">Накопл.</span></div>
+      <div data-dom-asks class="dom-levels dom-asks" role="rowgroup" aria-label="Продажа"></div>
+      <div class="dom-spread" role="row"><span role="cell" data-dom-spread>Ожидаем данные…</span><strong role="cell" title="Середина между лучшими ценами, не цена последней сделки" data-dom-mid>—</strong></div>
+      <div data-dom-bids class="dom-levels dom-bids" role="rowgroup" aria-label="Покупка"></div>
+    </div>
+    <section class="dom-tape" aria-label="Лента сделок">
+      <h3>Лента сделок</h3><p data-dom-tape-status>Ожидаем сделки…</p>
+      <div class="dom-cols dom-trade" aria-hidden="true"><span>Время</span><span>Цена</span><span>Объём</span></div>
+      <ol data-dom-trades class="dom-trades"></ol>
+    </section>
+  </div>
+  <div class="dom-balance" data-dom-balance hidden>
+    <span data-dom-bid></span><div aria-hidden="true"><i data-dom-bar></i></div><span data-dom-ask></span>
+  </div>
+  <p class="fine dom-note">Цвет и полосы показывают сторону и размер лимитных заявок. Лента показывает уже исполненные сделки. Торговля со стакана отключена.</p>
+</template>
 <script src="/vendor/gsap.min.js"></script>
 <script src="/ui.js?v=20261205"></script>
 <script src="/orderbook-stream.js"></script>
 <script src="/flow-core.js"></script>
 <script src="/data-client.js"></script>
 <script src="/navigation.js"></script>
-<script src="/liquidity.js?v=20261206-3"></script>
-<script src="/historical-heatmap.js?v=20261206-3"></script>
+<script src="/terminal-orderbook.js"></script>
+<script src="/liquidity.js?v=20261206-dom"></script>
+<script src="/historical-heatmap.js?v=20261206-dom"></script>
     <script src="/market-picker.js?v=20261206-2" defer></script>
 <script src="/restored-nav.js"></script>
 </body>

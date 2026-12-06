@@ -119,7 +119,7 @@ async function book(key, raw) {
     const bids = levels(b, -1),
       asks = levels(a, 1);
     if (!bids.length || !asks.length) throw Error("Пустой стакан");
-    return { key, raw, at: Date.now(), time: Number(time) || null, bids, asks };
+    return { key, raw, base:m.base, quote:m.quote, at: Date.now(), time: Number(time) || null, bids, asks };
   });
 }
 module.exports = { book };
