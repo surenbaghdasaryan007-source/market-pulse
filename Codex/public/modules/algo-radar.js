@@ -20,6 +20,7 @@ const options = (items) =>
   items
     .map(([v, t]) => '<option value="' + esc(v) + '">' + esc(t) + "</option>")
     .join("");
+const tickerKey = value => String(value??"").toUpperCase().replace(/[\s/_-]+/g,"");
 const stamp = (t) => (t ? new Date(t).toLocaleString() : "—");
 const url = (route, data) => route + "?" + new URLSearchParams(data);
 const venueKeys = [
@@ -46,6 +47,7 @@ export async function mount() {
     serial = 0,
     timer,
     searchTimer,
+    pairTimer,pairSerial=0,
     shown = [],
     walletStop = null;
   content.innerHTML =
@@ -62,7 +64,7 @@ export async function mount() {
     "</div>" +
     '<div id="algoMain"><div class="tool-toolbar"><label>Рынок <select id="arVenue">' +
     options(venueKeys.map((v) => [v, v.replace(":", " · ")])) +
-    '</select></label><label>Поиск <input type="search" id="arSearch" maxlength="60" placeholder="Актив или пара"></label><label><input id="arFav" type="checkbox"> Избранное</label><button id="arRefresh">Обновить</button><button id="arExport">Экспорт JSON</button></div>' +
+    '</select></label><label>Поиск <input type="search" id="arSearch" maxlength="60" placeholder="Актив или пара"></label><label><input id="arFav" type="checkbox"> Избранное</label><button id="arRefresh">Обновить</button><button id="arExport">Экспорт JSON</button></div><div id="arPairSuggestions" class="tool-toolbar" hidden></div><p id="arPairStatus" class="tool-status" hidden></p>' +
     '<div class="tool-toolbar" id="arCatalogFilters"><label>Рейтинг <select id="arSort">' +
     options([
       ["volume", "Оборот"],
@@ -151,6 +153,8 @@ export async function mount() {
     "arRankSort",
   ];
   for (const id of controls) if (saved[id] != null) $(id).value = saved[id];
+  if(priority)$("arSearch").value=priority;
+  if(labels.includes(params.get("pattern")))$("arType").value=params.get("pattern");
   $("arVenue").value = key;
   $("arPattern").innerHTML = options(labels.map((t) => [t, t]));
   $("arProduct").value = priority;
@@ -390,7 +394,7 @@ export async function mount() {
           (e) =>
             (tab !== "active" || e.status === "ACTIVE") &&
             (!$("arFav").checked || favorites.has(key + "/" + e.raw)) &&
-            (!match || (e.raw + " " + e.base).toUpperCase().includes(match)) &&
+            (!match || tickerKey(e.raw).includes(tickerKey(match)) || tickerKey(e.base).includes(tickerKey(match))) &&
             (!$("arType").value || e.type === $("arType").value) &&
             (!$("arSide").value || e.side === $("arSide").value) &&
             (!$("arState").value || e.status === $("arState").value) &&
@@ -475,6 +479,52 @@ export async function mount() {
           : "");
     }
     $("arExport").disabled = !shown.length;
+    renderPairStatus();
+  }
+  function eventView(){return tab==="events" || tab==="active";}
+  function renderPairStatus() {
+    const warning=$("arPairStatus");
+    const messages=[];
+    if(eventView() && priority) {
+      const m=radar?.instruments.find(r=>r.raw===priority);
+      if(radar?.priorityMissing) messages.push(priority+": инструмент не найден на этом рынке.");
+      else if(!m) messages.push(priority+": ожидаем подключения к наблюдению.");
+      else if(!m.last || radar.at-m.last>=60000) messages.push(priority+": подписка выбрана, свежих сделок пока нет.");
+      else messages.push(priority+": сделки поступают. Здесь появляются только обнаруженные паттерны, не каждая сделка.");
+    }
+    if(eventView() && key==="bingx:perp" && ["","Iceberg","Absorption"].includes($("arType").value))
+      messages.push("BingX Futures: доступные снимки стакана не подтверждают Iceberg или Absorption. На этом рынке доступны паттерны по сделкам; для Iceberg нужен другой источник L2.");
+    warning.hidden=!messages.length;
+    warning.textContent=messages.join(" ");
+  }
+  function suggestPairs(){
+    clearTimeout(pairTimer);
+    const mine=++pairSerial, box=$("arPairSuggestions");
+    box.hidden=true;box.replaceChildren();
+    const value=$("arSearch").value.trim();
+    if(!eventView()||value.length<2||priority&&tickerKey(value)===tickerKey(priority))return;
+    pairTimer=setTimeout(async()=>{
+      try {
+        const result=await api(url("/api/lab/algo-search",{venue:key,q:value}));
+        if(mine!==pairSerial)return;
+        const msg=document.createElement("span");
+        msg.textContent=result.status==="offline"?"Каталог рынка недоступен.":
+          result.match==="alternate-quote"?"Такой котировки нет. Доступные пары:":
+          result.rows.length?"Поиск фильтрует события. Чтобы включить наблюдение, выбери пару:":
+          "В каталоге этого рынка совпадений нет.";
+        box.append(msg);
+        for(const pair of result.rows) {
+          const b=document.createElement("button");
+          b.type="button";b.dataset.watch=pair.raw;b.textContent="Наблюдать "+pair.base+"/"+pair.quote;
+          box.append(b);
+        }
+        box.hidden=false;
+      } catch {
+        if(mine!==pairSerial)return;
+        box.textContent="Каталог рынка не ответил. Попробуй обновить страницу.";
+        box.hidden=false;
+      }
+    },250);
   }
   async function refresh() {
     clearTimeout(timer);
@@ -550,6 +600,8 @@ export async function mount() {
         ...(priority ? { product: priority } : {}),
       }),
     );
+    renderPairStatus();
+    suggestPairs();
     if (tab === "wallet") walletStop = walletPanel($("arWallet"));
     else refresh();
   }
@@ -619,7 +671,7 @@ export async function mount() {
       if (tab === "catalog") {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(refresh, 220);
-      } else render();
+      } else {render();if(id==="arSearch")suggestPairs();}
     });
   $("arPrev").onclick = () => {
     offset = Math.max(0, offset - 75);
@@ -648,7 +700,7 @@ export async function mount() {
     () => {
       ++serial;
       clearTimeout(timer);
-      clearTimeout(searchTimer);
+      clearTimeout(searchTimer);clearTimeout(pairTimer);++pairSerial;
       walletStop?.();
     },
     { once: true },

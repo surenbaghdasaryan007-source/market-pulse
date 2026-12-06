@@ -395,6 +395,7 @@ const server = http.createServer(async (req, res) => {
           const u=require('./exchanges/universe'),key=url.searchParams.get('venue')||'kraken:spot';
           await u.refresh(key); data=u.page(key,url.searchParams);
         } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));
+        else if (p === '/api/lab/algo-search') data=await require('./exchanges/algo-pair-search').searchPairs(url.searchParams.get('venue'),url.searchParams.get('q'));
         else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
         else if (p === '/api/lab/derivative-history') data=await require('./exchanges/derivative-history').derivativeHistory(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('kind'));
         else if (p === '/api/lab/instrument') data=await require('./exchanges/instrument').instrument(url.searchParams.get('venue'),url.searchParams.get('product'));
