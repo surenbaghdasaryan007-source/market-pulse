@@ -128,7 +128,7 @@ async function radar(exchange = "kraken", timeframe = "1H", options = {}) {
           const recent = s.rows.filter((x) => x.time > Date.now() - 60000);
           if (kind === "trades") {
             if (s.status === "LIVE") {
-              events.push(...core.executionPatterns(recent).map((e) => ({
+              events.push(...[...core.executionPatterns(recent), ...core.pressurePatterns(recent)].map((e) => ({
                 ...e, asset, exchange,
                 market: exchange === "hyperliquid" ? "perpetual USDC" : "spot",
                 components: { ...e.components, coverage: "recent observed stream, up to 200 trades", gaps: s.gaps },
