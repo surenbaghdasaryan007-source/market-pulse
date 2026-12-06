@@ -91,6 +91,7 @@ document.title = (item?.[1] || "Инструменты") + " — Market Pulse";
 $("#pageTitle").textContent = item?.[1] || "Инструменты";
 const capabilities = {
   radar: ["kraken", "binance", "bybit", "hyperliquid"],
+  "algo-radar": ["kraken", "binance", "bybit", "hyperliquid"],
   structure: ["kraken", "binance", "bybit", "okx", "bitget"],
   orderflow: ["kraken", "binance", "bybit", "hyperliquid"],
   multichart: ["kraken", "binance", "bybit", "okx", "bitget"],
@@ -137,7 +138,7 @@ async function boot() {
       throw new Error(
         "Этот источник здесь не поддерживается. Выберите доступную биржу в панели; данные другой биржи не подставляются",
       );
-    const mod = await import(`/modules/${route}.js`);
+    const mod = await import(`/modules/${route === "algo-radar" ? "radar" : route}.js`);
     await mod.mount();
   } catch (e) {
     error(e);
