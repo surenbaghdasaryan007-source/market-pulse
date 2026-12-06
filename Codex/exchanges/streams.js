@@ -27,13 +27,28 @@ function exchangeTimestamp(value) {
   const fraction = String(value).match(/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/i)?.[1] || "";
   return ms + Number("0." + (fraction.slice(3) || "0"));
 }
-// BingX spot limited depth is a complete top-N snapshot with exchange time.
-function bingxSpotDepth(d) {
-  const match = typeof d?.dataType === "string" && d.dataType.match(/^([^@]+)@depth10$/);
-  if (!match || !Array.isArray(d.data?.bids) || !Array.isArray(d.data?.asks) ||
-      !Number.isFinite(Number(d.data.T)) || Number(d.data.T) <= 0) return null;
-  return { symbol: match[1], bids: d.data.bids, asks: d.data.asks, time: Number(d.data.T) };
+// BingX limited depth is sampled top-N, not a reconstructed order book.
+function bingxDepth(d, type) {
+  if (!d || (d.code != null && d.code !== 0) || d.success === false) return null;
+  const topic = type === "spot" ? /^([^@]+)@depth10$/ : type === "perp" ? /^([^@]+)@depth10@500ms$/ : null;
+  const match = typeof d.dataType === "string" && topic?.exec(d.dataType);
+  if (!match) return null;
+  const levels = (rows, direction) => {
+    if (!Array.isArray(rows) || !rows.length || rows.length > 10 || !rows.every(
+      (r) => Array.isArray(r) && Number.isFinite(Number(r[0])) && Number(r[0]) > 0 &&
+        Number.isFinite(Number(r[1])) && Number(r[1]) > 0,
+    )) return null;
+    return [...rows].sort((a, b) => direction * (Number(a[0]) - Number(b[0])));
+  };
+  const bids = levels(d.data?.bids, -1), asks = levels(d.data?.asks, 1);
+  // Public Spot currently also sends timestamp + lastUpdateId without data.T.
+  // On futures ts is message construction time, not the book event time.
+  const precise = type === "spot" && Number.isSafeInteger(Number(d.data?.T)) && Number(d.data.T) > 0;
+  const time = Number(precise ? d.data.T : type === "spot" ? d.timestamp : d.ts);
+  if (!bids || !asks || !Number.isSafeInteger(time) || time <= 0) return null;
+  return { symbol: match[1], bids, asks, time, sampled: !precise };
 }
+const bingxSpotDepth = (d) => bingxDepth(d, "spot");
 function connect(key, markets, callbacks, Socket = WebSocket) {
   const [venue, type] = key.split(":"),
     symbols = new Map(
@@ -62,7 +77,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
       aggregated,
     });
   }
-  function book(symbol, b, a, time, sequence) {
+  function book(symbol, b, a, time, sequence, sampled = false) {
     const m = symbols.get(symbol);
     if (!m || !(m.multiplier > 0) || !Array.isArray(b) || !Array.isArray(a))
       return;
@@ -76,7 +91,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
         price: Number(p),
         size: Number(s) * m.multiplier,
       }));
-    callbacks.book(m, { bids: levels(b), asks: levels(a), time: Number(time) });
+    callbacks.book(m, { bids: levels(b), asks: levels(a), time: Number(time), ...(sampled ? { sampled: true } : {}) });
   }
   function open() {
     if (closed) return;
@@ -115,8 +130,10 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
       if (venue === "bingx")
         for (const symbol of ids) {
           send({ id: symbol + "-trade", reqType: "sub", dataType: symbol + "@trade" });
-          if (type === "spot")
-            send({ id: symbol + "-depth", reqType: "sub", dataType: symbol + "@depth10" });
+          send({
+            id: symbol + "-depth", reqType: "sub",
+            dataType: symbol + (type === "spot" ? "@depth10" : "@depth10@500ms"),
+          });
         }
       if (venue === "mexc" && type === "spot")
         send({
@@ -227,9 +244,9 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
                 time: exchangeTimestamp(part.timestamp),
               });
           }
-        if (venue === "bingx" && type === "spot") {
-          const depth = bingxSpotDepth(d);
-          if (depth) book(depth.symbol, depth.bids, depth.asks, depth.time);
+        if (venue === "bingx") {
+          const depth = bingxDepth(d, type);
+          if (depth) book(depth.symbol, depth.bids, depth.asks, depth.time, null, depth.sampled);
         }
         if (venue === "bingx" && d.dataType?.endsWith("@trade") && d.data)
           for (const t of [].concat(d.data))

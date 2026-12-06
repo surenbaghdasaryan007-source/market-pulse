@@ -312,3 +312,58 @@ test("BingX spot subscribes to trades and timestamped depth, routes compressed s
     assert.deepEqual(issues,[]);
   } finally {stop();}
 });
+
+test("BingX live spot and perp publication-time depth feeds are measured but excluded from Iceberg evidence", () => {
+  const { connect } = require("../exchanges/streams");
+  const { createDetector } = require("../exchanges/detector");
+  const { gzipSync } = require("node:zlib");
+  for (const type of ["spot", "perp"]) {
+    let socket;
+    class FakeSocket {
+      constructor() { socket = this; this.readyState = 1; this.sent = []; }
+      send(value) { this.sent.push(JSON.parse(value)); }
+      close() { this.readyState = 3; this.onclose?.(); }
+    }
+    const market = { exchange: "bingx", type, raw: "BTC-USDT", base: "BTC", quote: "USDT", multiplier: 1 };
+    const events = [], books = [], trades = [], issues = [];
+    const detector = createDetector(market, (event) => events.push(event));
+    const stop = connect("bingx:" + type, [market], {
+      book: (m, book) => { assert.equal(m, market); books.push(book); detector.book(book); },
+      trade: (m, t) => { trades.push(t); detector.trade(t); },
+      gap: () => detector.gap(),
+      issue: (issue) => issues.push(issue),
+    }, FakeSocket);
+    const topic = type === "spot" ? "BTC-USDT@depth10" : "BTC-USDT@depth10@500ms";
+    const emit = (packet) => socket.onmessage({ data: gzipSync(JSON.stringify(packet)) });
+    try {
+      socket.onopen();
+      assert.deepEqual(socket.sent.map((s) => s.dataType), ["BTC-USDT@trade", topic]);
+      const start = 1700000000000;
+      for (let i = 0; i < 5; i++) {
+        const time = start + i * 500;
+        const sample = {
+          code: 0, dataType: topic,
+          [type === "spot" ? "timestamp" : "ts"]: time,
+          data: { bids: [["99", "200"]], asks: [["105", "100"], ["100", "100"]] },
+        };
+        emit(sample);
+        emit({ ...sample, dataType: topic.replace("BTC", "ETH") });
+        emit({ ...sample, data: { ...sample.data, asks: [["100", "bad"]] } });
+        emit({ dataType: "BTC-USDT@trade", data: [{ s: "BTC-USDT", t: String(i + 1), p: "100", q: "100", m: false, T: time + 20 }] });
+      }
+      assert.equal(books.length, 5);
+      assert.equal(trades.length, 5);
+      assert.deepEqual(issues, []);
+      assert.equal(books[0].sampled, true);
+      assert.deepEqual(books[0].asks.map((r) => r.price), [100, 105]);
+      assert.equal(detector.stats().bookSamples, 5);
+      assert.equal(detector.stats().bookUpdates, 0);
+      assert.equal(detector.stats().lastSampleTime, start + 2000);
+      assert.equal(detector.stats().lastBookTime, null);
+      assert.equal(events.some((e) => e.type === "Iceberg"), false);
+      assert.equal(detector.book(books[0]), false); // stale sample
+      detector.gap();
+      assert.equal(detector.stats().lastSampleTime, null);
+    } finally { stop(); }
+  }
+});

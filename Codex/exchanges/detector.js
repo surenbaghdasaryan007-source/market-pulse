@@ -59,6 +59,8 @@ function createDetector(market, publish) {
     drops = 0,
     received = 0,
     bookUpdates = 0,
+    bookSamples = 0,
+    lastSampleTime = null,
     bookDrops = 0,
     bookInvalid = 0,
     bookRepeated = 0,
@@ -368,6 +370,14 @@ function createDetector(market, publish) {
     return true;
   }
   function book(s) {
+    // A publish-time sample can show that depth arrived, but cannot be
+    // sequenced against matching-time trades to prove replenishment.
+    if (s?.sampled === true) {
+      if (!validBook(s) || s.time <= (lastSampleTime ?? 0)) return false;
+      bookSamples++;
+      lastSampleTime = s.time;
+      return true;
+    }
     if (!validBook(s)) {
       bookDrops++;
       bookInvalid++;
@@ -522,9 +532,10 @@ function createDetector(market, publish) {
     current = null;
     previousBook = null;
     lastBookTime = null;
+    lastSampleTime = null;
     lastTime = 0;
   }
-  return { trade, book, gap, stats: () => ({ received, drops, bookUpdates, bookDrops, bookInvalid, bookRepeated, bookOutOfOrder, lastBookTime }) };
+  return { trade, book, gap, stats: () => ({ received, drops, bookUpdates, bookSamples, lastSampleTime, bookDrops, bookInvalid, bookRepeated, bookOutOfOrder, lastBookTime }) };
 }
 function status(e, now, online) {
   if (!online) return "DATA UNAVAILABLE";
