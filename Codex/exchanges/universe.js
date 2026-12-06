@@ -46,10 +46,24 @@ async function refreshMarkets(key) {
   return v;
 }
 const dollarQuotes = new Set(["USD", "USDT", "USDC"]);
-function page(key, q) {
-  const v = venue(key),
+const categories = new Set(["new", "volatile", "movers", "active-volume", "wide-spread"]);
+const categorySort = {new:"new",volatile:"range",movers:"absolute-change","active-volume":"volume","wide-spread":"largest-spread"};
+const day = 86400000;
+function categoryMatches(category,market,quote,now=Date.now()) {
+  if (!category) return true;
+  if (category==="new") return Number.isFinite(market.listed) && market.listed <= now && now-market.listed < 30*day;
+  if (!quote) return false;
+  if (category==="movers") return Number.isFinite(quote.change) && Math.abs(quote.change)>=5;
+  if (category==="active-volume") return dollarQuotes.has(market.quote) && Number.isFinite(quote.volume) && quote.volume>=1000000;
+  if (category==="wide-spread") return Number.isFinite(quote.spreadBps) && quote.spreadBps>=25;
+  return market.base!=="BTC" && Number.isFinite(quote.rangePct) && quote.rangePct>=8;
+}
+function page(key, q, now=Date.now()) {
+  const category = categories.has(q.get("category")) ? q.get("category") : "",
+    v = venue(key),
+    quoteFresh=v.quotes.at>0 && now-v.quotes.at<120000 && !v.quotes.error,
     asset = (q.get("search") || "").toUpperCase().slice(0, 60),
-    sort = q.get("sort") || "volume";
+    sort = q.get("sort") || categorySort[category] || "volume";
   const minimum = Math.max(0, Number(q.get("min")) || 0),
     quote = q.get("quote") || "",
     metric =
@@ -60,6 +74,8 @@ function page(key, q) {
         range: "rangePct",
         new: "listed",
         spread: "spreadBps",
+        "largest-spread": "spreadBps",
+        "absolute-change": "absChange",
         funding: "funding",
       }[sort] || "volume";
   const only = q.has("only") ? new Set(q.get("only").split("|")) : null;
@@ -73,14 +89,15 @@ function page(key, q) {
     )
       continue;
     const t = v.quotes.rows.get(m.raw);
-    if (minimum && !(dollarQuotes.has(m.quote) && t?.volume >= minimum))
+    if (!categoryMatches(category,m,quoteFresh?t:null,now)) continue;
+    if (minimum && !(quoteFresh && dollarQuotes.has(m.quote) && t?.volume >= minimum))
       continue;
     const value =
       metric === "listed"
         ? m.listed
         : metric === "volume" && !quote && !dollarQuotes.has(m.quote)
           ? null
-          : t?.[metric];
+          : metric==="absChange" && Number.isFinite(t?.change) ? Math.abs(t.change) : t?.[metric];
     rows.push({ m, t, value });
   }
   rows.sort((a, b) =>
@@ -101,6 +118,8 @@ function page(key, q) {
     count: v.markets.rows.size,
     baseSymbols: new Set([...v.markets.rows.values()].map((r) => r.base)).size,
     total: rows.length,
+    category:category||null,
+    quoteFresh,
     offset, limit,
     venues: Object.keys(venues),
     sources: venues[key].sources,
@@ -116,4 +135,4 @@ function page(key, q) {
     rows: rows.slice(offset, offset + limit).map(({ m, t }) => ({ ...m, ...t })),
   };
 }
-module.exports = { venue, refresh, refreshMarkets, page, dollarQuotes };
+module.exports = { venue, refresh, refreshMarkets, page, dollarQuotes, categoryMatches };

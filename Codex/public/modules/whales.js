@@ -1,6 +1,7 @@
 import {
   content,
   ctx,
+  qualified,
   api,
   esc,
   fmt,
@@ -20,6 +21,10 @@ export async function mount() {
     changes = store.get("whale-changes", []),
     timer = null;
   content.innerHTML = `<div class="tool-panel"><h2>Публичные позиции конкретных кошельков · Hyperliquid</h2><div class="tool-toolbar"><label>Адрес EVM <input id="walletAddress" placeholder="0x…" maxlength="42" size="44"></label><button id="addWallet">Наблюдать / ☆</button><button id="discoverWallets">Найти адреса в последних сделках</button><label>Позиция от USDC <input id="walletMin" type="number" min="0" value="${store.get("whale-min", 100000)}"></label><button id="refreshWallets">Обновить</button></div><p id="walletStatus" class="tool-status"></p><div id="walletCandidates"></div><div id="wallets"></div></div><h2>Изменения между снимками</h2><div id="walletChanges"></div><h2>Анонимные крупные исполнения · ${esc(ctx.asset)}</h2><div class="tool-toolbar"><label>Биржа <select id="whaleTradeVenue"><option>kraken</option><option>hyperliquid</option><option>binance</option><option>bybit</option></select></label><label>От суммы котировки <input id="whaleTradeMin" type="number" min="0" value="100000"></label></div><div id="whaleTrades"></div><p class="tool-note">Отслеживаются только выбранные публичные адреса, максимум 8, по 3 запроса одновременно раз в 30с. Размер позиции — публичный снимок Hyperliquid; изменения обнаруживаются между снимками и могут пропустить промежуточные сделки. Анонимная лента не связывается с кошельками. Это не все киты рынка. Избранное и история изменений хранятся только в этом браузере.</p>`;
+  if(qualified && ctx.venue!=="hyperliquid:perp"){
+    document.querySelector("#discoverWallets").disabled=true;
+    document.querySelector("#walletCandidates").textContent="Биржа не раскрывает адреса участников этих сделок. Ручной список относится только к публичным адресам Hyperliquid.";
+  }
   const renderChanges = () =>
     (document.querySelector("#walletChanges").innerHTML = table(
       ["Время", "Адрес", "Актив", "Событие", "Было", "Стало"],
@@ -155,7 +160,8 @@ export async function mount() {
   };
   document.querySelector("#discoverWallets").onclick = async () => {
     try {
-      const d = await api("/api/lab/whale-candidates?asset=" + ctx.asset);
+      const params=qualified?{venue:ctx.venue,product:ctx.product}:{asset:ctx.asset};
+      const d = await api("/api/lab/whale-candidates?" + new URLSearchParams(params));
       const wrap = document.querySelector("#walletCandidates");
       wrap.replaceChildren();
       for (const a of d.addresses) {
@@ -176,8 +182,8 @@ export async function mount() {
   document.querySelector("#refreshWallets").onclick = document.querySelector(
     "#walletMin",
   ).onchange = refresh;
-  await refresh();
-  timer = setInterval(refresh, 30000);
+  refresh();
+  timer = setInterval(()=>{if(!document.hidden)refresh();}, 30000);
   let stop = null,
     rows = [];
   function tradeRender() {
@@ -215,13 +221,38 @@ export async function mount() {
       },
     );
   }
-  document.querySelector("#whaleTradeVenue").onchange = subscribe;
-  document.querySelector("#whaleTradeMin").oninput = tradeRender;
-  subscribe();
+  const tradeVenue=document.querySelector("#whaleTradeVenue");
+  let poll=null, polling=false;
+  async function refreshTape(){
+    if(polling || document.hidden)return;
+    polling=true;
+    const status=document.querySelector("#whaleTradeStatus");
+    try {
+      const d=await api("/api/lab/tape?"+new URLSearchParams({venue:ctx.venue,product:ctx.product}));
+      rows=d.rows.map(r=>({...r,exchange:ctx.venue}));
+      status.textContent="Последние исполнения · снимок · "+(d.quote || "")+" · "+new Date(d.at).toLocaleTimeString();
+      tradeRender();
+    }catch(e){
+      status.textContent=(rows.length?"Последний доступный снимок · ":"Лента недоступна · ")+e.message;
+    }finally{polling=false;}
+  }
+  if(qualified){
+    const status=document.createElement("p");
+    status.id="whaleTradeStatus";status.className="tool-status";status.textContent="Запрашиваем исполнения выбранной пары…";
+    document.querySelector("#whaleTrades").before(status);
+    tradeVenue.replaceChildren(new Option(ctx.venue,ctx.venue));
+    tradeVenue.disabled=true;
+    refreshTape();
+    poll=setInterval(refreshTape,15000);
+  }else{
+    tradeVenue.onchange=subscribe;
+    subscribe();
+  }
+  document.querySelector("#whaleTradeMin").oninput=tradeRender;
   addEventListener(
     "pagehide",
     () => {
-      clearInterval(timer);
+      clearInterval(timer);clearInterval(poll);
       stop?.();
     },
     { once: true },

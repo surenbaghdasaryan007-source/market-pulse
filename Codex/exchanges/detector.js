@@ -4,6 +4,20 @@ const cv = (a) => {
   const m = avg(a);
   return m > 0 ? Math.sqrt(avg(a.map((v) => (v - m) ** 2))) / m : Infinity;
 };
+// Lag correlation of interval residuals, normalized on each overlapping window.
+// A repeated alternating or multi-leg gap pattern can look phased at the mean
+// period, even when it is really a recurring burst rather than single cadence.
+function gapCorrelation(delays, lag) {
+  const n = delays.length - lag;
+  if (n < 5) return null;
+  let x = 0, y = 0, xx = 0, yy = 0, xy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = delays[i], b = delays[i + lag];
+    x += a; y += b; xx += a * a; yy += b * b; xy += a * b;
+  }
+  const variances = (xx - x * x / n) * (yy - y * y / n);
+  return variances > 0 ? Math.max(-1, Math.min(1, (xy - x * y / n) / Math.sqrt(variances))) : null;
+}
 const clamp = (n) => Math.min(100, Math.max(0, Math.round(n)));
 function summary(rows) {
   const first = rows[0],
@@ -98,28 +112,34 @@ function createDetector(market, publish) {
     return e;
   }
   function cadence(t) {
-    if (t.aggregated || t.noId) return;
     const key = t.side + ":" + Math.round(Math.log(t.size) / Math.log(1.12));
     const rows = groups.get(key) || [];
     groups.delete(key);
     groups.set(key, rows);
     if (groups.size > 96) groups.delete(groups.keys().next().value);
-    if (rows.at(-1)?.time === t.time) {
+    if (
+      t.aggregated || t.noId || t.id == null ||
+      rows.at(-1)?.time === t.time || rows.blockedAt === t.time
+    ) {
+      // Do not build cadence from an unambiguous subset of a same-time batch,
+      // nor through publication aggregates with the same side and size.
       rows.length = 0;
+      rows.blockedAt = t.time;
       return;
     }
     if (t.time - (rows.at(-1)?.time || 0) > 330000) rows.length = 0;
     rows.push(t);
     if (rows.length > 20) rows.shift();
-    if (rows.length < 7) return;
+    // Eight complete gaps give lags 1–3 at least five overlapping observations.
+    if (rows.length < 9) return;
     const sizes = rows.map((x) => x.size),
       delays = rows.slice(1).map((x, i) => x.time - rows[i].time);
     const interval = avg(delays),
       regularity = cv(delays),
       sizeCV = cv(sizes);
     if (
-      interval < 800 ||
-      interval > 315000 ||
+      interval < 1000 ||
+      interval > 300000 ||
       Math.min(...delays) < 450 ||
       sizeCV > 0.08
     )
@@ -150,6 +170,11 @@ function createDetector(market, publish) {
       rows.length * 0.4
     )
       return;
+    const correlations = [1, 2, 3].map((lag) => gapCorrelation(delays, lag));
+    const strongest = Math.max(...correlations.map((r) => Math.abs(r ?? 0)));
+    // Small timestamp jitter is expected even on a genuine schedule; only
+    // reject pronounced and repeated long/short gap structures.
+    if (regularity >= 0.08 && strongest >= 0.92) return;
     const twap = regularity <= 0.22 && coherence >= 0.75;
     if (!twap && (rows.length < 12 || sizeCV > 0.025 || regularity > 0.6))
       return;
@@ -165,6 +190,7 @@ function createDetector(market, publish) {
         regularity.toFixed(2) +
         ", CV размера " +
         sizeCV.toFixed(2) +
+        "; max |автокорреляция лагов 1–3| " + strongest.toFixed(2) +
         ".",
       key,
       3 * interval,

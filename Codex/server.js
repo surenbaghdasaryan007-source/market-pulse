@@ -421,6 +421,7 @@ const server = http.createServer(async (req, res) => {
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
         else if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
         else if (p === '/api/lab/netflow') data = await require('./netflow-service').netflow(url.searchParams.get('address')||undefined);
+        else if (p === '/api/lab/capabilities') data=require('./exchanges/source-capabilities').capabilities();
         else if (p === '/api/lab/health') data = {...hub.health(),algo:require('./exchanges/radar').health(),liveDepth:require('./exchanges/live-depth').health()};
         else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
         else if (p === '/api/lab/telegram') data = await require('./telegram').deliver(req);
@@ -432,11 +433,20 @@ const server = http.createServer(async (req, res) => {
           } else data=await arb.comparisons(url.searchParams.get('asset') || 'BTC');
         }
         else if (p === '/api/lab/whale-candidates') {
-          const asset = url.searchParams.get('asset') || 'BTC';
-          if (!hub.ASSETS.includes(asset)) throw Object.assign(new Error('Неверный актив'), {status:400});
+          const venue=url.searchParams.get('venue');
+          const asset = venue ? url.searchParams.get('product') : url.searchParams.get('asset') || 'BTC';
+          if (venue) {
+            if(venue!=='hyperliquid:perp' || !asset)throw Object.assign(Error('Публичные адреса доступны только для Hyperliquid'),{status:400});
+            const v=await require('./exchanges/universe').refreshMarkets(venue);
+            if(!v.markets.rows.has(asset))throw Object.assign(Error('Пара Hyperliquid не найдена'),{status:v.markets.error?503:404});
+          } else if (!hub.ASSETS.includes(asset)) throw Object.assign(new Error('Неверный актив'), {status:400});
           data = await hub.cached('whale-candidates:' + asset, 30000, async () => {
             const trades = await hub.request('https://api.hyperliquid.xyz/info', {type:'recentTrades', coin:asset});
-            return {source:'Hyperliquid recentTrades', time:Date.now(), addresses:[...new Set(trades.flatMap(t => t.users || []).filter(a => /^0x[a-fA-F0-9]{40}$/.test(a)))].slice(0,12)};
+            if(!Array.isArray(trades))throw Error('Не получен список исполнений Hyperliquid');
+            return {source:'Hyperliquid recentTrades', time:Date.now(), addresses:[...new Set(
+              trades.filter(t=>t?.coin===asset).flatMap(t=>Array.isArray(t.users)?t.users:[])
+                .filter(a=>typeof a==='string' && /^0x[a-fA-F0-9]{40}$/.test(a)).map(a=>a.toLowerCase())
+            )].slice(0,12)};
           });
         } else if (p === '/api/lab/radar') {
           const params=Object.fromEntries(url.searchParams), service=require('./radar-service');

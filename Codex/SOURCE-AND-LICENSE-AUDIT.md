@@ -1,0 +1,29 @@
+# Источники данных и лицензии Market Pulse
+
+Проверено 2026-12-06. Это аудит источников, а не обещание покрытия или производительности. Проверка документации не доказывает, что каждый инструмент работает с сервера Market Pulse.
+
+## Внешние проекты из задания
+
+| Источник | Подтверждённые условия и покрытие | Решение |
+| --- | --- | --- |
+| [Order Flow MCP](https://github.com/zadescoxp/order-flow-mcp) | Код под [Apache-2.0](https://github.com/zadescoxp/order-flow-mcp/blob/main/LICENSE); в [NOTICE](https://github.com/zadescoxp/order-flow-mcp/blob/main/NOTICE) указан общий с Screener движок и атрибуция. Поднимает собственные биржевые WebSocket-потоки, а сессия и статистика накапливаются после подключения инструмента. | Референс для проверки нормализации, сигналов и нагрузки. Не подключать как второй постоянный сборщик и не считать его независимым подтверждением результатов Screener. |
+| [Order Flow Screener](https://github.com/zadescoxp/order-flow-screener) | Репозиторий под [Apache-2.0](https://github.com/zadescoxp/order-flow-screener/blob/main/LICENSE); биржевые потоки через отдельные SDK. Каталог формируется с порогом объёма и минимальным числом площадок, поэтому он не является полным списком нативных пар. | Референс для детекторов и визуализаций. Не импортировать его дизайн, логотипы или список инструментов в Market Pulse. |
+| [Depth Radar REST/MCP](https://app.depthradar.com/api.html#faq) | Документация разрешает production и коммерческое использование в пределах установленного лимита, атрибуция приветствуется. Ключ не требуется. 10 запросов/с на IP с кратковременным всплеском до 30; free tier без SLA. Основная аналитика для BTCUSDT и ETHUSDT: примерно 3 дня минутных данных/CVD и примерно неделя истории стакана; текущие ликвидации только Bybit и могут сбрасываться при перезапуске. Отдельный список топ-100 по объёму Binance не расширяет покрытие L2. | Кандидат для необязательного справочного слоя BTC/ETH с отдельной подписью, кешем и отметкой свежести. Не замена точной биржевой паре, 500-мс стакану, нативным ликвидациям или архиву. Открытый доступ к данным не является лицензией на исходники сайта. Проверка live: BTCUSDT и ETHUSDT вернули свои символы, запрос SOLUSDT ответил данными BTCUSDT. Любой будущий адаптер обязан отклонять ответ, если заявленный и полученный символы различаются. Интеграция в этом аудите не менялась. |
+
+Если в будущем переносить код из Apache-2.0, закрепить проверенную ревизию; сохранить копию лицензии, применимые уведомления и атрибуцию, отметить изменённые файлы и отдельно проверить лицензии зависимостей и активов. [Apache License, раздел 4](https://www.apache.org/licenses/LICENSE-2.0#redistribution). Код, бренды и рыночные данные имеют разные условия; открытый рыночный HTTP/WS и разрешение на публичную ретрансляцию или перепродажу не равнозначны. Перед публичным распространением сырых данных, продажей или объёмным архивом отдельно подтвердить действующие условия каждой площадки.
+
+## Первичные источники для существующих адаптеров
+
+| Площадка | Документация | Границы использования |
+| --- | --- | --- |
+| Binance | [Spot / USD-M market data](https://developers.binance.me/en/docs/products/caas/market-data-streams) | Spot и USD-M отдельно; полная локальная книга требует снимка и непрерывной последовательности обновлений. |
+| Bybit | [Public V5 order book](https://bybit-exchange.github.io/docs/v5/websocket/public/orderbook), [V5 mainnet](https://bybit-exchange.github.io/docs/v5/guide) | Отдельные категории Spot и Linear; новый snapshot заменяет локальную книгу. Проверять состояние выбранного рынка, не только успешное HTTP-соединение. |
+| BingX | [API Docs](https://bingx-api.github.io/docs/), [официальная Swap WS справка](https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-ws-market/api-reference.md) | Spot и Swap имеют отдельные протоколы; snapshot-only нельзя использовать как sequence-verified L2 или доказательство айсберга. |
+| OKX | [API v5](https://www.okx.com/docs-v5/en/), [изменения протокола](https://www.okx.com/docs-v5/log_en/) | Spot и Swap различаются по единицам; сохранить проверку seqId/prevSeqId. Не требовать необязательные VIP или устаревшие checksum-поля при подключении нового режима. |
+| Gate | [Spot WS](https://www.gate.com/docs/developers/apiv4/ws/en/), [Futures WS](https://www.gate.com/docs/developers/futures/) | Spot и Futures используют разные каналы и форматы. Размер фьючерсной заявки начинается в контрактах, а не в монетах. |
+| MEXC | [Spot WS](https://www.mexc.com/api-docs/spot-v3/websocket-market-streams), [Futures API](https://www.mexc.com/api-docs/futures/websocket) | Публичный Spot использует protobuf; формат и жизненный цикл фьючерсного канала проверяются отдельно. |
+| Bitget | [Public Depth](https://www.bitget.com/legacy-docs/uta/websocket/public/Order-Book-Channel), [UTA changelog](https://www.bitget.com/docs/uta/changelog/2026-05) | Сверять версию протокола. Правила сброса/сверки и доступная глубина зависят от канала и версии. |
+| Kraken | [Spot WS v2 Book](https://docs.kraken.com/api/docs/websocket-v2/book/) | Нативный Spot L2 с контрольной суммой; не подставлять синтетические данные других рынков. |
+| Hyperliquid | [Public WS](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions), [Info Perpetuals](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) | Публичный L2 приходит снимками. TWAP состояния и исполнения относятся к явно указанному адресу; подтверждение нельзя переносить на анонимный Binance/Bybit сигнал или весь рынок. |
+
+Приоритет остаётся у нативных публичных каналов с сохранением биржи, типа рынка, точного инструмента, времени и единиц. Снимки, агрегации и неактуальные данные помечаются отдельно; пропуски не заполняются нулями или чужим рынком.
