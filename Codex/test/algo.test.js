@@ -262,3 +262,23 @@ test("invalid or crossed L2 snapshots do not become iceberg evidence", () => {
   d.gap();
   assert.equal(d.stats().lastBookTime,null);
 });
+
+test("Kraken exchange timestamps retain fractional milliseconds and distinct book events", () => {
+  const {exchangeTimestamp}=require("../exchanges/streams");
+  const {createDetector}=require("../exchanges/detector");
+  const a=exchangeTimestamp("2026-12-06T20:00:00.123100Z");
+  const b=exchangeTimestamp("2026-12-06T20:00:00.123900Z");
+  assert(b>a && b-a<1);
+  assert.equal(exchangeTimestamp("2026-12-06T20:00:00.123Z"),Date.parse("2026-12-06T20:00:00.123Z"));
+  assert(Number.isNaN(exchangeTimestamp("invalid")));
+  const d=createDetector({exchange:"kraken",type:"spot",raw:"BTCUSD"},()=>{});
+  const book={bids:[{price:100,size:10}],asks:[{price:101,size:10}]};
+  assert.equal(d.book({...book,time:a}),true);
+  assert.equal(d.book({...book,time:b}),true);
+  assert.equal(d.book({...book,time:b}),false);
+  assert.equal(d.book({...book,time:a}),false);
+  assert.equal(d.book({...book,time:b+1,asks:[{price:99,size:1}]}),false);
+  assert.equal(d.stats().bookRepeated,1);
+  assert.equal(d.stats().bookOutOfOrder,1);
+  assert.equal(d.stats().bookInvalid,1);
+});
