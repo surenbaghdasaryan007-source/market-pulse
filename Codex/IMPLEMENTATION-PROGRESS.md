@@ -329,3 +329,7 @@ AI Intelligence uses native closed candles and available order-book observations
 
 ### Algo Radar pair selection and missing-source explanation
 The Events and Active Algorithms search offers exact catalog contracts for explicit monitoring. For example, BingX Futures lists ZEC-USDT, not ZECUSD; the latter query offers the USDT contract and does not substitute a quote without a click. Selecting the contract requests its exact priority subscription. The interface distinguishes trade activity, missing/stale subscriptions, no detected events and BingX Futures L2 snapshots that cannot substantiate Iceberg/Absorption evidence.
+
+### Live tape in Algo Radar
+- The exact subscribed instrument exposes a bounded last-12 public WebSocket tape, using only detector-accepted trades from the same pooled stream. No extra upstream connection, backfill, or persistent storage.
+- The tape remains visible when an event filter finds no signal. Empty states explain what was filtered; resetting event filters keeps the target pair. Pattern links preserve the selected filter on reload.

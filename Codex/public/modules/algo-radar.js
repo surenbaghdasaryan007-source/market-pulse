@@ -64,7 +64,7 @@ export async function mount() {
     "</div>" +
     '<div id="algoMain"><div class="tool-toolbar"><label>Рынок <select id="arVenue">' +
     options(venueKeys.map((v) => [v, v.replace(":", " · ")])) +
-    '</select></label><label>Поиск <input type="search" id="arSearch" maxlength="60" placeholder="Актив или пара"></label><label><input id="arFav" type="checkbox"> Избранное</label><button id="arRefresh">Обновить</button><button id="arExport">Экспорт JSON</button></div><div id="arPairSuggestions" class="tool-toolbar" hidden></div><p id="arPairStatus" class="tool-status" hidden></p>' +
+    '</select></label><label>Поиск <input type="search" id="arSearch" maxlength="60" placeholder="Актив или пара"></label><label><input id="arFav" type="checkbox"> Избранное</label><button id="arRefresh">Обновить</button><button id="arExport">Экспорт JSON</button></div><div id="arPairSuggestions" class="tool-toolbar" hidden></div><p id="arPairStatus" class="tool-status" hidden></p><details id="arTape" class="tool-panel" open hidden><summary>Лента сделок</summary><p id="arTapeStatus" class="tool-note"></p><div id="arTapeRows"></div></details>' +
     '<div class="tool-toolbar" id="arCatalogFilters"><label>Рейтинг <select id="arSort">' +
     options([
       ["volume", "Оборот"],
@@ -154,7 +154,7 @@ export async function mount() {
   ];
   for (const id of controls) if (saved[id] != null) $(id).value = saved[id];
   if(priority)$("arSearch").value=priority;
-  if(labels.includes(params.get("pattern")))$("arType").value=params.get("pattern");
+  if(params.has("pattern"))$("arType").value=labels.includes(params.get("pattern"))?params.get("pattern"):"";
   $("arVenue").value = key;
   $("arPattern").innerHTML = options(labels.map((t) => [t, t]));
   $("arProduct").value = priority;
@@ -466,6 +466,23 @@ export async function mount() {
             ]),
           ),
       );
+      if (!shown.length && priority) {
+        const notice = document.createElement("p");
+        notice.className = "tool-note";
+        const type = $("arType").value;
+        notice.textContent = (type ? "Событий «" + type + "»" : "Событий")
+          + (tab === "active" ? " со статусом ACTIVE" : "")
+          + " по " + priority + " с этими фильтрами пока нет. Лента выше показывает реальные сделки независимо от фильтров.";
+        $("arRows").replaceChildren(notice);
+        if (tab === "active" || type || $("arSide").value || $("arState").value || $("arFav").checked
+          || ["arScore", "arVol", "arCount", "arDuration"].some(id => +$(id).value)) {
+          const reset = document.createElement("button");
+          reset.type = "button";
+          reset.dataset.resetEvents = "1";
+          reset.textContent = "Показать все паттерны пары";
+          $("arRows").append(reset);
+        }
+      }
       const depthSamples = d.instruments.reduce((sum, instrument) => sum + (instrument.bookSamples || 0), 0);
       const activeL2 = d.instruments.filter(m=>m.lastBookTime>0&&d.at-m.lastBookTime<15000);
       const pickedL2=activeL2.find(m=>m.raw===priority);
@@ -496,6 +513,23 @@ export async function mount() {
       messages.push("BingX Futures: доступные снимки стакана не подтверждают Iceberg или Absorption. На этом рынке доступны паттерны по сделкам; для Iceberg нужен другой источник L2.");
     warning.hidden=!messages.length;
     warning.textContent=messages.join(" ");
+    renderTape();
+  }
+  function renderTape() {
+    const panel = $("arTape");
+    panel.hidden = !eventView() || !priority;
+    if (panel.hidden) return;
+    panel.querySelector("summary").textContent = "Лента сделок · " + priority;
+    const prints = radar?.tape || [], latest = prints[0];
+    const m = radar?.instruments.find(r => r.raw === priority);
+    $("arTapeStatus").textContent = latest
+      ? (m?.last && Date.now() - m.last < 60000 ? "Последняя сделка: " : "Нет свежих сделок. Последняя полученная: ")
+        + stamp(latest.time) + " · до 12 сделок с момента подключения"
+      : "Ждём первые сделки из биржевого потока.";
+    $("arTapeRows").innerHTML = latest ? table(
+      ["Время", "Сторона", "Цена", "Количество"],
+      prints.map(t => row([esc(stamp(t.time)), t.side === "buy" ? "Buy" : "Sell", fmt(t.price, 10), fmt(t.size, 10)])),
+    ) : "";
   }
   function suggestPairs(){
     clearTimeout(pairTimer);
@@ -566,7 +600,13 @@ export async function mount() {
       else radar = d;
       render();
     } catch (e) {
-      if (seq === serial) $("arStatus").textContent = "OFFLINE · " + e.message;
+      if (seq === serial) {
+        $("arStatus").textContent = "OFFLINE · " + e.message;
+        if (eventView() && priority) {
+          renderTape();
+          $("arTapeStatus").textContent = "Ошибка обновления ленты. " + $("arTapeStatus").textContent;
+        }
+      }
     } finally {
       if (seq === serial)
         timer = setTimeout(refresh, tab === "catalog" ? 60000 : 4000);
@@ -590,6 +630,13 @@ export async function mount() {
     $("arNote").textContent = "";
     $("arStatus").textContent = "Подключение к " + key + "…";
     $("arExport").disabled = true;
+    updateURL();
+    renderPairStatus();
+    suggestPairs();
+    if (tab === "wallet") walletStop = walletPanel($("arWallet"));
+    else refresh();
+  }
+  function updateURL() {
     history.replaceState(
       null,
       "",
@@ -598,16 +645,24 @@ export async function mount() {
         venue: key,
         ...(params.has("cell") ? { cell: params.get("cell") } : {}),
         ...(priority ? { product: priority } : {}),
+        ...(eventView() ? { pattern: $("arType").value } : {}),
       }),
     );
-    renderPairStatus();
-    suggestPairs();
-    if (tab === "wallet") walletStop = walletPanel($("arWallet"));
-    else refresh();
   }
   content.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.resetEvents) {
+      for (const id of ["arType", "arSide", "arState"]) $(id).value = "";
+      for (const id of ["arScore", "arVol", "arCount", "arDuration"]) $(id).value = "0";
+      $("arFav").checked = false;
+      const wasActive = tab === "active";
+      tab = "events";
+      remember();
+      if (wasActive) show();
+      else { updateURL(); render(); }
+      return;
+    }
     if (b.dataset.tab) {
       tab = b.dataset.tab;
       offset = 0;
@@ -651,7 +706,7 @@ export async function mount() {
     if (b.dataset.watch) {
       priority = b.dataset.watch;
       $("arProduct").value = priority;
-      tab = "active";
+      if (!eventView()) tab = "events";
       $("arSearch").value = priority;
       remember();
       show();
@@ -671,7 +726,7 @@ export async function mount() {
       if (tab === "catalog") {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(refresh, 220);
-      } else {render();if(id==="arSearch")suggestPairs();}
+      } else {render();if(id==="arSearch")suggestPairs();if(id==="arType")updateURL();}
     });
   $("arPrev").onclick = () => {
     offset = Math.max(0, offset - 75);
