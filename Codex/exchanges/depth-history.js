@@ -31,4 +31,13 @@ function createDepthHistory({load=book,now=Date.now,maxKeys=20,maxSamples=180,st
   }
   return {observe};
 }
-module.exports = {...createDepthHistory(),createDepthHistory};
+// A missing cursor means the client was idle too long, or the store was reset.
+function historySince(data, rawCursor) {
+  if (!rawCursor) return data;
+  const cursor=Number(rawCursor);
+  if (!Number.isSafeInteger(cursor) || cursor<=0) return data;
+  const i=data.history.findIndex(row=>row.time===cursor);
+  if (i<0) return data;
+  return {...data,history:data.history.slice(i+1),historyAfter:cursor,historyFrom:data.history[0].time};
+}
+module.exports = {...createDepthHistory(),createDepthHistory,historySince};

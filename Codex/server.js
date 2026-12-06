@@ -410,7 +410,10 @@ const server = http.createServer(async (req, res) => {
           const legacy=Object.hasOwn(api.LEGACY,exchange)&&Object.hasOwn(api.LEGACY[exchange],asset) ? api.LEGACY[exchange][asset] : null;
           data=await api.archive(legacy?exchange+(exchange==='kraken'?':spot':':perp'):url.searchParams.get('venue'),legacy||url.searchParams.get('product'));
         }
-        else if (p === '/api/lab/depth-history') data=await require('./exchanges/depth-history').observe(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/depth-history') {
+          const depth=require('./exchanges/depth-history');
+          data=depth.historySince(await depth.observe(url.searchParams.get('venue'),url.searchParams.get('product')),url.searchParams.get('since'));
+        }
         else if (p === '/api/lab/depth') data=await require('./exchanges/depth').book(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
