@@ -64,6 +64,7 @@ function ranked(v) {
   const eligible = [...v.markets.rows.values()].filter(
     (m) =>
       universe.dollarQuotes.has(m.quote) &&
+      m.multiplier > 0 &&
       turnover(v.quotes.rows.get(m.raw)) > 0,
   );
   const score = (m) => {
@@ -141,11 +142,11 @@ function monitor(key, v, priority) {
       );
     }
   }
-  if (priority && v.markets.rows.has(priority)) p.pins.set(priority, now);
+  if (priority && v.markets.rows.get(priority)?.multiplier > 0) p.pins.set(priority, now);
   for (const [k, t] of p.pins)
-    if (now - t > 90000 || !v.markets.rows.has(k)) p.pins.delete(k);
+    if (now - t > 90000 || !(v.markets.rows.get(k)?.multiplier > 0)) p.pins.delete(k);
   while (p.pins.size > 4) p.pins.delete(p.pins.keys().next().value);
-  const removedMarket = p.markets.some((m) => !v.markets.rows.has(m.raw));
+  const removedMarket = p.markets.some((m) => !(v.markets.rows.get(m.raw)?.multiplier > 0));
   if (
     !removedMarket && now - p.lastSelection < 60000 &&
     (!priority || p.detectors.has(priority) || now - p.lastSelection < 10000)
@@ -193,6 +194,8 @@ function monitor(key, v, priority) {
   p.issue = null;
   if (!selected.length) {
     p.issue = [v.markets.error, v.quotes.error].filter(Boolean).join("; ") || "Нет подходящих активных инструментов";
+    // Failed/empty venues have no upstream subscription and must not consume a group slot.
+    pools.delete(key);
     return p;
   }
   for (const m of selected)

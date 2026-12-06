@@ -234,3 +234,7 @@ After PR #15, obsolete deep subscriptions are released when their instruments di
 ### Follow-up — production trade coverage
 
 Production Kraken monitor received six accepted STRK executions, but the initial high-range shortlist was dominated by sparse markets. Reserve one highest-turnover eligible dollar-quoted reference instrument within the existing deep cap, after user pins. Keep the volatility shortlist for remaining slots. Surface catalog errors in monitor responses and flag unknown exact product IDs. Production Bybit REST returned HTTP 403 from Render; no proxy or substitute quotes introduced. Kraken BTC/USD exact native product ID is XXBTZUSD. Binance and OKX spot catalogs responded successfully during the check. Added a regression test for reference selection; test execution pending at commit time.
+
+### Follow-up — deep-monitor capacity on source failures
+
+Production recheck exposed that an empty Bybit pool (HTTP 403) consumed one of three group slots, causing Binance to be refused while Kraken and OKX were monitored. Empty pools are now released immediately, while the response retains its source error. Products without a known positive contract multiplier are excluded from deep selection and pins, not from the general catalog. Added offline-capacity and contract eligibility regression cases. Runtime and suite verification pending at commit time.
