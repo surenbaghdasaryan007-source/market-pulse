@@ -15,27 +15,66 @@
         localStorage.setItem("mp-" + key, JSON.stringify(value));
       } catch {}
     };
-  const paths = {
-    charts:
-      "M5 3v18 M2 8h6v7H2z M13 2v20 M10 5h6v8h-6z M21 3v18 M18 12h5v5h-5z",
-    multichart: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
-    radar: "M12 3a9 9 0 1 0 9 9 M12 7a5 5 0 1 0 5 5 M12 12l8-8",
-    structure: "M3 18l5-7 4 4 5-11 4 3",
-    derivatives: "M4 20V9 M9 20V4 M14 20v-7 M19 20V6",
-    arbitrage: "M3 7h18l-4-4 M21 17H3l4 4 M21 7l-4 4 M3 17l4-4",
-    liquidations:
-      "M13 3c2 5-4 6-2 10 1-2 3-3 4-5 6 7 5 13-3 13C4 21 2 14 7 8c0 4 2 5 3 5-2-4 3-6 3-10z",
-    orderflow: "M3 5h8 M3 10h15 M3 15h6 M3 20h18 M14 3v4 M21 8v4 M12 13v4",
-    whales: "M3 14c3 7 15 8 18-1l-4-2 4-3v5 M3 14l5-4 6 1 M5 7V3",
-    intelligence: "M8 4h8v4h4v8h-4v4H8v-4H4V8h4z M10 10h4v4h-4z",
-    alerts: "M5 17V9a7 7 0 0 1 14 0v8l2 2H3z M10 22h4",
-    journal: "M3 4h9v17H3z M12 4h9v17h-9 M6 8h3 M15 8h3 M6 12h3 M15 12h3",
-    calendar: "M4 5h16v16H4z M8 2v6 M16 2v6 M4 10h16",
-    settings:
-      "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16 M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 1v3 M12 20v3 M1 12h3 M20 12h3",
-  };
+  // One silhouette per section, with the same currentColor stroke as the shell.
+  const paths = Object.freeze({
+    overview: "M3 4h18v16H3zM3 9h18M9 9v11",
+    charts: "M5 3v4m0 8v6M3 7h4v8H3zM12 2v3m0 6v8m-2-14h4v6h-4zM19 6v6m0 6v4m-2-10h4v6h-4z",
+    multichart: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    workspace: "M3 7h18v14H3zM8 7V4h8v3M3 12l9 3 9-3M12 13v4",
+    watchlists: "M6 5h14v16H6zM9 5V3h8v2M9 13l2 2 5-5M9 18h7",
+    favorites: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z",
+    radar: "M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 8-8m-8 8h.01",
+    "algo-radar": "M7 4H4v4m13-4h3v4M4 16v4h3m13-4v4h-3M8 12h2l2-4 2 8 2-4h1",
+    structure: "m3 18 4-5 4 2 5-8 5-3M3 10h5m3-5h5M16 17h5",
+    derivatives: "m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5",
+    arbitrage: "M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4",
+    correlation: "M9 15l6-6m-7 9-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m5-3 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0",
+    strength: "M3 20h18M4 15l5-4 4 1 6-7m-5 0h5v5M4 17l5 0 4-2 6 1",
+    sessions: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 4v5l4 2",
+    funding: "M12 3v18m4-14H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7m9-15 3 2m-3 1 3-1",
+    "open-interest": "M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6zm9-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    volatility: "m12 2-7 12h6l-1 8 9-13h-7z",
+    "multi-timeframe": "M8 3H3v13h5m5-10h8v15h-8zM6 6h4M6 9h3m8 1v4l2 1",
+    liquidity: "M3 5h12m2 0h4M3 10h7m2 0h9M3 15h15m2 0h1M3 20h5m2 0h11",
+    liquidations: "M13 3c2 5-4 6-2 10 1-2 3-3 4-5 6 7 5 13-3 13C4 21 2 14 7 8c0 4 2 5 3 5-2-4 3-6 3-10z",
+    orderflow: "M3 4h18M3 9h11m3 0h4M3 14h5m3 0h10M3 19h14m3 0h1M7 2v4m11 11v4",
+    netflow: "M4 17V9l8-5 8 5v8M3 20h18m-11-4 2 2 2-2m-2-5v7",
+    whales: "M3 14c3 7 15 8 18-1l-4-2 4-3v5M3 14l5-4c3-2 6-1 9 1M8 13h.01M6 8c0-2 1-3 3-3m-3 3c0-2-1-3-3-3",
+    intelligence: "M7 7h10v10H7zM10 10h4v4h-4zM9 3v4m6-4v4m-6 10v4m6-4v4M3 9h4m-4 6h4m10-6h4m-4 6h4",
+    alerts: "M6 9a6 6 0 1 1 12 0v5l2 3H4l2-3zm4 11a2 2 0 0 0 4 0",
+    journal: "M6 3h13v18H6a2 2 0 0 1 0-4h13M6 3v14M9 7h6m-6 4h5",
+    risk: "M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6zm0 5v5m0 3h.01",
+    replay: "M4 10a8 8 0 1 1 1 8M4 5v5h5m2-2 5 4-5 4z",
+    backtest: "M9 3h6m-5 0v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8m-5 3h.01",
+    paper: "M5 3h10l4 4v14H5zM15 3v5h4M8 17l2-2 2 1 4-4",
+    calendar: "M3 6h18v15H3zM7 3v6m10-6v6M3 11h18m-14 4h2m3 0h2m3 0h1m-11 3h2m3 0h2",
+    news: "M4 4h13v12a3 3 0 0 0 6 0v-5h-6m3 8H7a3 3 0 0 1-3-3zm3-7h3v4H7zm6 0h1m-1 4h1m-7 3h7",
+    settings: "M3 6h6m4 0h8M3 12h12m4 0h2M3 18h2m4 0h12M9 4h4v4H9zm6 6h4v4h-4zM5 16h4v4H5z",
+    "data-health": "M3 5h18v13H3zM8 21h8m-4-3v3M5 12h4l2-4 3 7 2-3h3",
+    unlocks: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8-1m-4 9v2",
+    "all-pairs": "m3 8 5-5h12v12l-5 5zm9-1h.01M4 14l-1 1 6 6m6-14h.01",
+    crypto: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 5 8-5m-8 5V21m0-18v9.5",
+    indices: "M3 19h18M5 19v-5h3v5m3 0V9h3v10m3 0V5h3v14",
+    forex: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zm0 0c-5 5-5 13 0 18 5-5 5-13 0-18zM3 12h18",
+  });
   const svg = (id) =>
-    `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[id] || paths.charts}"/></svg>`;
+    `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-nav-icon="${id}"><path d="${paths[id]}"/></svg>`;
+  const markets = new Map([
+    ["Криптовалюты", "crypto"], ["Индексы", "indices"], ["Forex", "forex"],
+    ["Избранное", "favorites"],
+  ]);
+  // Bring the static shell links and market-filter buttons into the same icon set.
+  const sectionByUrl = new Map(model.items.map(([id, , href]) => [href, id]));
+  for (const item of nav.querySelectorAll(".nav-item")) {
+    const url = item.tagName === "A" ? new URL(item.href) : null;
+    const filter = item.dataset.side || url?.searchParams.get("market");
+    const id = item.id === "sideFavorites" ? "favorites" : markets.get(filter) ||
+      (url && (sectionByUrl.get(url.pathname + url.search + url.hash) ||
+               sectionByUrl.get(url.pathname + url.hash)));
+    if (!Object.hasOwn(paths, id)) continue;
+    item.querySelector(":scope > svg, :scope > .dot")?.remove();
+    item.insertAdjacentHTML("afterbegin", svg(id));
+  }
   const query = new URLSearchParams(location.search),
     stored = get("context", {});
   if (query.get("symbol"))
@@ -101,7 +140,7 @@
   allPairs.type = "button";
   allPairs.className = "nav-item";
   allPairs.dataset.marketPicker = "";
-  allPairs.innerHTML = svg("charts") + "<span>Все пары</span>";
+  allPairs.innerHTML = svg("all-pairs") + "<span>Все пары</span>";
   nav.append(allPairs);
   const makeLink = ([id, label, href], withPin = true) => {
     const row = document.createElement("div");
