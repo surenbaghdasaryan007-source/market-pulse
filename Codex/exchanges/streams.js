@@ -9,7 +9,7 @@ const urls = {
   "mexc:spot": "wss://wbs-api.mexc.com/ws",
   "binance:perp": "wss://fstream.binance.com/market/ws",
   "kraken:spot": "wss://ws.kraken.com/v2",
-  "binance:spot": "wss://data-stream.binance.vision/ws",
+  "binance:spot": "wss://data-stream.binance.vision/stream",
   "bybit:spot": "wss://stream.bybit.com/v5/public/spot",
   "bybit:perp": "wss://stream.bybit.com/v5/public/linear",
   "okx:spot": "wss://ws.okx.com:8443/ws/v5/public",
@@ -50,6 +50,21 @@ function bingxDepth(d, type) {
   return { symbol: match[1], bids, asks, time, sampled: !precise };
 }
 const bingxSpotDepth = (d) => bingxDepth(d, "spot");
+// Binance Spot partial depth lacks the symbol and exchange time inside the
+// payload. Combined stream metadata identifies the product unambiguously.
+// It is a top-N sample, never sequence-complete L2 for Iceberg/Absorption.
+function binanceSpotDepth(packet, receivedAt = Date.now()) {
+  const match = typeof packet?.stream === "string" && /^([^@]+)@depth20@100ms$/.exec(packet.stream);
+  if (!match) return null;
+  const { bids, asks, lastUpdateId } = packet.data || {};
+  const valid = (rows, direction) => Array.isArray(rows) && rows.length > 0 && rows.length <= 20 &&
+    rows.every((r, i) => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) &&
+      Number(r[0]) > 0 && Number.isFinite(Number(r[1])) && Number(r[1]) > 0 &&
+      (!i || direction * (Number(r[0]) - Number(rows[i - 1][0])) > 0));
+  if (!Number.isSafeInteger(lastUpdateId) || lastUpdateId <= 0 || !Number.isSafeInteger(receivedAt) ||
+      receivedAt <= 0 || !valid(bids, -1) || !valid(asks, 1) || Number(bids[0][0]) >= Number(asks[0][0])) return null;
+  return { symbol: match[1].toUpperCase(), bids, asks, sequence: lastUpdateId, receiptTime: receivedAt };
+}
 function connect(key, markets, callbacks, Socket = WebSocket) {
   const [venue, type] = key.split(":"),
     symbols = new Map(
@@ -58,6 +73,9 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
         m,
       ]),
     );
+  const gatePrefix = venue === "gate" ? (type === "spot" ? "spot" : "futures") : null;
+  const gateBookChannel = gatePrefix ? gatePrefix + ".obu" : null;
+  const gateTradeChannel = gatePrefix ? gatePrefix + ".trades" : null;
   let socket,
     retry,
     heartbeat,
@@ -99,8 +117,11 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
     builders.clear();
     gateBuilders.clear();
     seq.clear();
-    socket = key === "gate:perp"
-      ? new Socket(urls[key],{headers:{"X-Gate-Size-Decimal":"1",timeUnit:"microsecond"}})
+    socket = gatePrefix
+      ? new Socket(urls[key], { headers: {
+        timeUnit: "microsecond",
+        ...(type === "perp" ? { "X-Gate-Size-Decimal": "1" } : {}),
+      } })
       : new Socket(urls[key]);
     socket.binaryType = "arraybuffer";
     const ws = socket,
@@ -126,9 +147,9 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
       if (venue === "binance")
         send({
           method: "SUBSCRIBE",
-          params: ids.map(
-            (k) => k.toLowerCase() + (type === "spot" ? "@trade" : "@aggTrade"),
-          ),
+          params: ids.flatMap((k) => type === "spot"
+            ? [k.toLowerCase() + "@trade", k.toLowerCase() + "@depth20@100ms"]
+            : [k.toLowerCase() + "@aggTrade"]),
           id: 1,
         });
       if (venue === "bingx")
@@ -175,18 +196,16 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
             })),
           ),
         });
-      if (venue === "gate")
+      if (gatePrefix) {
+        // Gate Spot and Futures obu both push a full sequence-tagged book
+        // before absolute-size deltas; one socket also carries the trade tape.
+        const time = Math.floor(Date.now() / 1000);
+        send({ time, channel: gateTradeChannel, event: "subscribe", payload: ids });
         send({
-          time: Math.floor(Date.now() / 1000),
-          channel: type === "spot" ? "spot.trades" : "futures.trades",
-          event: "subscribe",
-          payload: ids,
+          time, channel: gateBookChannel, event: "subscribe",
+          payload: ids.map(symbol => "ob." + symbol + ".50"),
         });
-      if (key === "gate:perp")
-        send({
-          time: Math.floor(Date.now()/1000),channel:"futures.obu",
-          event:"subscribe",payload:ids.map(symbol=>"ob."+symbol+".50"),
-        });
+      }
       if (venue === "hyperliquid")
         for (const coin of ids)
           for (const channel of ["trades", "l2Book"])
@@ -228,9 +247,15 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
           return;
         }
         if (raw === "pong") return;
-        const d = venue === "kraken" ? parseKraken(raw) : JSON.parse(raw);
-        if (d.error || d.success === false || d.event === "error")
+        const packet = venue === "kraken" ? parseKraken(raw) : JSON.parse(raw);
+        if (packet.error || packet.success === false || packet.event === "error" ||
+            (venue === "binance" && typeof packet.code === "number"))
           throw Error("Биржа отклонила подписку");
+        if (key === "binance:spot") {
+          const depth = binanceSpotDepth(packet, lastMessage);
+          if (depth) book(depth.symbol, depth.bids, depth.asks, depth.receiptTime, depth.sequence, true);
+        }
+        const d = key === "binance:spot" && typeof packet.stream === "string" ? packet.data || {} : packet;
         if (venue === "kraken" && d.channel === "trade" && d.type === "update")
           for (const t of d.data)
             trade(
@@ -315,7 +340,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
                 Number(t.count) > 1,
               );
           }
-        if (key === "gate:perp" && d.channel === "futures.obu" && d.event === "update") {
+        if (gatePrefix && d.channel === gateBookChannel && d.event === "update") {
           const packet=d.result, symbol=symbolFromTopic(packet?.s);
           if(symbols.has(symbol)){
             if(!gateBuilders.has(symbol))gateBuilders.set(symbol,createGateBook());
@@ -324,8 +349,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
             if(b.status==="book")book(symbol,b.bids,b.asks,b.time,b.sequence);
           }
         }
-        if (venue === "gate" && d.event === "update" &&
-            d.channel === (type === "spot" ? "spot.trades" : "futures.trades"))
+        if (gatePrefix && d.event === "update" && d.channel === gateTradeChannel)
           for (const t of [].concat(d.result || [])) {
             const spot = type === "spot";
             trade(
@@ -334,7 +358,7 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
               t.price,
               spot ? t.amount : Math.abs(t.size),
               spot ? t.side : t.size > 0 ? "buy" : "sell",
-              !spot && Number.isSafeInteger(Number(t.create_time_us)) && Number(t.create_time_us)>0
+              Number.isSafeInteger(Number(t.create_time_us)) && Number(t.create_time_us)>0
                 ? Number(t.create_time_us)/1000
                 : require("./tape").milliseconds(t.create_time_ms ?? t.create_time),
             );
@@ -384,4 +408,4 @@ function connect(key, markets, callbacks, Socket = WebSocket) {
     if (socket?.readyState < 2) socket.close();
   };
 }
-module.exports = { urls, connect, exchangeTimestamp, bingxSpotDepth };
+module.exports = { urls, connect, exchangeTimestamp, bingxSpotDepth, binanceSpotDepth };

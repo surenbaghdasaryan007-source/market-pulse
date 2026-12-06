@@ -210,3 +210,68 @@ async function comparisons(asset) {
   });
 }
 module.exports = { comparisons };
+
+// Only exact venue-native products mapped here can borrow comparisons from
+// the established benchmark feed. A matching ticker alone is not identity.
+const IDENTITY_KEYS = {
+  "gate:spot": asset => asset+"_USDT",
+  "gate:perp": asset => asset+"_USDT",
+  "binance:spot": asset => asset+"USDT",
+  "binance:perp": asset => asset+"USDT",
+  "bybit:spot": asset => asset+"USDT",
+  "bybit:perp": asset => asset+"USDT",
+  "okx:spot": asset => asset+"-USDT",
+  "okx:perp": asset => asset+"-USDT-SWAP",
+  "hyperliquid:perp": asset => asset,
+};
+function canonicalBenchmark(venue,product,base,quote) {
+  if (!Object.hasOwn(IDENTITY_KEYS,venue)||!ASSETS.includes(base)) return null;
+  const expectedQuote=venue==="hyperliquid:perp"?"USDC":"USDT";
+  return quote===expectedQuote && product===IDENTITY_KEYS[venue](base) ? base : null;
+}
+function createExactComparisons({
+  depth=(venue,product)=>require("./exchanges/depth").book(venue,product),
+  benchmark=comparisons,
+}={}) {
+  return async(venue,product)=>{
+    if (typeof venue!=="string" || typeof product!=="string" ||
+        !/^[\p{L}\p{N}_.:/ -]{1,100}$/u.test(product) || product.trim()!==product) {
+      throw Object.assign(new Error("Укажите биржу и точную пару"),{status:400});
+    }
+    const d=await depth(venue,product);
+    if(d.raw!==product || d.key!==venue || !d.base || !d.quote ||
+       !d.bids?.length || !d.asks?.length || d.bids[0].price>=d.asks[0].price) {
+      throw Object.assign(new Error("Точный стакан недоступен"),{status:503});
+    }
+    const [exchange,type]=venue.split(":");
+    const market=type==="spot"?"spot":"perpetual";
+    const identity=canonicalBenchmark(venue,product,d.base,d.quote);
+    const selected={...d,asset:identity || d.base,exchange,market,isSelected:true,
+      time:d.time>=1e12&&d.time<=Date.now()+5000 ? d.time : d.at,
+      timestampType:d.time>=1e12&&d.time<=Date.now()+5000 ? "exchange" : "receipt"};
+    const anchor={exchange,market,status:"REST"};
+    let peers=[],coverage=[anchor],limit=identity ? null :
+      "Для этой пары нет проверенного сопоставления между биржами. Показан только выбранный стакан.";
+    if(identity) {
+      try {
+        const data=await benchmark(identity);
+        const same=r=>r.exchange===exchange && r.market===market;
+        const matching=r=>r.asset===identity && r.quote===selected.quote;
+        peers=data.rows.filter(r=>!same(r)&&matching(r));
+        const benchmarkSelf=data.rows.find(r=>same(r)&&matching(r));
+        if(benchmarkSelf) {
+          selected.funding=benchmarkSelf.funding;
+          selected.fundingHours=benchmarkSelf.fundingHours;
+        }
+        const expectedQuote={binance:"USDT",bybit:"USDT",okx:"USDT",kraken:"USD",hyperliquid:"USDC"};
+        coverage.push(...data.coverage.filter(c=>!same(c)&&expectedQuote[c.exchange]===selected.quote));
+        if(!peers.length)limit="Нет доступных сопоставленных стаканов в той же валюте котировки.";
+      } catch {
+        limit="Сопоставленные стаканы временно недоступны; показан выбранный рынок.";
+      }
+    }
+    return {asset:d.base,quote:d.quote,selected,rows:[selected,...peers],coverage,time:Date.now(),limit};
+  };
+}
+module.exports.exactComparisons=createExactComparisons();
+module.exports.createExactComparisons=createExactComparisons;

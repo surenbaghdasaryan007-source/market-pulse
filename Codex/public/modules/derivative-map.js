@@ -1,17 +1,63 @@
 import { content, ctx, api, esc, fmt, table, row, link } from "/workbench.js";
 import { equitySVG } from "./pro-shared.js";
+function derivativeChart(data) {
+  const rows = data.rows;
+  if (rows.length < 2) return "";
+  const lo = Math.min(...rows.map(p => p.value)), hi = Math.max(...rows.map(p => p.value));
+  const from = rows[0].time, span = rows.at(-1).time - from;
+  const x = p => (10 + 980 * (p.time - from) / span).toFixed(2);
+  const y = p => (hi === lo ? 100 : 165 - 145 * (p.value - lo) / (hi - lo)).toFixed(2);
+  // Settlements are discrete points. Don't bridge missing hourly OI observations.
+  const marks = rows.map((p,i) => {
+    const previous = rows[i-1];
+    const line = data.kind === "oi" && previous && p.time - previous.time <= 5400000
+      ? `<line x1="${x(previous)}" y1="${y(previous)}" x2="${x(p)}" y2="${y(p)}" stroke="var(--accent)" stroke-width="2"/>` : "";
+    return line + `<circle cx="${x(p)}" cy="${y(p)}" r="2.5" fill="var(--accent)"/>`;
+  }).join("");
+  const decimals = data.kind === "funding" ? 8 : 4;
+  return `<svg viewBox="0 0 1000 180" role="img" aria-label="История по времени биржи" class="pro-equity">${marks}<text x="10" y="15" fill="var(--text-2)">${fmt(lo,decimals)} — ${fmt(hi,decimals)} ${esc(data.unit)}</text></svg>`;
+}
 async function selectedContract(kind) {
   content.textContent = "Загружаем данные контракта…";
-  const d = await api("/api/lab/instrument?" + new URLSearchParams({venue:ctx.venue,product:ctx.product}));
-  const t = d.ticker;
+  const { venue, product } = ctx;
+  const params = new URLSearchParams({ venue, product });
   const isFunding = kind === "funding";
-  const value = isFunding ? (Number.isFinite(t.funding) ? t.funding*100 : null) : t.oiBase ?? t.oiNative;
-  const unit = isFunding ? "% · ставка биржи" : Number.isFinite(t.oiBase) ? d.market.base : "единицы источника";
-  content.innerHTML = table(["Контракт",isFunding?"Funding":"Open Interest","Единицы","Источник"],[
-    row([esc(d.market.raw),fmt(value,8),esc(unit),esc(ctx.venue)])
-  ]) + '<p class="tool-note"></p>';
-  content.querySelector(".tool-note").textContent = "Текущий снимок. История этого контракта не подставляется из других рынков."
-    +(d.errors?.length ? " Часть данных недоступна: "+d.errors.join("; ") : "");
+  const [current, historical] = await Promise.allSettled([
+    api("/api/lab/instrument?" + params),
+    api("/api/lab/derivative-history?" + new URLSearchParams({ venue, product, kind })),
+  ]);
+  content.replaceChildren();
+  if (current.status === "fulfilled") {
+    const d = current.value;
+    const t = d.ticker;
+    const value = isFunding ? (Number.isFinite(t.funding) ? t.funding * 100 : null) : t.oiBase ?? t.oiNative;
+    const unit = isFunding ? "% · ставка биржи" : Number.isFinite(t.oiBase) ? d.market.base : "единицы источника";
+    content.insertAdjacentHTML("beforeend",table(["Контракт",isFunding?"Funding":"Open Interest","Единицы","Источник"],[
+      row([esc(d.market.raw),fmt(value,8),esc(unit),esc(venue)])
+    ]));
+    if (d.errors?.length) note("Часть текущих данных недоступна: " + d.errors.join("; "));
+  } else note("Текущий снимок временно недоступен.");
+  const section = document.createElement("section");
+  const title = document.createElement("h2");
+  title.textContent = isFunding ? "История начисленных ставок Funding" : "История открытого интереса";
+  section.append(title);
+  content.append(section);
+  const d = historical.status === "fulfilled" ? historical.value : null;
+  if (!d) return note("Биржа временно не вернула историю по этому контракту.", section);
+  if (d.status === "unsupported") return note("Для этого рынка история пока не подключена. Данные из других рынков не подставляются.", section);
+  if (!d.rows.length) return note("Биржа не вернула ни одного исторического наблюдения.", section);
+  const periods = d.interval ? " · интервал " + d.interval : " · интервалы начислений биржи";
+  note(d.source + " · " + d.rows.length + " наблюдений" + periods, section);
+  const formatDate = time => new Date(time).toISOString().replace("T", " ").slice(0, 16);
+  section.insertAdjacentHTML("beforeend",derivativeChart(d) + table(["Время UTC",isFunding ? "Ставка, %" : "OI, " + esc(d.unit)],
+    d.rows.slice(-24).reverse().map(p => row([formatDate(p.time), fmt(p.value,isFunding?8:4)]))));
+  note("График показывает полученные наблюдения. Последние 24 — в таблице. Текущий снимок в историю не включён.", section);
+  function note(message,parent=content) {
+    const el = document.createElement("p");
+    el.className = "tool-note";
+    el.textContent = message;
+    parent.append(el);
+  }
 }
 export async function mountMap(kind) {
   if(ctx.venue) return selectedContract(kind);

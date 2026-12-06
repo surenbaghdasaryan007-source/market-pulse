@@ -1,6 +1,7 @@
 import {
   content,
   ctx,
+  qualified,
   api,
   esc,
   fmt,
@@ -22,6 +23,7 @@ export async function mount() {
     },
     slippageBps: 5,
   });
+  if(qualified && !Object.hasOwn(saved.fees,ctx.exchange))saved.fees[ctx.exchange]=0.1;
   content.innerHTML = `<div class="tool-panel"><div class="tool-toolbar"><label>Капитал в котировке <input id="arbCapital" type="number" min="1" value="${saved.capital}"></label><label>Доп. запас slippage, bps <input id="arbSlippage" type="number" min="0" value="${saved.slippageBps}"></label><label>Режим <select id="arbMode"><option value="all">Все</option><option value="same">Одинаковый рынок</option><option value="basis">Spot / Futures basis</option><option value="funding">Funding arbitrage</option></select></label><button id="refreshArb">Обновить</button></div><details><summary>Комиссии taker за каждую сторону, % · пользовательские оценки</summary><div class="tool-toolbar">${Object.keys(
     saved.fees,
   )
@@ -31,7 +33,7 @@ export async function mount() {
     )
     .join(
       "",
-    )}</div></details></div><div id="arbStatus" class="tool-status">REST · запрос стаканов…</div><div id="arbRows"></div><div id="arbCoverage" class="tool-panel"></div><p class="tool-note">Сравниваются только одинаковые базовый актив и валюта котировки: USD, USDT и USDC не приравниваются. Валовой спред — best bid / best ask. Расчётный спред учитывает доступную глубину, две заданные комиссии входа и дополнительный запас. Funding линейно нормализован к 8ч, не прогноз выплаты. Цена и funding из разных моментов; снимки старше 30с исключены. Переводы, выход из позиций, borrow и задержки исполнения не включены. Автоторговли нет.</p>`;
+    )}</div></details></div><div id="arbStatus" class="tool-status">REST · запрос стаканов…</div><div id="arbSelected"></div><div id="arbRows"></div><div id="arbCoverage" class="tool-panel"></div><p class="tool-note">Сравниваются только одинаковые базовый актив и валюта котировки: USD, USDT и USDC не приравниваются. Валовой спред — best bid / best ask. Расчётный спред учитывает доступную глубину, две заданные комиссии входа и дополнительный запас. Funding линейно нормализован к 8ч, не прогноз выплаты. Цена и funding из разных моментов; снимки старше 30с исключены. Переводы, выход из позиций, borrow и задержки исполнения не включены. Автоторговли нет.</p>`;
   let data = null,
     loading = false;
   function render() {
@@ -43,7 +45,8 @@ export async function mount() {
       .forEach((x) => (saved.fees[x.dataset.fee] = Math.max(0, +x.value)));
     store.set("arbitrage", saved);
     const mode = document.querySelector("#arbMode").value;
-    const result = ArbitrageCore.compare(data.rows, saved).filter(
+    const result = ArbitrageCore.compare(data.rows, saved)
+      .filter(x=>!data.selected || x.buy.isSelected || x.sell.isSelected).filter(
       (x) =>
         mode === "all" ||
         (mode === "same" && x.buy.market === x.sell.market) ||
@@ -52,6 +55,12 @@ export async function mount() {
           x.buy.market === "perpetual" &&
           x.sell.market === "perpetual"),
     );
+    if(data.selected) {
+      const s=data.selected;
+      const stale=Date.now()-s.time>30000;
+      document.querySelector("#arbSelected").innerHTML =
+        `<div class="tool-panel"><strong>${esc(s.key+" · "+s.raw)}</strong><p class="tool-note">Лучший bid ${fmt(s.bids[0].price,12)} · ask ${fmt(s.asks[0].price,12)} ${esc(s.quote)} · ${stale?"устарел · ":""}${esc(new Date(s.time).toLocaleTimeString())}</p>${data.limit?"<p class='tool-note'>"+esc(data.limit)+"</p>":""}</div>`;
+    }
     document.querySelector("#arbRows").innerHTML = table(
       [
         "Купить",
@@ -71,7 +80,7 @@ export async function mount() {
           row([
             esc(x.buy.exchange + " " + x.buy.market),
             esc(x.sell.exchange + " " + x.sell.market),
-            x.buy.quote,
+            esc(x.buy.quote),
             esc(x.kind || ""),
             fmt(x.gross, 4),
             fmt(x.net, 4),
@@ -101,13 +110,14 @@ export async function mount() {
       }),
     );
     document.querySelector("#arbStatus").textContent =
-      `REST · ${ctx.asset} · ${new Date(data.time).toLocaleTimeString()} · доступно рынков ${data.rows.length}`;
+      `REST · ${qualified ? ctx.product : ctx.asset} · ${new Date(data.time).toLocaleTimeString()} · доступно рынков ${data.rows.length}`;
   }
   async function refresh() {
     if (loading) return;
     loading = true;
     try {
-      data = await api("/api/lab/arbitrage?asset=" + ctx.asset);
+      data = await api("/api/lab/arbitrage?" + new URLSearchParams(qualified
+        ? {venue:ctx.venue,product:ctx.product} : {asset:ctx.asset}));
       render();
     } catch (e) {
       render();

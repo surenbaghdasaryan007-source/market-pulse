@@ -39,6 +39,12 @@ async function refresh(key) {
   ]);
   return v;
 }
+// Depth subscriptions need instrument metadata, not a whole venue quote fetch.
+async function refreshMarkets(key) {
+  const v=venue(key), a=venues[key];
+  await update(v.markets,900000,()=>a.getMarkets());
+  return v;
+}
 const dollarQuotes = new Set(["USD", "USDT", "USDC"]);
 function page(key, q) {
   const v = venue(key),
@@ -110,4 +116,4 @@ function page(key, q) {
     rows: rows.slice(offset, offset + limit).map(({ m, t }) => ({ ...m, ...t })),
   };
 }
-module.exports = { venue, refresh, page, dollarQuotes };
+module.exports = { venue, refresh, refreshMarkets, page, dollarQuotes };
