@@ -19,6 +19,14 @@ const urls = {
   "gate:perp": "wss://fx-ws.gateio.ws/v4/ws/usdt",
   "hyperliquid:perp": "wss://api.hyperliquid.xyz/ws",
 };
+// Preserve the exchange's sub-millisecond RFC3339 precision. Date.parse alone
+// truncates Kraken's fractional seconds, merging distinct book updates.
+function exchangeTimestamp(value) {
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return NaN;
+  const fraction = String(value).match(/\.(\d+)(?:Z|[+-]\d\d:\d\d)$/i)?.[1] || "";
+  return ms + Number("0." + (fraction.slice(3) || "0"));
+}
 function connect(key, markets, callbacks) {
   const [venue, type] = key.split(":"),
     symbols = new Map(
@@ -195,7 +203,7 @@ function connect(key, markets, callbacks) {
               t.price,
               t.qty,
               t.side,
-              Date.parse(t.timestamp),
+              exchangeTimestamp(t.timestamp),
             );
         if (venue === "kraken" && d.channel === "book")
           for (const part of d.data) {
@@ -206,7 +214,7 @@ function connect(key, markets, callbacks) {
             if (result && part.timestamp)
               callbacks.book(m, {
                 ...result,
-                time: Date.parse(part.timestamp),
+                time: exchangeTimestamp(part.timestamp),
               });
           }
         if (venue === "bingx" && d.dataType?.endsWith("@trade") && d.data)
@@ -324,4 +332,4 @@ function connect(key, markets, callbacks) {
     if (socket?.readyState < 2) socket.close();
   };
 }
-module.exports = { urls, connect };
+module.exports = { urls, connect, exchangeTimestamp };
