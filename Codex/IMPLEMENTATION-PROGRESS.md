@@ -246,3 +246,5 @@ Production PR #18 verified simultaneous Kraken, Binance and OKX spot deep monito
 ### Follow-up — Kraken timestamp precision
 
 PR #19 production verified 287 accepted Kraken and 135 OKX L2 updates, with 139 Kraken rejections and zero OKX rejections in the sample. Date.parse truncates submillisecond precision, a plausible contributor to repeated timestamps; exact cause distribution not yet measured. Preserve RFC3339 fractional milliseconds in Kraken trades and books. Classify rejected snapshots as invalid, repeated timestamp or out-of-order. Added regression coverage. Full suite and post-deploy counts pending. Initial production 503 cleared after application startup.
+
+Isolated execution of the actual detector and timestamp functions passed: two 0.8 ms-separated updates accepted; one repeated, one reversed and one crossed snapshot correctly classified. Full Node suite unavailable in current runtime because GitHub DNS fails for local cloning.
