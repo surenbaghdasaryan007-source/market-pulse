@@ -333,3 +333,9 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 ### Live tape in Algo Radar
 - The exact subscribed instrument exposes a bounded last-12 public WebSocket tape, using only detector-accepted trades from the same pooled stream. No extra upstream connection, backfill, or persistent storage.
 - The tape remains visible when an event filter finds no signal. Empty states explain what was filtered; resetting event filters keeps the target pair. Pattern links preserve the selected filter on reload.
+
+### Межбиржевой объём: Binance Spot → BingX
+- A separate scanner shows Binance Spot one-minute executed quote turnover (USDT), relative to the preceding 20 full minutes, aggressor buy share, and same-minute closing returns on BingX Spot and USDT Perpetuals when available. Forming volume is observed, never extrapolated. Comparison does not infer causation, future returns or capital inflow.
+- Dynamic exact-symbol USDT catalogue, 12 by liquidity plus 6 by 24h absolute movement, up to four additional shared pins, at most five pairs read every eight seconds. Public REST only, no credentials, cached catalogue, shared lease and temporary source backoff. Scan runs on demand, not as a 24/7 alert service.
+- Search, pinned pair, spike filter, direct native charts, session alert and 30-minute bounded in-memory event log. The intended paid differentiators are watchlist-specific persistent alerts and longer replay with an honest measured outcome timeline; billing is not enabled.
+- BingX Spot recent one-minute candles use the documented v2 public path; the historic path intermittently returned older or empty data for present windows. Scanner-pair requests are staggered at least 1.1 seconds per source, following the [BingX spot API reference](https://github.com/BingX-API/api-ai-skills/blob/main/skills/spot-market/api-reference.md).

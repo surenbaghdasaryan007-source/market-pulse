@@ -19,6 +19,7 @@
       [
         ["radar", "Market Radar", "/radar"],
         ["algo-radar", "Algo Radar", "/algo-radar"],
+        ["volume-bridge", "Межбиржевой объём", "/volume-bridge"],
         ["structure", "Smart Money Scanner", "/structure"],
         ["derivatives", "Деривативы", "/#derivativesSection"],
         ["arbitrage", "Арбитраж", "/arbitrage"],

@@ -108,13 +108,13 @@ async function load(key, m, tf) {
   } else if (exchange === "bingx") {
     raw = await request(
       "https://open-api.bingx.com/openApi/" +
-        (spot ? "market/his/v1/kline" : "swap/v3/quote/klines") +
+        (spot ? (unit==="1m"?"spot/v2/market/kline":"market/his/v1/kline") : "swap/v3/quote/klines") +
         "?symbol=" +
         s +
         "&interval=" +
         unit +
         "&limit=300" +
-        (spot ? "&endTime=" + now : ""),
+        (spot && unit!=="1m" ? "&endTime=" + now : ""),
     );
     if (Number(raw.code) !== 0) throw Error(raw.msg);
     rows = spot
