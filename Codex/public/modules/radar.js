@@ -11,7 +11,10 @@ import {
   script,
 } from "/workbench.js";
 export async function mount() {
-  content.innerHTML = "<p>Сканирование пяти ликвидных активов…</p>";
+  const algoOnly = location.pathname === "/algo-radar";
+  const algoTypes = ["algo-buy-pattern","algo-sell-pattern","aggressive-buy","aggressive-sell","pump-activity","dump-activity"];
+  const labels = {"algo-buy-pattern":"TWAP / Order Slicing Buy (вероятный)","algo-sell-pattern":"TWAP / Order Slicing Sell (вероятный)","aggressive-buy":"Aggressive Buying","aggressive-sell":"Aggressive Selling","pump-activity":"Pump Activity","dump-activity":"Dump Activity"};
+  content.innerHTML = "<p>Загрузка наблюдаемых данных…</p>";
   const rules = store.get("radar-rules", {
     volumeRatio: 2,
     movePct: 1,
@@ -20,12 +23,12 @@ export async function mount() {
   let d = await api(
     "/api/lab/radar?" + new URLSearchParams({ ...ctx, ...rules }),
   );
-  let filter = store.get("radar-filters", {
+  let filter = store.get(algoOnly ? "algo-radar-filters" : "radar-filters", {
     type: "all",
     asset: "all",
     minScore: 0,
   });
-  content.innerHTML = `<div class="tool-toolbar"><label>Событие <select id="eventType"><option value="all">Все</option>${["volume", "price", "volatility", "impulse", "breakout", "oi", "funding", "divergence", "large-trade", "algo-buy-pattern", "algo-sell-pattern", "liquidations", "BOS", "CHoCH", "MSS", "FVG", "Order Block", "Liquidity Sweep", "Compression"].map((x) => `<option>${x}</option>`).join("")}</select></label><label>Актив <select id="eventAsset"><option value="all">Все</option>${d.universe.map((x) => `<option>${x}</option>`).join("")}</select></label><label>Score ≥ <input id="minScore" type="number" min="0" max="100" value="${filter.minScore}"></label><button id="radarPreset">Сильные аномалии ≥ 60</button><details><summary>Пороги обнаружения</summary><label>Объём × <input id="radarVolumeRatio" type="number" min="1" max="20" step=".1" value="${rules.volumeRatio}"></label><label>Движение % <input id="radarMovePct" type="number" min=".01" max="50" step=".1" value="${rules.movePct}"></label><label>Волатильность × <input id="radarVolatilityRatio" type="number" min="1" max="20" step=".1" value="${rules.volatilityRatio}"></label><button id="applyRadarRules">Применить</button></details><button id="refreshRadar">Обновить</button></div><p class="tool-note">${esc(d.method)}</p><p id="radarLiveStatus" class="tool-status">REST · ${new Date(d.time).toLocaleString()}</p><div id="radarRows"></div><details class="tool-panel"><summary>Покрытие и источники</summary>${table(
+  content.innerHTML = `<div class="tool-toolbar"><label>Событие <select id="eventType"><option value="all">Все</option>${(algoOnly ? algoTypes : ["volume", "price", "volatility", "impulse", "breakout", "oi", "funding", "divergence", "large-trade", "algo-buy-pattern", "algo-sell-pattern", "liquidations", "BOS", "CHoCH", "MSS", "FVG", "Order Block", "Liquidity Sweep", "Compression", "aggressive-buy", "aggressive-sell", "pump-activity", "dump-activity"]).map((x) => `<option value="${x}">${esc(labels[x] || x)}</option>`).join("")}</select></label><label>Актив <select id="eventAsset"><option value="all">Все</option>${d.universe.map((x) => `<option>${x}</option>`).join("")}</select></label><label>Score ≥ <input id="minScore" type="number" min="0" max="100" value="${filter.minScore}"></label><button id="radarPreset">Сильные аномалии ≥ 60</button><details><summary>Пороги обнаружения</summary><label>Объём × <input id="radarVolumeRatio" type="number" min="1" max="20" step=".1" value="${rules.volumeRatio}"></label><label>Движение % <input id="radarMovePct" type="number" min=".01" max="50" step=".1" value="${rules.movePct}"></label><label>Волатильность × <input id="radarVolatilityRatio" type="number" min="1" max="20" step=".1" value="${rules.volatilityRatio}"></label><button id="applyRadarRules">Применить</button></details><button id="refreshRadar">Обновить</button></div><p class="tool-note">${esc(d.method)}</p><p id="radarLiveStatus" class="tool-status">REST · ${new Date(d.time).toLocaleString()}</p><div id="radarRows"></div><details class="tool-panel"><summary>Покрытие и источники</summary>${table(
     ["Актив", "Биржа", "Статус", "Обновление"],
     d.coverage.map((c) =>
       row([
@@ -40,10 +43,11 @@ export async function mount() {
     asset = document.querySelector("#eventAsset"),
     min = document.querySelector("#minScore");
   type.value = filter.type;
+  if (!type.value) type.value = "all";
   asset.value = filter.asset;
   function render() {
     filter = { type: type.value, asset: asset.value, minScore: +min.value };
-    store.set("radar-filters", filter);
+    store.set(algoOnly ? "algo-radar-filters" : "radar-filters", filter);
     const savedHistory = store.get("radar-history", []),
       observed = new Map(
         savedHistory.map((e) => [
@@ -59,6 +63,7 @@ export async function mount() {
     );
     const events = d.events.filter(
       (e) =>
+        (!algoOnly || algoTypes.includes(e.type)) &&
         (filter.type === "all" || e.type === filter.type) &&
         (filter.asset === "all" || e.asset === filter.asset) &&
         e.score >= filter.minScore,
@@ -69,7 +74,7 @@ export async function mount() {
         row([
           `<a href="${e.exchange === "hyperliquid" ? link("/liquidity", e.asset, { exchange: "hyperliquid" }) + "#liquidityChart" : link("/charts", e.asset, { exchange: e.exchange, symbol: e.asset + (e.exchange === "kraken" ? "USD" : "USDT"), event: e.type, eventTime: Math.floor(e.time / 1000) })}">${esc(e.asset)} ↗</a>`,
           esc(e.exchange + " " + (e.market || "")),
-          esc(e.type),
+          esc(labels[e.type] || e.type),
           fmt(e.score, 0),
           `<details><summary>${esc(e.reason)}</summary><pre>${esc(JSON.stringify(e.components || {}, null, 2))}</pre></details>`,
           new Date(e.time).toLocaleString(),
@@ -113,6 +118,7 @@ export async function mount() {
           ),
       );
   };
+  if (algoOnly) { const note = document.createElement("p"); note.className = "tool-note"; note.textContent = "Вероятные регулярные исполнения и аномальное давление. Iceberg, VWAP, Absorption, Spoofing и подтверждённые TWAP пока не поддерживаются: нужны дополнительные данные. Отсутствие событий не означает отсутствие алгоритмов."; content.prepend(note); }
   render();
   await script("/data-client.js");
   const stops = [];
