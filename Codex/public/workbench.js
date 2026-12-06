@@ -85,7 +85,7 @@ export function actions(asset = ctx.asset) {
     ]
       .map(
         ([p, t]) =>
-          `<a href="${p.includes("#") ? p : p === "/charts" && ctx.exchange === "hyperliquid" ? link("/liquidity", asset) + "#liquidityChart" : p === "/charts" && ctx.exchange === "okx" ? "https://www.tradingview.com/chart/?symbol=OKX%3A" + asset + "USDT" : link(p, asset, p === "/charts" ? { symbol: asset + (ctx.exchange === "kraken" ? "USD" : "USDT") } : {})}">${t}</a>`,
+          `<a href="${p.includes("#") ? p : p === "/charts" && ctx.exchange === "hyperliquid" ? link("/liquidity", asset) + "#liquidityChart" : link(p, asset, p === "/charts" ? { symbol: asset + (ctx.exchange === "kraken" ? "USD" : "USDT") } : {})}">${t}</a>`,
       )
       .join("") + `<button data-favorite="${asset}">☆ ${asset}</button>`
   );
@@ -96,9 +96,9 @@ document.title = (item?.[1] || "Инструменты") + " — Market Pulse";
 $("#pageTitle").textContent = item?.[1] || "Инструменты";
 const capabilities = {
   radar: ["kraken", "binance", "bybit", "hyperliquid"],
-  structure: ["kraken", "binance", "bybit"],
+  structure: ["kraken", "binance", "bybit", "okx", "bitget"],
   orderflow: ["kraken", "binance", "bybit", "hyperliquid"],
-  multichart: ["kraken", "binance", "bybit"],
+  multichart: ["kraken", "binance", "bybit", "okx", "bitget"],
 };
 $("#contextControls").innerHTML =
   `<label>Актив <select id="contextAsset">${MPNav.assets.map((a) => `<option ${a === ctx.asset ? "selected" : ""}>${a}</option>`).join("")}</select></label><label>Биржа <select id="contextExchange">${(capabilities[route] || ["kraken", "binance", "bybit", "hyperliquid", "okx"]).map((a) => `<option ${a === ctx.exchange ? "selected" : ""}>${a}</option>`).join("")}</select></label><label>Таймфрейм <select id="contextTF">${["1m", "5m", "15m", "30m", "1H", "4H", "12H", "1D", "1W"].map((a) => `<option ${a === ctx.timeframe ? "selected" : ""}>${a}</option>`).join("")}</select></label>`;
