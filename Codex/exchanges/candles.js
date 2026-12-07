@@ -106,7 +106,7 @@ async function load(key, m, tf) {
           ),
     );
   } else if (exchange === "bingx") {
-    const recentSpot = spot && ["1m","15m","1h"].includes(unit);
+    const recentSpot = spot && ["1m","5m","15m","1h","4h","1d"].includes(unit);
     raw = await request(
       "https://open-api.bingx.com/openApi/" +
         (spot ? (recentSpot?"spot/v2/market/kline":"market/his/v1/kline") : "swap/v3/quote/klines") +

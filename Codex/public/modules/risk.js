@@ -23,9 +23,27 @@ export async function mount() {
     side: "Long",
     model: "linear",
   });
-  content.innerHTML = `<section class="tool-panel"><h2>Position & Risk · расчёт, не ордер</h2><form id="riskForm" class="tool-form">${Object.entries(
+  const plannerQuery=new URLSearchParams(location.search);
+  let fromPlan=null;
+  if(plannerQuery.get("planner")==="1"&&ctx.venue&&ctx.product){
+    try{
+      const pack=JSON.parse(sessionStorage.getItem("mp-planner-chart")||"null");
+      const market=pack?.market, scenario=pack?.analysis?.scenarios?.[Number(plannerQuery.get("planIndex")||0)];
+      const dir=scenario?.direction==="long"?1:scenario?.direction==="short"&&market?.type==="perp"?-1:0;
+      const entry=dir===1?scenario?.entryHigh:scenario?.entryLow;
+      const stop=scenario?.stop, targets=Array.isArray(scenario?.targets)?scenario.targets.slice(0,3):[];
+      if(market?.venue===ctx.venue&&market?.product===ctx.product&&dir&&targets.length&&
+          [entry,stop,...targets].every(n=>Number.isFinite(n)&&n>0)&&dir*(entry-stop)>0&&targets.every(t=>dir*(t-entry)>0)) {
+        const baseStep=market.lot*market.multiplier;
+        fromPlan={market,targets,step:Number.isFinite(baseStep)&&baseStep>0?baseStep:undefined};
+        saved={...saved,entry,stop,take:targets[0],side:dir===1?"Long":"Short",model:"linear",leverage:1};
+      }
+    }catch{}
+  }
+  const unit=fromPlan&&/^[A-Z0-9]{1,12}$/.test(fromPlan.market.quote)?fromPlan.market.quote:"USD";
+  content.innerHTML = `<section class="tool-panel"><h2>Position & Risk · расчёт, не ордер</h2>${fromPlan?'<p class="tool-note">Уровни AI Trade Planner: худшая граница входа, стоп и первая цель. Введите собственную комиссию и ожидаемое проскальзывание. Фактическая цена ликвидации не рассчитывается без параметров маржи.</p>':plannerQuery.get("planner")==="1"?'<p class="tool-note">Снимок сценария отсутствует. Вернитесь к анализу в этой вкладке.</p>':""}<form id="riskForm" class="tool-form">${Object.entries(
     {
-      deposit: "Депозит USD",
+      deposit: "Депозит "+unit,
       riskPct: "Риск %",
       entry: "Вход",
       stop: "Stop Loss",
@@ -45,24 +63,33 @@ export async function mount() {
   const f = document.querySelector("#riskForm");
   f.elements.side.value = saved.side;
   f.elements.model.value = saved.model;
+  if(fromPlan){
+    f.elements.model.disabled=true;
+    // Keep explicit user-editable deposits/fees; the imported quote model and
+    // spot leverage are not speculative contract settings.
+    if(fromPlan.market.type==="spot"){f.elements.leverage.readOnly=true;f.elements.leverage.value="1";}
+  }
   function render() {
     try {
       saved = Object.fromEntries(new FormData(f));
       for (const k of Object.keys(saved))
         if (!["side", "model"].includes(k)) saved[k] = +saved[k];
-      const r = c.risk(saved);
-      store.set("risk-calculator", saved);
+      const input=fromPlan?{...saved,model:"linear",step:fromPlan.step,
+        leverage:fromPlan.market.type==="spot"?1:saved.leverage}:saved;
+      const r=c.risk(input);
+      if(!fromPlan)store.set("risk-calculator",saved);
       document.querySelector("#riskResults").innerHTML = metricCards({
         Количество: r.quantity,
-        "Стоимость USD": r.notional,
-        "Маржа USD": r.margin,
+        ["Стоимость "+unit]: r.notional,
+        ["Маржа "+unit]: r.margin,
         "Потенц. убыток": r.loss,
         "Потенц. прибыль": r.profit,
         "R/R": r.rr,
         "Break-even": r.breakeven,
-        "≈ Liquidation": r.liquidation,
+        "≈ Liquidation": fromPlan?null:r.liquidation,
         "Риск %": r.riskPct,
-      });
+      })+(fromPlan?table(["Цель при полном выходе","Результат после издержек ("+unit+")","R/R после издержек"],
+        fromPlan.targets.map(t=>{const at=c.risk({...input,take:t});return row([fmt(t,9),fmt(at.profit),fmt(at.rr,3)]);})): "");
       document.querySelector("#riskMessage").textContent = r.exceedsMargin
         ? "Предупреждение: требуется маржа больше депозита"
         : "Расчёт сохранён";
