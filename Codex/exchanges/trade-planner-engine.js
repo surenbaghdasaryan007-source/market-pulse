@@ -137,7 +137,8 @@ function contextEvidence(context, sign, createdAt, now) {
 }
 function candidate(f, source, market, witnesses, minRR, boxes, context, now) {
   const sign=source.direction==="long"?1:-1;
-  if(sign===-1&&market.type==="spot")return null;
+  const miss=(code,reason)=>({code,reason});
+  if(sign===-1&&market.type==="spot")return miss("SPOT_SHORT","На споте сценарий шорта не строится.");
   const trigger=f.rows.at(-1), createdAt=trigger.time+f.step;
   const tick=positive(market.tick)?market.tick:0;
   const buffer=Math.max(tick,f.result.atr*.12);
@@ -149,16 +150,19 @@ function candidate(f, source, market, witnesses, minRR, boxes, context, now) {
   }
   const atWorst=sign===1?entryHigh:entryLow;
   if(![entryLow,entryHigh,stop].every(positive)||entryLow>entryHigh||
-     sign===1&&stop>=entryLow||sign===-1&&stop<=entryHigh)return null;
+     sign===1&&stop>=entryLow||sign===-1&&stop<=entryHigh)return miss("LEVELS","Границы входа и отмены не образуют положительный риск.");
   const risk=sign*(atWorst-stop);
   const threshold=sign===1?Math.max(entryHigh,trigger.close,trigger.high):Math.min(entryLow,trigger.close,trigger.low);
   const target=structureTargets(boxes,sign,threshold,createdAt-f.step);
-  if(!target.length||risk<buffer)return null;
+  if(risk<buffer)return miss("LEVELS","Стоп слишком близко относительно шага цены и диапазона свечей.");
+  if(!target.length)return miss("TARGET","Нет подтверждённой структурной цели дальше цены.");
   const targets=target.map(t=>tick>0?(sign===1?Math.floor(t.price/tick+1e-9):Math.ceil(t.price/tick-1e-9))*tick:t.price).filter(positive);
-  if(!targets.length||sign*(targets[0]-threshold)<=0)return null;
+  if(!targets.length||sign*(targets[0]-threshold)<=0)return miss("TARGET","После округления нет доступной структурной цели.");
   // Do not hop over the first opposing structure to advertise a prettier R/R.
   const rr=sign*(targets[0]-atWorst)/risk;
-  if(!finite(rr)||rr<minRR||sign*(trigger.close-atWorst)>Math.max(f.result.atr*3,risk*2))return null;
+  if(!finite(rr)||rr<minRR)return miss("RR","До ближайшей структурной цели не хватает заданного R/R."+(finite(rr)?" Наблюдаемое R/R: "+rr.toFixed(2)+".":""));
+  if(sign*(trigger.close-atWorst)>Math.max(f.result.atr*3,risk*2))
+    return miss("EXTENDED","Цена слишком далеко ушла от области ретеста.");
   const cleanTargets=targets.filter((v,i)=>!i||v!==targets[i-1]);
   const evidence=contextEvidence(context,sign,createdAt,now);
   const structured=source.strategy!=="Пробой диапазона";
@@ -167,7 +171,7 @@ function candidate(f, source, market, witnesses, minRR, boxes, context, now) {
     volume:source.relativeVolume>=2?10:source.relativeVolume>=1.5?8:positive(source.relativeVolume)?5:0,
     flow:evidence.flow,algo:evidence.algo,derivatives:0};
   const quality=Object.values(qualityBreakdown).reduce((sum,n)=>sum+n,0);
-  return {strategy:source.strategy,direction:source.direction,timeframe:f.result.timeframe,
+  return {plan:{strategy:source.strategy,direction:source.direction,timeframe:f.result.timeframe,
     entryLow,entryHigh,stop,targets:cleanTargets,rr,
     confirm:source.confirm+" Свеча должна коснуться зоны, закрыться за ближней границей по направлению и не задеть стоп. Вход моделируется только при последующем касании, не внутри этой свечи.",
     invalidation:source.invalidation,
@@ -179,7 +183,7 @@ function candidate(f, source, market, witnesses, minRR, boxes, context, now) {
     status:"awaiting-confirmation",reasons:[...source.reasons,...evidence.reasons,
       "Ближайшая цель: "+target[0].type+" · "+target[0].timeframe+". R/R по худшей границе входа до издержек.",
       "Стоп отмечает отмену сценария, а не обещанную цену исполнения."],
-  };
+  }};
 }
 function contextCoverage(context) {
   const known=["flow","algo","derivatives","book","liquidity","liquidations","bitcoin"];
@@ -189,9 +193,19 @@ function contextCoverage(context) {
     return [name,{status:["ok","partial","live","observed"].includes(status)?status:"unavailable",usedForScenario:false,usedInQuality:false}];
   }));
 }
-function analyze({frames,style="intraday",market,now=Date.now(),minRR=2,context,advanced=false}={}) {
+const families=Object.freeze({
+  "range-breakout":["Пробой диапазона","Нет закрытия за диапазоном последних 20 свечей."],
+  "structure-breakout":["Пробой структуры","Нет свежего подтверждённого BOS, CHoCH или MSS."],
+  "compression":["Пробой компрессии","Нет закрытия после сужения диапазона."],
+  "pullback":["Откат и возобновление","Нет подтверждённой реакции на существующую зону или пробитый уровень."],
+  "sweep-reclaim":["Снятие и возврат","Нет подтверждённого прокола экстремума с возвратом или разворотом структуры."],
+});
+const diagnosticsFor=(status="no-setup",code="NO_PATTERN",text=null)=>Object.fromEntries(
+  Object.entries(families).map(([id,[label,defaultReason]])=>[id,{id,label,status,code,reason:text||defaultReason,direction:null}]));
+function analyze({frames,style="intraday",market,now=Date.now(),minRR=2,context,advanced=false,historical=false}={}) {
   const asOf=epoch(now)?now:Date.now(),coverage=contextCoverage(context);
-  const empty=(reasons,view=[])=>({status:"no-data",asOf,frames:view,zones:[],scenarios:[],reasons,coverage});
+  const empty=(reasons,view=[])=>({status:"no-data",asOf,frames:view,zones:[],scenarios:[],reasons,coverage,
+    diagnostics:Object.values(diagnosticsFor("no-data","DATA",reasons[0]))});
   const tfs=Object.hasOwn(PROFILES,style)?PROFILES[style]:null;
   if(!tfs||!epoch(now)||!market||!["spot","perp"].includes(market.type)||typeof market.venue!=="string"||typeof market.product!=="string")
     return empty(["Выберите поддерживаемые стиль, рынок и торговую пару."]);
@@ -205,54 +219,109 @@ function analyze({frames,style="intraday",market,now=Date.now(),minRR=2,context,
   const zones=rankedZones(usable,c.close), older=usable.filter(f=>f!==trigger);
   const long=older.filter(f=>f.result.trend==="bull").length, short=older.filter(f=>f.result.trend==="bear").length;
   const bias=long>0&&short===0?"long":short>0&&long===0?"short":null;
-  const witnesses=bias==="long"?long:bias==="short"?short:0;
-  const scores={bias,confirmation:witnesses,relativeVolume,minimumRR:threshold};
-  const out=(status,reasons,scenarios=[])=>({status,asOf,frames:summary,zones,scenarios,reasons,scores,coverage});
-  if(!bias)return out("no-setup",["Старшие таймфреймы не дают согласованного направления."]);
-  if(bias==="short"&&market.type==="spot")return out("no-setup",["На споте сценарий шорта не строится."]);
-  if(relativeVolume===null)return out("no-setup",["Недостаточно наблюдаемого объёма для подтверждения свечи входа."]);
-  const sign=bias==="long"?1:-1, a=trigger.result.atr, tick=positive(market.tick)?market.tick:0;
-  const pad=Math.max(tick,a*.13), current=sr.events.filter(e=>e.time===c.time&&trendOf(e.direction)===bias);
-  const prior=trigger.rows.slice(-21,-1);
-  const picked=[];
-  const offer=(source)=>{const r=candidate(trigger,{...source,direction:bias,relativeVolume},market,witnesses,threshold,usable,advanced?context:null,now);
-    if(r&&!picked.some(x=>x.strategy===r.strategy))picked.push(r);};
-  const range=sign===1?Math.max(...prior.map(x=>x.high)):Math.min(...prior.map(x=>x.low));
-  const breakout=(level,strategy,reason)=>offer({
-    strategy,entryLow:sign===1?level:level-pad,entryHigh:sign===1?level+pad:level,
-    stop:sign===1?Math.min(c.low-pad,level-pad):Math.max(c.high+pad,level+pad),
-    confirm:"Дождаться ретеста и закрытия новой свечи по сторону пробоя; не входить вслед за ценой.",
-    invalidation:"Закрытие за стоп-границей или истечение срока без подтверждения.",
-    reasons:[reason,"Направление на старших таймфреймах согласовано."],
-  });
-  if(relativeVolume>=1.5&&sign*(c.close-range)>a*.1)
-    breakout(range,"Пробой диапазона","Закрытие за пределами 20 предыдущих свечей и объём ≥1,5× медианы.");
-  if(advanced) {
+  const scores={bias,confirmation:bias==="long"?long:bias==="short"?short:0,relativeVolume,minimumRR:threshold};
+  const diagnostics=diagnosticsFor();
+  const out=(status,reasons,scenarios=[])=>({status,asOf,frames:summary,zones,scenarios,reasons,scores,coverage,
+    diagnostics:Object.values(diagnostics)});
+  const a=trigger.result.atr, tick=positive(market.tick)?market.tick:0;
+  const pad=Math.max(tick,a*.13), prior=trigger.rows.slice(-21,-1), picked=[];
+  const diagnosticRank={CONFIRMED:10,RR:7,TARGET:6,EXTENDED:5,LEVELS:4,VOLUME:3,HTF:2,SPOT_SHORT:2,HOLD:1};
+  function note(id,code,reason,direction) {
+    const old=diagnostics[id];
+    if((diagnosticRank[old.code]||0)>=(diagnosticRank[code]||0))return;
+    Object.assign(old,{status:code==="CONFIRMED"?"setup":code==="SPOT_SHORT"?"no-setup":"watch",code,reason,direction});
+  }
+  for(const [direction,sign,support,opposing] of [["long",1,long,short],["short",-1,short,long]]) {
+    const current=sr.events.filter(e=>e.time===c.time&&trendOf(e.direction)===direction);
+    const continuation=bias===direction;
+    const nearest=older.at(-1)?.result.trend, local=trendOf(sr.trend);
+    const localContinuation=continuation || (local===direction&&trendOf(nearest)===direction&&support>=opposing);
+    function offer(id,source,{volume=1.2,allowed=true,seniorNote}={}) {
+      if(sign===-1&&market.type==="spot")return note(id,"SPOT_SHORT","На споте такой шорт не строится.",direction);
+      if(!allowed)return note(id,"HTF",seniorNote||"Старшие таймфреймы не подтверждают направление пробоя.",direction);
+      if(relativeVolume===null || relativeVolume<volume)
+        return note(id,"VOLUME",relativeVolume===null?"Нет проверенной медианы объёма для подтверждения.":
+          "Объём подтверждения ниже "+volume+"× медианы 20 предыдущих свечей.",direction);
+      const res=candidate(trigger,{...source,direction,relativeVolume},market,support,threshold,usable,advanced?context:null,now);
+      if(!res.plan)return note(id,res.code,res.reason,direction);
+      note(id,"CONFIRMED","Условия последней закрытой свечи выполнены. Дальше нужен ретест.",direction);
+      if(!picked.some(x=>x.direction===direction&&x.strategy===res.plan.strategy))picked.push(res.plan);
+    }
+    const range=sign===1?Math.max(...prior.map(x=>x.high)):Math.min(...prior.map(x=>x.low));
+    const band=level=>({entryLow:sign===1?level:level-pad,entryHigh:sign===1?level+pad:level});
+    const breakout=(id,level,strategy,reason,volume)=>offer(id,{
+      strategy,...band(level),
+      stop:sign===1?Math.min(c.low-pad,level-pad):Math.max(c.high+pad,level+pad),
+      confirm:"Дождаться ретеста и закрытия новой свечи по сторону пробоя; не входить вслед за ценой.",
+      invalidation:"Закрытие за стоп-границей или истечение срока без подтверждения.",
+      reasons:[reason,"Направление на старших таймфреймах согласовано."],
+    },{volume,allowed:continuation});
+    if(sign*(c.close-range)>a*.1)
+      breakout("range-breakout",range,"Пробой диапазона","Закрытие за пределами 20 предыдущих свечей и объём ≥1,5× медианы.",1.5);
     const broken=current.find(e=>["BOS","CHoCH","MSS"].includes(e.type));
-    if(broken&&relativeVolume>=1.3)
-      breakout(broken.low,broken.type+" · ретест",broken.reason+"; объём ≥1,3× медианы.");
+    if(broken)
+      breakout("structure-breakout",broken.low,broken.type+" · ретест",broken.reason+"; объём ≥1,3× медианы.",1.3);
     const compression=current.find(e=>e.type==="Compression Breakout");
-    if(compression&&relativeVolume>=1.5)
-      breakout(sign===1?compression.high:compression.low,"Пробой компрессии",compression.reason+"; объём ≥1,5× медианы.");
-    for(const z of sr.zones){
-      if(!blocks.has(z.type)||trendOf(z.direction)!==bias||z.time>=c.time||
-        c.time-z.time>25*trigger.step||relativeVolume<1.2)continue;
-      const touched=c.low<=z.high&&c.high>=z.low;
+    if(compression)
+      breakout("compression",sign===1?compression.high:compression.low,"Пробой компрессии",compression.reason+"; объём ≥1,5× медианы.",1.5);
+
+    // A pullback stands on a pre-existing point of interest, not on today's range break.
+    const currentBody=sign*(c.close-c.open);
+    const existing=sr.zones.filter(z=>blocks.has(z.type)&&trendOf(z.direction)===direction&&z.time<c.time&&c.time-z.time<=25*trigger.step);
+    for(const z of existing){
+      if(!(c.low<=z.high&&c.high>=z.low))continue;
       const held=sign===1?c.low>z.low-pad&&c.close>z.high:c.high<z.high+pad&&c.close<z.low;
-      if(!(touched&&held&&sign*(c.close-c.open)>0))continue;
-      offer({strategy:z.type+" · отбой",entryLow:z.low,entryHigh:z.high,
+      if(!held||currentBody<a*.15) {
+        note("pullback","HOLD","Цена коснулась зоны, но нет закрытой свечи с подтверждённым отбоем.",direction);
+        continue;
+      }
+      offer("pullback",{strategy:z.type+" · отбой",entryLow:z.low,entryHigh:z.high,
         stop:sign===1?z.low-pad:z.high+pad,confirm:"Только повторная реакция в отмеченной зоне на закрытой свече.",
         invalidation:"Закрытие за дальней границей зоны/стопа или истечение срока.",
-        reasons:[z.reason,"Последняя закрытая свеча задела зону и закрылась обратно по направлению структуры."]});
+        reasons:[z.reason,"Последняя закрытая свеча задела зону и закрылась обратно по направлению структуры."]},
+      {volume:1.15,allowed:localContinuation,seniorNote:"Реакция видна, но локальная и ближайшая старшая структуры не согласованы."});
     }
+    const priorBreak=sr.events.findLast(e=>["BOS","CHoCH","MSS"].includes(e.type)&&trendOf(e.direction)===direction&&
+      e.time<c.time&&c.time-e.time<=16*trigger.step);
+    if(priorBreak){
+      const level=priorBreak.low, range=band(level);
+      const since=trigger.rows.filter(x=>x.time>priorBreak.time&&x.time<c.time);
+      const remained=since.every(x=>sign*(x.close-level)>=0);
+      const tested=c.low<=range.entryHigh&&c.high>=range.entryLow;
+      if(remained&&tested&&sign*(c.close-level)>a*.15&&currentBody>=a*.2)
+        offer("pullback",{strategy:"Откат к пробитому уровню",...range,
+          stop:sign===1?Math.min(c.low-pad,range.entryLow-pad):Math.max(c.high+pad,range.entryHigh+pad),
+          confirm:"Повторное удержание ранее пробитого уровня, только после новой закрытой свечи.",
+          invalidation:"Возврат за границу отмены или истечение срока.",
+          reasons:[priorBreak.reason,"Ранее пробитый уровень удерживался закрытиями и протестирован закрытой свечой."]},
+        {volume:1.15,allowed:localContinuation,seniorNote:"Виден локальный ретест, но старшая структура его не поддерживает."});
+    }
+
+    const reclaim=current.find(e=>e.type==="False Breakout"), wick=current.find(e=>e.type==="Liquidity Sweep");
     const shift=current.find(e=>e.type==="MSS"), sweep=sr.events.findLast(e=>e.type==="Liquidity Sweep"&&
-      trendOf(e.direction)===bias&&e.time<c.time&&c.time-e.time<=4*trigger.step);
-    if(shift&&sweep&&relativeVolume>=1.3)offer({strategy:"Снятие ликвидности → MSS",
-      entryLow:sign===1?shift.low:shift.low-pad,entryHigh:sign===1?shift.high+pad:shift.high,
-      stop:sign===1?sweep.low-pad:sweep.high+pad,
-      confirm:"Дождаться подтверждённого ретеста уровня MSS после зафиксированного снятия.",
-      invalidation:"Закрытие за экстремумом снятия или истечение срока.",
-      reasons:[sweep.reason,shift.reason,"Снятие и сдвиг подтверждены разными закрытыми свечами."]});
+      trendOf(e.direction)===direction&&e.time<c.time&&c.time-e.time<=4*trigger.step);
+    // A local reversal need not agree with all senior frames; a contrary senior frame raises the proof bar.
+    if(shift&&sweep&&currentBody>=a*(opposing ? .45 : .25))
+      offer("sweep-reclaim",{strategy:"Снятие ликвидности → MSS",...band(shift.low),
+        stop:sign===1?sweep.low-pad:sweep.high+pad,
+        confirm:"Дождаться подтверждённого ретеста уровня MSS после зафиксированного снятия.",
+        invalidation:"Закрытие за экстремумом снятия или истечение срока.",
+        reasons:[sweep.reason,shift.reason,"Снятие и сдвиг подтверждены разными закрытыми свечами.",
+          ...(opposing?["Локальный разворот против части старших таймфреймов: повышенное требование к подтверждению."]:[])]},
+      {volume:opposing?1.55:1.3});
+    if(reclaim&&wick) {
+      const level=reclaim.low;
+      const penetrated=sign===1?level-c.low:c.high-level;
+      const good=penetrated>=Math.max(tick,a*.10)&&sign*(c.close-level)>=a*.15&&currentBody>=a*(opposing ? .45 : .25);
+      if(!good)note("sweep-reclaim","HOLD","Экстремум проколот, но закрытие не показывает достаточно сильного возврата.",direction);
+      else offer("sweep-reclaim",{strategy:"Снятие ликвидности · возврат",...band(level),
+        stop:sign===1?c.low-pad:c.high+pad,
+        confirm:"Не гнаться за возвратом: дождаться ретеста снятого уровня и новой подтверждающей свечи.",
+        invalidation:"Закрытие за экстремумом снятия или истечение срока.",
+        reasons:[wick.reason,"Возврат удержан закрытой свечой с достаточным телом.",
+          ...(opposing?["Подтверждён локальный возврат против части старших таймфреймов; это не смена общего тренда."]:[])]},
+      {volume:opposing?1.55:1.3});
+    }
   }
   picked.sort((a,b)=>b.quality-a.quality||b.rr-a.rr);
   const distinct=[];
@@ -260,9 +329,11 @@ function analyze({frames,style="intraday",market,now=Date.now(),minRR=2,context,
     if(!distinct.some(other=>other.direction===plan.direction &&
       ["entryLow","entryHigh","stop"].every(k=>Math.abs(plan[k]-other[k])<=Math.max(tick,plan[k]*1e-8))&&
       Math.abs(plan.targets[0]-other.targets[0])<=Math.max(tick,plan.targets[0]*1e-8)))distinct.push(plan);
-  const published=distinct.slice(0,advanced?4:1);
+  const published=distinct.slice(0,(advanced||historical)?4:1);
   for(const k of ["algo","flow"])coverage[k].usedInQuality=published.some(s=>s.qualityBreakdown[k]>0);
   return published.length?out("setup",["Гипотезы по закрытым свечам; качество условий по фиксированной шкале, не вероятность."],published):
-    out("no-setup",["Нет подтверждения правила либо ближайшая известная структурная цель не даёт заданного R/R."]);
+    out("no-setup",Object.values(diagnostics).some(d=>d.status==="watch")?
+      ["Есть условия для наблюдения, но не для готового сценария. Причины указаны по каждому правилу."]:
+      ["Ни одно из проверенных независимых правил пока не подтверждено закрытыми свечами."]);
 }
 module.exports={PROFILES,analyze};

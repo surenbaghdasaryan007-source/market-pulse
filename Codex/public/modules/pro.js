@@ -24,7 +24,7 @@ export function mount() {
     <section class="tool-panel">
       <h2>С чего начать?</h2>
       <p>Выбери пару и получи понятный учебный сценарий, если закрытые свечи подтверждают условия. У каждого сценария есть ориентиры и причина отмены.</p>
-      <div class="tool-toolbar"><a class="btn" href="/trade-planner">Открыть AI Trade Planner</a><a href="/trade-scenarios">Учебные сценарии для новичков</a></div>
+      <div class="tool-toolbar"><a class="btn" href="/trade-planner">Открыть AI Trade Planner</a></div>
     </section>
   </div>
   <p class="tool-note">Базовый планировщик доступен бесплатно. Расширенные функции планировщика требуют доступа PRO. Расчёты не являются сделками, прогнозами или обещаниями прибыли.</p>`;
