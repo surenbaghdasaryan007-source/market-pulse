@@ -390,3 +390,16 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
   and CSV and no fabricated points.
 - Deployment gate: owner's Cloudflare Free account, remote D1 migration and read
   token. No production cadence claimed until both markets have been observed.
+
+### Exact catalog depth rotation (phase 2)
+- Refreshes a distinct manifest for each venue/market from the same public
+  catalog adapters as the screener. Manifests contain exact native IDs; an
+  unavailable catalog preserves its last verified manifest, never an empty list.
+- The optional Cloudflare rotation processes bounded batches, resumes from a
+  persistent cursor, and stores fresh real order books only. The BTC Hyperliquid
+  and Kraken STRK/EUR minute pilots retain their schedule; the previous GitHub
+  and runtime archives remain fallback sources.
+- The rotating archive can expose up to 48 hours of sparse observations; it
+  does not imply minute history or continuous replay. Full coverage depends on
+  both public catalog and book availability. Measure attempts, samples, maximum
+  gaps and D1 quotas before increasing the batch size.
