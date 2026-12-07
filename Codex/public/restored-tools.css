@@ -885,9 +885,9 @@
   #vbRows .vb-table { display: none; }
   #vbRows .vb-cards { display: grid; gap: 10px; }
   #vbRows .vb-card {
-    display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border);
-    border-radius: 10px; font-size: 13px; overflow-wrap: anywhere;
+    display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line-2);
+    border-radius: var(--r-row); font-size: 13px; overflow-wrap: anywhere;
   }
-  #vbRows .vb-card small { color: var(--text-3); }
+  #vbRows .vb-card small { color: var(--text-2); }
   #vbMarkets select { max-width: 100%; }
 }
