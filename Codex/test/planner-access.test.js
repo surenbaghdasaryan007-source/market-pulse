@@ -36,3 +36,13 @@ test("rejects cross-site login and accepts exact public host",()=>{
   assert.equal(r({host:"example.com","sec-fetch-site":"same-site"}),false);
   assert.equal(r({host:"example.com","sec-fetch-site":"same-origin"}),true);
 });
+
+test("Telegram consent may use the signed grant lifetime, but never extends browser authentication",()=>{
+  let now=1_800_000_000;
+  const a=createAccess(key,{clock:()=>now});
+  const proof=a.exchange(a.issue("watcher",48)).split(";")[0];
+  const request={headers:{cookie:proof}};
+  assert.deepEqual(a.entitlement(request),{subject:"watcher",expiresAt:now+48*3600});
+  now+=12*3600;
+  assert.equal(a.entitlement(request),null);
+});

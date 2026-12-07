@@ -5,9 +5,9 @@ const subOk=sub=>typeof sub==="string"&&/^[A-Za-z0-9_-]{3,64}$/.test(sub);
 function createAccess(secret,{clock=()=>Math.floor(Date.now()/1000)}={}) {
   const enabled=typeof secret==="string"&&Buffer.byteLength(secret)>=32;
   const mac=body=>createHmac("sha256",secret).update("market-pulse:planner:v1:"+body).digest();
-  function encode(kind,sub,exp) {
+  function encode(kind,sub,exp,grantExp) {
     if(!enabled||!subOk(sub)||!Number.isSafeInteger(exp))throw Error("Подпись PRO не настроена или неверный идентификатор.");
-    const body=Buffer.from(JSON.stringify({v:1,kind,sub,exp})).toString("base64url");
+    const body=Buffer.from(JSON.stringify({v:1,kind,sub,exp,...(grantExp===undefined?{}:{grantExp})})).toString("base64url");
     return body+"."+mac(body).toString("base64url");
   }
   function verify(token,kind) {
@@ -19,7 +19,9 @@ function createAccess(secret,{clock=()=>Math.floor(Date.now()/1000)}={}) {
       const payload=JSON.parse(Buffer.from(body,"base64url").toString("utf8"));
       const now=clock();
       return payload?.v===1&&payload.kind===kind&&subOk(payload.sub)&&Number.isSafeInteger(payload.exp)&&
-        payload.exp>now&&payload.exp<=now+(kind==="session"?sessionTTL:TTL)?payload:null;
+        payload.exp>now&&payload.exp<=now+(kind==="session"?sessionTTL:TTL) &&
+        (payload.grantExp===undefined || (kind==="session"&&Number.isSafeInteger(payload.grantExp)&&
+        payload.grantExp>=payload.exp&&payload.grantExp<=now+TTL))?payload:null;
     }catch{return null;}
   }
   function issue(sub,hours=24) {
@@ -30,17 +32,19 @@ function createAccess(secret,{clock=()=>Math.floor(Date.now()/1000)}={}) {
     const grant=verify(token,"grant");
     if(!grant)return null;
     const now=clock(),exp=Math.min(grant.exp,now+sessionTTL);
-    return COOKIE+"="+encode("session",grant.sub,exp)+"; Max-Age="+(exp-now)+
+    return COOKIE+"="+encode("session",grant.sub,exp,grant.exp)+"; Max-Age="+(exp-now)+
       "; Path=/api/lab/trade-planner; HttpOnly; Secure; SameSite=Strict";
   }
-  function session(req) {
+  function entitlement(req) {
     const cookies=typeof req.headers.cookie==="string"?req.headers.cookie:"";
     if(cookies.length>8192)return null;
     const named=cookies.split(";").map(x=>x.trim()).filter(x=>x.startsWith(COOKIE+"="));
     if(named.length!==1)return null;
-    return verify(named[0].slice(COOKIE.length+1),"session")?.sub||null;
+    const claim=verify(named[0].slice(COOKIE.length+1),"session");
+    return claim ? {subject:claim.sub,expiresAt:claim.grantExp??claim.exp} : null;
   }
-  return {enabled,issue,exchange,session};
+  function session(req) {return entitlement(req)?.subject??null;}
+  return {enabled,issue,exchange,session,entitlement};
 }
 function sameOrigin(req) {
   if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))return false;

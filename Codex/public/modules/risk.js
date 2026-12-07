@@ -25,9 +25,18 @@ export async function mount() {
       }
     }catch{}
   }
+  // Values from the Telegram link are external inputs, not verified fills.
+  const linkLevel=k=>{const v=q.get(k);return v&&/^[0-9.]+(?:e[+-]?[0-9]+)?$/i.test(v)&&v.length<=26?Number(v):null;};
+  let fromLink=null;
+  if(!fromPlan&&pair&&q.get("source")==="telegram") {
+    const side=q.get("side"), sign=side==="long"?1:side==="short"&&exactType==="perp"?-1:0;
+    const entry=linkLevel("entry"), stop=linkLevel("stop"), target=linkLevel("target");
+    if(sign&&[entry,stop,target].every(good)&&sign*(entry-stop)>0&&sign*(target-entry)>0)
+      fromLink={side,entry,stop,target};
+  }
   const pairKey=pair?pair.venue+"/"+pair.product:"legacy/"+ctx.exchange+"/"+ctx.asset;
   const sameSavedMarket=saved.market===pairKey;
-  const levels=fromPlan||((sameSavedMarket&&saved.levels)||{});
+  const levels=fromPlan||fromLink||((sameSavedMarket&&saved.levels)||{});
   const capitalRows=[
     ["balance","Баланс",sameSavedMarket?saved.balance:null],["riskPct","Риск от баланса, %",saved.riskPct],
     ["entry","Цена входа",levels.entry],["stop","Стоп",levels.stop],
@@ -39,6 +48,7 @@ export async function mount() {
   content.innerHTML=`<section class="tool-panel"><h2>Калькулятор позиции</h2>
     <p id="riskMarket" class="tool-note"></p>
     ${fromPlan?'<p class="tool-note">Из сценария взяты граница входа с наибольшим риском, стоп и первая цель. Баланс и риск задаёшь ты.</p>':
+      fromLink?'<p class="tool-note">Вход, стоп и цель заполнены из ссылки. Сверь уровни и актуальность сценария; баланс и риск задаёшь ты.</p>':
       q.get("planner")==="1"?'<p class="tool-note">Сохранённый сценарий не найден. Можно указать уровни вручную или вернуться к анализу.</p>':""}
     <form id="riskForm" class="tool-form">
       ${exactType?"":'<label>Рынок<select name="market"><option value="spot">Спот</option><option value="perp">Линейные фьючерсы</option></select></label>'}
@@ -96,7 +106,7 @@ export async function mount() {
       results.replaceChildren();msg.textContent=write?r.message:"Введи баланс, риск, вход и стоп.";
       return;
     }
-    if(write&&!fromPlan)store.set(key,{version:2,market:pairKey,type:args.market,balance:args.balance,riskPct:args.riskPct,
+    if(write&&!fromPlan&&!fromLink)store.set(key,{version:2,market:pairKey,type:args.market,balance:args.balance,riskPct:args.riskPct,
       leverage:args.leverage,levels:{entry:args.entry,stop:args.stop,target:args.target,side:args.side}});
     const qty=showUnit(r.quantity,base(),12), unit=quote();
     const marketBound=r.bound==="funds"? (type()==="perp"?"Размер ограничен доступной маржой.":"Размер ограничен балансом."):"Размер ограничен заданным риском.";

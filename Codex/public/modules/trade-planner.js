@@ -72,7 +72,12 @@ export async function mount() {
   let result=null, ticket=0, sectionTicket=0, access={pro:false,enabled:false}, loading=false;
   const venueOptions=MPNav.catalogVenues.map(v=>'<option value="'+esc(v)+'">'+esc(venueText(v))+'</option>').join("");
   const styleOptions=Object.entries(styles).map(([v,label])=>'<option value="'+v+'">'+label+'</option>').join("");
-  content.innerHTML=`<section class="tool-panel" aria-labelledby="tpIntro">
+  content.innerHTML=`<section class="tool-panel" aria-labelledby="tpModeTitle">
+    <h2 id="tpModeTitle">Сценарии рынка</h2>
+    <div class="tool-toolbar"><label>Режим <select id="tpMode"><option value="free">Обычный анализ</option><option value="pro">PRO · Telegram</option></select></label></div>
+  </section>
+  <div id="tpFreeSlot"><div id="tpManual">
+  <section class="tool-panel" aria-labelledby="tpIntro">
     <h2 id="tpIntro">Если рынок подтвердит условие</h2>
     <p>Выбери пару и стиль. Планировщик проверит разные сценарии: пробой, возврат к зоне и снятие ликвидности. Если найдёт условия, покажет вход, отмену и ближайшие цели.</p>
     <form id="tpForm" class="tool-toolbar">
@@ -80,22 +85,38 @@ export async function mount() {
       <button type="button" class="btn ghost" id="tpPair" aria-haspopup="dialog">Выбрать пару</button>
       <label>Стиль <select id="tpStyle">${styleOptions}</select></label>
       <label>Цель / риск, минимум <input id="tpRR" type="number" min="1" max="5" step=".1" value="2" required inputmode="decimal"></label>
-      <label>Режим <select id="tpMode"><option value="free">Обычный</option><option value="pro" disabled>PRO</option></select></label>
       <button type="submit" class="btn" id="tpAnalyze">Анализировать</button>
     </form>
     <p id="tpSelection" class="tool-note"></p>
     <p class="tool-note">2 означает, что до первой учитываемой цели потенциал должен быть не менее двух расстояний до отмены. Это проверка сценария, а не обещание прибыли. Объяснения строятся по правилам, не языковой моделью. Здесь нет автоторговли.</p>
   </section>
   <p id="tpStatus" class="tool-status" role="status" aria-live="polite"></p>
-  <div id="tpResult"></div>
+  <div id="tpResult"></div></div></div>
+  <div id="tpProView" hidden>
   <section class="tool-panel" aria-labelledby="tpProHeading">
-    <h2 id="tpProHeading">PRO</h2>
+    <h2 id="tpProHeading">PRO · подтверждённые сценарии в Telegram</h2>
+    <p>Не нужно выбирать монету, биржу или фильтры. Сканер проверяет доступные рынки сам. Уведомление появляется только при подтверждённом условии: в нём есть зона интереса, стоп, цели и соотношение цели к риску.</p>
+    <p class="tool-note">Уведомление не открывает сделку и не рассчитывает твою маржу. Для размера позиции есть калькулятор в сообщении. Если подтверждения нет, бот молчит.</p>
+    <p class="tool-note">Сканер работает, пока сервер сайта активен. На бесплатном хостинге сервер может уснуть, поэтому доставка 24/7 не гарантирована.</p>
     <p id="tpAccess" class="tool-status" role="status">Проверяем доступ…</p>
-    <p class="tool-note">PRO добавляет технический разбор, журнал наблюдения, поиск возможностей и историческую проверку. Обычный анализ не требует кода.</p>
     <form id="tpAccessForm" class="tool-toolbar" hidden>
       <label>Код доступа <input id="tpToken" type="password" autocomplete="off" maxlength="512" required></label>
       <button type="submit" class="btn ghost">Активировать PRO</button>
     </form>
+    <div id="tpTelegram" hidden>
+      <p id="tpTGStatus" class="tool-status" role="status">Проверяем подключение Telegram…</p>
+      <p id="tpTGDetails" class="tool-note"></p>
+      <div class="tool-toolbar">
+        <button type="button" id="tpTGConnect" hidden>Подключить Telegram</button>
+        <a id="tpTGLink" class="btn" target="_blank" rel="noopener noreferrer" hidden>Открыть бота и нажать Start</a>
+        <button type="button" class="btn ghost" id="tpTGRefresh" hidden>Проверить подключение</button>
+        <button type="button" class="btn ghost" id="tpTGDisconnect" hidden>Отключить Telegram</button>
+      </div>
+    </div>
+  </section>
+  <details class="tool-panel" id="tpAdvanced" hidden>
+    <summary>Ручной анализ и инструменты PRO</summary>
+    <div id="tpProManual"></div>
     <div id="tpProControls" hidden>
       <div class="tool-toolbar">
         <button type="button" id="tpTrack">Журнал наблюдения</button>
@@ -118,7 +139,7 @@ export async function mount() {
       <p class="tool-note">Историческая проверка показывает результат до торговых расходов, не фактическую доходность.</p>
       <p id="tpProStatus" class="tool-status" role="status"></p><div id="tpProResult"></div>
     </div>
-  </section>`;
+  </details></div>`;
 
   const $=id=>content.querySelector("#"+id), venue=$("tpVenue"), style=$("tpStyle"), rr=$("tpRR"), mode=$("tpMode");
   const out=$("tpResult"), proOut=$("tpProResult");
@@ -151,21 +172,50 @@ export async function mount() {
   venue.onchange=()=>{if(selected?.venue!==venue.value){selected=null;metadata=null;}clearResult();};
   style.onchange=()=>{currentStyle=style.value;clearResult();};
   rr.oninput=clearResult;
-  mode.onchange=clearResult;
+  let tgTimer, tgSeq=0, tgInFlight=false, tgPolls=0, tgUrl=null, tgExpiry=null;
+  let preference=q.get("mode");
+  function haltTelegramPoll(){
+    clearTimeout(tgTimer);tgTimer=null;tgPolls=0;tgSeq++;tgInFlight=false;
+  }
+  function setMode(view,{replace=false}={}){
+    mode.value=view==="pro"?"pro":"free";
+    const proView=mode.value==="pro";
+    $("tpFreeSlot").hidden=proView;$("tpProView").hidden=!proView;
+    (proView?$("tpProManual"):$("tpFreeSlot")).append($("tpManual"));
+    $("tpAdvanced").hidden=!proView||!access.pro;
+    if(!proView){haltTelegramPoll();stopAlerts();}
+    if(replace){
+      preference=mode.value;
+      const p=new URLSearchParams(location.search);
+      p.delete("auto");p.set("mode",mode.value);
+      history.replaceState(null,"","/trade-planner?"+p);
+    }
+    clearResult();
+    if(proView&&access.pro)fetchTelegram();
+  }
+  mode.onchange=()=>setMode(mode.value,{replace:true});
   function setAccess(data){
     access={pro:data?.pro===true,enabled:data?.enabled===true};
-    const option=mode.querySelector('option[value="pro"]');
-    option.disabled=!access.pro;
-    if(!access.pro)mode.value="free";
     $("tpAccessForm").hidden=!access.enabled||access.pro;
-    if(!access.pro)stopAlerts();
+    $("tpTelegram").hidden=!access.pro;
     $("tpProControls").hidden=!access.pro;
+    $("tpAdvanced").hidden=!access.pro||mode.value!=="pro";
+    if(!access.pro){
+      haltTelegramPoll();stopAlerts();tgUrl=null;tgExpiry=null;
+      $("tpTGLink").removeAttribute("href");$("tpTGLink").hidden=true;
+    }
     $("tpAccess").textContent=access.pro?"PRO доступен в этой сессии.":
-      access.enabled?"PRO закрыт. Если у тебя есть код доступа, его можно ввести ниже.":"PRO сейчас не настроен. Обычный анализ доступен.";
+      access.enabled?"Для подключения нужен код доступа PRO. Обычный анализ без кода доступен в переключателе выше.":
+      "Доступ PRO сейчас не настроен. Обычный анализ работает без кода.";
   }
   async function getAccess(){
-    try{setAccess(await api("/api/lab/trade-planner/access"));if(access.pro&&q.get("mode")==="pro")mode.value="pro";}
-    catch(e){setAccess({});$("tpAccess").textContent="Не удалось проверить PRO. Обычный анализ доступен.";}
+    try{
+      setAccess(await api("/api/lab/trade-planner/access"));
+      setMode(preference==="pro"||preference!=="free"&&access.pro&&!direct?"pro":"free");
+    }catch(e){
+      setAccess({});setMode(preference==="pro"?"pro":"free");
+      $("tpAccess").textContent="Не удалось проверить PRO. Можно переключиться на обычный анализ.";
+    }
   }
   $("tpAccessForm").onsubmit=async e=>{
     e.preventDefault();const field=$("tpToken"),button=e.currentTarget.querySelector("button");
@@ -174,11 +224,82 @@ export async function mount() {
       const data=await api("/api/lab/trade-planner/access",{
         method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})
       });
-      if(data?.pro===true)setAccess({pro:true,enabled:true});else await getAccess();
-      if(access.pro){mode.value="pro";clearResult();}
+      if(data?.pro===true){setAccess({pro:true,enabled:true});setMode("pro",{replace:true});}
+      else await getAccess();
     }catch(e){$("tpAccess").textContent="Не удалось активировать PRO. Проверь код или попробуй снова позже.";}
     finally{button.disabled=false;}
   };
+
+  function telegramUrl(value){
+    try{
+      const u=new URL(value);
+      if(u.protocol==="https:"&&u.hostname==="t.me"&&!u.port&&!u.username&&!u.password&&
+          /^\/[A-Za-z0-9_]{4,64}$/.test(u.pathname)&&/^[A-Za-z0-9_-]{1,64}$/.test(u.searchParams.get("start")||""))
+        return u.href;
+    }catch{}
+    return null;
+  }
+  function renderTelegram(d={}){
+    const configured=d?.configured===true, ready=configured&&d?.ready!==false,
+      linked=d?.linked===true, active=ready&&d?.active===true, pending=d?.pending===true||d?.state==="pending";
+    const state=$("tpTGStatus"), details=$("tpTGDetails"), anchor=$("tpTGLink");
+    if(linked||!configured||d.state==="expired"){tgUrl=null;tgExpiry=null;}
+    if(d?.url){
+      tgUrl=telegramUrl(d.url);
+      const linkExpiry=d.linkExpiresAt??d.expiresAt;
+      const expiry=typeof linkExpiry==="number"?(linkExpiry>=1e12?linkExpiry:linkExpiry*1000):Date.parse(linkExpiry);
+      tgExpiry=Number.isFinite(expiry)?expiry:null;
+    }
+    if(tgExpiry!==null&&tgExpiry<=Date.now()){tgUrl=null;tgExpiry=null;}
+    $("tpTGConnect").hidden=!ready||linked||!!tgUrl;
+    $("tpTGDisconnect").hidden=!linked;
+    $("tpTGRefresh").hidden=!configured||active;
+    if(tgUrl&&!linked&&ready){
+      anchor.href=tgUrl;anchor.hidden=false;
+    }else{anchor.removeAttribute("href");anchor.hidden=true;}
+    state.textContent=!configured?"Отправка в Telegram пока не настроена.":
+      !ready?(linked?"Telegram подключён, но отправка сейчас недоступна.":"Telegram настроен, но подключение сейчас недоступно."):
+      linked ? (active?"Telegram подключён. Оповещения включены.":"Telegram подключён. Активная отправка не подтверждена.") :
+      tgUrl?"Открой бота в Telegram и нажми Start. Связь проверится автоматически.":
+      pending?"Подключение незавершено. Если ссылка потерялась, можно начать заново.":"Telegram не подключён.";
+    const facts=[];
+    if(tgExpiry&&tgUrl)facts.push("Ссылка до "+date(tgExpiry));
+    if(Array.isArray(d.markets)&&d.markets.length)facts.push("Охват: "+d.markets.slice(0,12).map(v=>typeof v==="string"&&MPNav.catalogVenues.includes(v)?venueText(v):stringify(v)).filter(Boolean).join(", "));
+    if(typeof d.reason==="string")facts.push(d.reason);
+    details.textContent=facts.join(" · ");
+  }
+  async function fetchTelegram(action){
+    if(mode.value!=="pro"||!access.pro||tgInFlight)return;
+    const seq=++tgSeq;tgInFlight=true;clearTimeout(tgTimer);tgTimer=null;
+    if(action==="disconnect"||action==="connect")tgPolls=0;
+    const ids=["tpTGConnect","tpTGRefresh","tpTGDisconnect"];
+    ids.forEach(id=>{$(id).disabled=true;});
+    if(action)$("tpTGStatus").textContent=action==="connect"?"Готовим защищённую ссылку…":"Отключаем оповещения…";
+    try{
+      const d=await api("/api/lab/trade-planner/telegram",action?{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action})
+      }:undefined);
+      if(seq!==tgSeq)return;
+      if(action==="disconnect"){tgUrl=null;tgExpiry=null;}
+      renderTelegram(d);
+      if(action==="connect"&&tgUrl)tgPolls=8;
+      if(!action&&d.linked)tgPolls=0;
+      if(tgPolls>0&&!document.hidden)tgTimer=setTimeout(()=>{tgPolls--;fetchTelegram();},5000);
+    }catch(e){
+      if(seq!==tgSeq)return;
+      $("tpTGStatus").textContent="Не удалось проверить Telegram: "+e.message;
+      $("tpTGRefresh").hidden=false;
+    }finally{
+      if(seq===tgSeq){tgInFlight=false;ids.forEach(id=>{$(id).disabled=false;});}
+    }
+  }
+  $("tpTGConnect").onclick=()=>fetchTelegram("connect");
+  $("tpTGDisconnect").onclick=()=>fetchTelegram("disconnect");
+  $("tpTGRefresh").onclick=()=>fetchTelegram();
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden&&tgPolls>0&&mode.value==="pro")fetchTelegram();
+  });
+  addEventListener("pagehide",haltTelegramPoll);
 
   function renderLinks(pair,tf){
     return '<div class="tool-toolbar">'+[
@@ -313,7 +434,7 @@ export async function mount() {
     loading=true;out.replaceChildren();result=null;updateControls();
     $("tpStatus").textContent="Проверяем свечи и условия выбранной пары…";
     const params=new URLSearchParams({...queryBase(),mode:view});
-    const urlParams=new URLSearchParams(params);if(view==="free")urlParams.delete("mode");
+    const urlParams=new URLSearchParams(params);
     history.replaceState(null,"","/trade-planner?"+urlParams);
     try{
       const d=await api("/api/lab/trade-planner?"+params);
@@ -453,5 +574,8 @@ export async function mount() {
   addEventListener("pagehide",stopAlerts);
   clearResult();
   await getAccess();
-  if(q.get("auto")==="1"&&direct)$("tpForm").requestSubmit();
+  if(q.get("auto")==="1"&&direct&&(mode.value==="free"||access.pro)){
+    if(mode.value==="pro")$("tpAdvanced").open=true;
+    $("tpForm").requestSubmit();
+  }
 }
