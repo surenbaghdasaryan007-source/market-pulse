@@ -106,15 +106,16 @@ async function load(key, m, tf) {
           ),
     );
   } else if (exchange === "bingx") {
+    const recentSpot = spot && ["1m","15m","1h"].includes(unit);
     raw = await request(
       "https://open-api.bingx.com/openApi/" +
-        (spot ? (unit==="1m"?"spot/v2/market/kline":"market/his/v1/kline") : "swap/v3/quote/klines") +
+        (spot ? (recentSpot?"spot/v2/market/kline":"market/his/v1/kline") : "swap/v3/quote/klines") +
         "?symbol=" +
         s +
         "&interval=" +
         unit +
         "&limit=300" +
-        (spot && unit!=="1m" ? "&endTime=" + now : ""),
+        (spot && !recentSpot ? "&endTime=" + now : ""),
     );
     if (Number(raw.code) !== 0) throw Error(raw.msg);
     rows = spot
