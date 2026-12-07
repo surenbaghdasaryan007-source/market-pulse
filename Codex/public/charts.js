@@ -70,7 +70,7 @@
           "</label>",
       )
       .join("") +
-    `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Opacity <input id="smcOpacity" type="range" min=".08" max=".15" step=".01" value=".11"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span><label><input id="sessionOverlay" type="checkbox">Trading Sessions (≤1H)</label></div>`;
+    `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Заливка зон <input id="smcOpacity" type="range" min=".03" max=".15" step=".01" value=".07"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span><label><input id="sessionOverlay" type="checkbox">Trading Sessions (≤1H)</label></div>`;
   $("#pulseTools").append(structureDetails);
   let htfEvents = [];
   const smcPresets = {
@@ -109,7 +109,7 @@
   try {
     smcPrefs = JSON.parse(localStorage.getItem("mp-smc-display") || "{}");
   } catch {}
-  $("#smcOpacity").value = smcPrefs.opacity || 0.11;
+  $("#smcOpacity").value = smcPrefs.opacity ?? 0.07;
   $("#smcColor").value = smcPrefs.color || "#8b5cf6";
   $("#smcHideFilled").checked = smcPrefs.hideFilled !== false;
   $("#sessionOverlay").checked = !!smcPrefs.sessions;

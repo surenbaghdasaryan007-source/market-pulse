@@ -625,6 +625,10 @@ if ('IntersectionObserver' in window) {
   }, {rootMargin:'400px'});
   chartObserver.observe($('#chartSection'));
 } else openChart();
-refresh(); refreshDerivatives(); refreshBriefs();
+// Initial quotes get a head start on lower-priority overview widgets.
+const initialQuotes=refresh();
+Promise.race([initialQuotes,new Promise(resolve=>setTimeout(resolve,1200))]).then(()=>{
+  if(canFetch()){refreshDerivatives();refreshBriefs();}
+});
 setInterval(marketTick, 5000);
 setInterval(() => { if (canFetch()) refreshBriefs(); }, 300000);

@@ -549,7 +549,7 @@
     let lastStructures = [],
       smcFrame = 0,
       hitboxes = [],
-      smcStyle = { opacity: 0.11, colors: {} };
+      smcStyle = { opacity: 0.07, colors: {} };
     const overlay = document.createElement("canvas");
     overlay.className = "mp-smc-overlay";
     overlay.setAttribute("aria-hidden", "true");
@@ -559,6 +559,12 @@
     tooltip.className = "mp-smc-tooltip";
     tooltip.hidden = true;
     main.append(tooltip);
+    const smcShortLabels = {
+      "Order Block": "OB",
+      "Inverse FVG": "iFVG",
+      "Breaker Block": "BB",
+      "Rejection Block": "RB",
+    };
     const smcColors = {
       BOS: "#38BDF8",
       CHoCH: "#FBBF24",
@@ -569,6 +575,16 @@
       Compression: "#C084FC",
       BPR: "#A78BFA",
     };
+    const structureLines = new Set([
+      "BOS", "CHoCH", "MSS", "Liquidity Sweep", "False Breakout",
+      "HH", "HL", "LH", "LL",
+    ]);
+    const pointMarks = new Set(["Liquidity Sweep", "HH", "HL", "LH", "LL"]);
+    const referenceLines = new Set([
+      "Equal Highs", "Equal Lows", "BSL", "SSL", "High Cluster", "Low Cluster",
+      "Previous Day High", "Previous Day Low",
+      "Previous Week High", "Previous Week Low",
+    ]);
     function xAt(time) {
       const scale = chart.timeScale(),
         x = scale.timeToCoordinate(time);
@@ -662,6 +678,7 @@
           }
       }
       g.globalAlpha = 1;
+      g.font = "500 10px Inter,sans-serif";
       const labels = [];
       for (const e of lastStructures.slice(-40)) {
         const a = xAt(e.originTime || e.time),
@@ -670,21 +687,7 @@
             e.invalidatedAt ||
             e.mitigatedAt ||
             candles.at(-1)?.time,
-          b = xAt(
-            [
-              "BOS",
-              "CHoCH",
-              "MSS",
-              "Liquidity Sweep",
-              "False Breakout",
-              "HH",
-              "HL",
-              "LH",
-              "LL",
-            ].includes(e.type)
-              ? e.time
-              : end,
-          ),
+          b = xAt(structureLines.has(e.type) ? e.time : end),
           top = series().priceToCoordinate(e.high),
           bottom = series().priceToCoordinate(e.low);
         if ([a, b, top, bottom].some((v) => v === null || !Number.isFinite(v)))
@@ -695,23 +698,14 @@
           height = Math.abs(bottom - top),
           inactive = e.status !== "active" || e.lifecycle === "Fully Mitigated";
         if (right < 0 || left > w || y > h || y + height < 0) continue;
+        const isSmc = !e.algo && !e.type.includes(" Session");
+        const reference = referenceLines.has(e.type);
         const color = inactive
           ? "#64748B"
           : smcStyle.colors[e.type] ||
             smcColors[e.type] ||
-            ([
-              "Equal Highs",
-              "BSL",
-              "SSL",
-              "Previous Day High",
-              "Previous Day Low",
-              "Previous Week High",
-              "Previous Week Low",
-              "Equal Lows",
-              "High Cluster",
-              "Low Cluster",
-            ].includes(e.type)
-              ? "#E2E8F0"
+            (reference
+              ? (colors.strong || "#E2E8F0")
               : e.direction === "bull"
                 ? "#2DD4BF"
                 : e.direction === "bear"
@@ -729,40 +723,27 @@
             }
           }
         }
-        const zone =
-          height > 1 &&
-          !["Liquidity Sweep", "HH", "HL", "LH", "LL"].includes(e.type);
+        const zone = height > 1 && !pointMarks.has(e.type);
+        const fillOpacity = isSmc
+          ? smcStyle.opacity * (inactive ? 0.52 : 1)
+          : 0.11;
+        const edgeOpacity = isSmc ? (inactive ? 0.21 : 0.38) : 0.65;
+        const levelOpacity = isSmc ? (inactive ? 0.31 : 0.58) : 0.8;
         if (zone) {
-          g.globalAlpha = smcStyle.opacity;
+          g.globalAlpha = fillOpacity;
           g.fillRect(left, y, Math.max(2, right - left), height);
-          g.globalAlpha = 0.65;
+          g.globalAlpha = edgeOpacity;
           g.strokeRect(left, y, Math.max(2, right - left), height);
         } else {
-          g.globalAlpha = 0.8;
-          g.setLineDash(
-            [
-              "Equal Highs",
-              "BSL",
-              "SSL",
-              "Previous Day High",
-              "Previous Day Low",
-              "Previous Week High",
-              "Previous Week Low",
-              "Equal Lows",
-              "High Cluster",
-              "Low Cluster",
-              "Liquidity Sweep",
-            ].includes(e.type)
-              ? [4, 4]
-              : [],
-          );
+          g.globalAlpha = levelOpacity;
+          g.setLineDash(reference || e.type === "Liquidity Sweep" ? [3, 4] : []);
           g.beginPath();
           g.moveTo(left, top);
           g.lineTo(Math.max(left + 7, right), top);
           g.stroke();
           g.setLineDash([]);
         }
-        g.globalAlpha = 1;
+        g.globalAlpha = isSmc ? levelOpacity : 1;
         for (const line of e.lines || []) {
           const x1 = xAt(line.from.time),
             x2 = xAt(line.to.time),
@@ -776,18 +757,16 @@
           }
         }
         const label =
-          e.type +
+          (smcShortLabels[e.type] || e.type) +
           (e.timeframe ? " [" + e.timeframe + "]" : "") +
           (e.fillPct > 0 ? " " + Math.round(e.fillPct) + "%" : "");
-        const tx = Math.max(3, Math.min(w - 120, left + 4)),
-          ty = Math.max(12, y + (zone ? 13 : -4));
-        if (
-          !labels.some(
-            (p) => Math.abs(p.x - tx) < 125 && Math.abs(p.y - ty) < 13,
-          )
-        ) {
-          g.fillText(label, tx, ty);
-          labels.push({ x: tx, y: ty });
+        const width = g.measureText(label).width;
+        if (width + 6 <= w) {
+          const tx = Math.max(3, Math.min(w - width - 3, left + 4));
+          const ty = Math.max(12, Math.min(h - 3, y + (zone ? 12 : -4)));
+          // Draw labels after all outlines and fills. Prefer recent, active
+          // labels when clusters share a row; the older geometry stays visible.
+          labels.push({ label, x: tx, y: ty, width, color, isSmc, inactive });
         }
         hitboxes.push({
           left: Math.max(0, left),
@@ -796,6 +775,24 @@
           bottom: y + Math.max(18, height),
           event: e,
         });
+      }
+      const placed = [];
+      for (const { label, x, y, width, color, isSmc, inactive } of
+        labels.reverse().sort((a, b) => Number(a.inactive) - Number(b.inactive))) {
+        if (placed.some((p) =>
+          Math.abs(p.y - y) < 13 && p.x < x + width + 8 && x < p.x + p.width + 8
+        )) continue;
+        if (isSmc) {
+          g.strokeStyle = colors.bg;
+          g.lineWidth = 2.5;
+          g.lineJoin = "round";
+          g.globalAlpha = 0.86;
+          g.strokeText(label, x, y);
+        }
+        g.fillStyle = isSmc ? (colors.strong || colors.text) : color;
+        g.globalAlpha = isSmc ? (inactive ? 0.65 : 0.85) : 1;
+        g.fillText(label, x, y);
+        placed.push({ x, y, width });
       }
       g.restore();
     }
@@ -873,7 +870,14 @@
     return {
       setStructures,
       structureStyle(options) {
-        smcStyle = { ...smcStyle, ...options };
+        const { opacity, ...rest } = options;
+        smcStyle = {
+          ...smcStyle,
+          ...rest,
+          opacity: Number.isFinite(opacity)
+            ? Math.max(0.03, Math.min(0.15, opacity))
+            : smcStyle.opacity,
+        };
         scheduleSMC();
       },
       onClick(cb) {
