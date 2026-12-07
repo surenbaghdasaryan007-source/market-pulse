@@ -16,26 +16,15 @@ const preferred = new Set(FIRST.map(row=>JSON.stringify(row)));
 const rotation = [...FIRST,...MARKETS.filter(row=>!preferred.has(JSON.stringify(row)))];
 const id=(venue,product)=>venue.replace(":","-")+"_"+product;
 const markets=new Map(MARKETS.map(([venue,product])=>[JSON.stringify([venue,product]),id(venue,product)]));
-const levels = (rows,descending) => {
-  if(!Array.isArray(rows)) return [];
-  return rows.filter(x=>Number.isFinite(x?.price)&&x.price>0&&Number.isFinite(x?.size)&&x.size>0)
-    .sort((a,b)=>(descending?-1:1)*(a.price-b.price)).slice(0,10).map(({price,size})=>({price,size}));
-};
-function snapshot(time,b,a) {
-  const bids=levels(b,true),asks=levels(a,false);
-  const unique = rows => rows.every((row,i)=>!i||row.price!==rows[i-1].price);
-  if(!Number.isSafeInteger(time)||time<1||!bids.length||!asks.length||!unique(bids)||!unique(asks)||
-     bids[0].price>=asks[0].price)return null;
-  return {time,bids,asks,mid:(bids[0].price+asks[0].price)/2};
-}
-function trim(rows,now) {
+const {snapshot, CLOUD_MARKETS}=require("./depth-sample");
+function trim(rows,now,limit=60) {
   if(!Array.isArray(rows)) return [];
   const entries=new Map();
-  for(const x of rows.slice(-100)) {
+  for(const x of rows.slice(-Math.max(100,limit))) {
     const s=snapshot(x?.time,x?.bids,x?.asks);
     if(s&&s.time>=now-HORIZON&&s.time<=now+1000)entries.set(s.time,s);
   }
-  return [...entries.values()].sort((a,b)=>a.time-b.time).slice(-60);
+  return [...entries.values()].sort((a,b)=>a.time-b.time).slice(-limit);
 }
 // Use the same exact public endpoints as the existing durable collection
 // workflow. Resolve lazily to keep that script's original import acyclic.
@@ -121,7 +110,42 @@ function coverage(rows,now) {
     binsWithObservation:bins.size,totalBins:HORIZON/INTERVAL,binMs:INTERVAL};
 }
 
-function createArchive({fetchImpl=fetch,now=Date.now,local}={}) {
+function createArchive({fetchImpl=fetch,now=Date.now,local,
+  cloudUrl=process.env.MP_DEPTH_CLOUD_URL,cloudToken=process.env.MP_DEPTH_CLOUD_TOKEN}={}) {
+  let endpoint;
+  try {const u=new URL(cloudUrl);if(u.protocol==="https:"&&u.hostname.endsWith(".workers.dev")&&!u.username&&!u.password)endpoint=new URL("/v1/depth",u);}
+  catch {}
+  const cloudMarkets=new Set(CLOUD_MARKETS.map(([v,p])=>id(v,p)));
+  const cloudCache=new Map(),cloudPending=new Map();
+  function cloud(key,venue,product) {
+    if(!endpoint||!cloudToken||!cloudMarkets.has(key))return null;
+    const previous=cloudCache.get(key);
+    if(previous&&now()-previous.at<45_000)return previous;
+    if(cloudPending.has(key))return cloudPending.get(key);
+    const task=(async()=>{
+      const url=new URL(endpoint);
+      url.search=new URLSearchParams({venue,product});
+      let value;
+      try {
+        const r=await fetchImpl(url.toString(),{signal:AbortSignal.timeout(3500),redirect:"error",
+          headers:{authorization:"Bearer "+cloudToken,accept:"application/json"}});
+        if(!r.ok)throw Error("archive");
+        const body=await r.json();
+        if(body.version!==1||body.venue!==venue||body.product!==product||body.intervalMs!==60000||!Array.isArray(body.rows)||body.rows.length>361)
+          throw Error("archive");
+        const rows=trim(body.rows,now(),361);
+        value={status:rows.length?"ok":"warming",rows,lastReadAt:now()};
+      } catch {
+        const rows=trim(previous?.rows,now(),361);
+        value={status:rows.length?"stale":"unavailable",rows,lastReadAt:previous?.lastReadAt??null};
+      }
+      value.at=now();
+      cloudCache.set(key,value);
+      return value;
+    })().finally(()=>cloudPending.delete(key));
+    cloudPending.set(key,task);
+    return task;
+  }
   const cache=new Map(),pending=new Map();
   async function durable(key,venue,product) {
     const present=cache.get(key);
@@ -158,7 +182,7 @@ function createArchive({fetchImpl=fetch,now=Date.now,local}={}) {
   return async function archive(venue,product) {
     const key=markets.get(JSON.stringify([venue,product]));
     if(!key)return {status:"not_collected",rows:[],intervalMs:INTERVAL,horizonMs:HORIZON};
-    const remote=await durable(key,venue,product), at=now();
+    const [remote,cf]=await Promise.all([durable(key,venue,product),cloud(key,venue,product)]), at=now();
     const current=local?.read(venue,product,at)??{rows:[],active:false,status:"dormant"};
     const entries=new Map();
     for(const r of current.rows.slice(-MAX_LOCAL_ROWS)) {
@@ -166,6 +190,7 @@ function createArchive({fetchImpl=fetch,now=Date.now,local}={}) {
       if(real&&real.time>=at-HORIZON&&real.time<=at+1000)entries.set(real.time,{...real,source:"runtime"});
     }
     for(const r of trim(remote.rows,at))entries.set(r.time,{...r,source:"github"});
+    for(const r of trim(cf?.rows,at,361))entries.set(r.time,{...r,source:"cloudflare"});
     const rows=[...entries.values()].sort((a,b)=>a.time-b.time);
     const describe=label=>{
       const tagged=rows.filter(r=>r.source===label);
@@ -175,8 +200,11 @@ function createArchive({fetchImpl=fetch,now=Date.now,local}={}) {
     if(github.status==="ok"&&!github.count)github.status="warming";
     const runtime={...describe("runtime"),status:current.status,active:current.active,
       intervalMs:current.intervalMs??LOCAL_INTERVAL,lastAttemptAt:current.lastAttemptAt??null};
-    const status=rows.length ? (github.status==="ok"?"ok":"partial"):github.status==="warming"?"warming":"unavailable";
-    return {status,rows,intervalMs:INTERVAL,horizonMs:HORIZON,coverage:coverage(rows,at),sources:{github,runtime}};
+    const cloudflare=cf?{...describe("cloudflare"),status:cf.status,lastReadAt:cf.lastReadAt,intervalMs:60000}:null;
+    const states=[github.status,cloudflare?.status];
+    const status=rows.length ? (states.includes("ok")?"ok":"partial"):states.includes("warming")?"warming":"unavailable";
+    return {status,rows,intervalMs:cloudflare?60000:INTERVAL,horizonMs:HORIZON,coverage:coverage(rows,at),
+      sources:{github,runtime,...(cloudflare?{cloudflare}:{})}};
   };
 }
 const sampler=createArchiveSampler();

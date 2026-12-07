@@ -382,3 +382,11 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 - Public static files share bounded in-process reads and gzip output; asset-only ETags allow 304 responses with no repeated body. No change to API cache or market-data freshness. Verified repeated app.js returned 304 with 0 body bytes instead of the gzip response (~15.6 kB).
 - Market ranking adds pagination across exact native instruments, minimum verified 24h turnover presets, ticker-only sort and shared bounded candle metrics including relative volume/BTC comparison where data supports it. Missing observations are not zero.
 - The six-hour depth view combines retained GitHub batches with validated live-server samples while the process is awake. It labels coverage and missing intervals, does not synthesize history, and does not claim that temporary observations survive restart.
+
+### Cloudflare depth archive pilot
+- Code: Workers Cron + D1 for exact Hyperliquid BTC perpetual and Kraken STRK/EUR
+  spot, minute sampling and bounded retention. Render merges optional Cloudflare
+  history with the existing GitHub/runtime sources, with source labels in the UI
+  and CSV and no fabricated points.
+- Deployment gate: owner's Cloudflare Free account, remote D1 migration and read
+  token. No production cadence claimed until both markets have been observed.
