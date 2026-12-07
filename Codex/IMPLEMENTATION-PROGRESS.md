@@ -365,3 +365,10 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 - **P3:** PRO provenance for direct public tape, L2, relative BTC, funding/OI and passive Algo events. Fresh exact Flow/Algo may influence the evidence score; no CVD or liquidation series assumed. Score is not probability.
 - **P4:** Bounded PRO shortlist and deduplicated, immutable session tracker; browser notices are opt-in and page-visible only. Explicit freshness, specs and liquidity gates; no always-on alert claim.
 - **P5:** Protected historical check with chronological holdout, conservative ambiguity policy, after-cost statistics where data suffices and an isolated bounded worker. Signed PRO codes; no checkout, fake win rate or automatic orders. See AI-TRADE-PLANNER.md for operating details and remaining limitations.
+
+### Multi-strategy Trade Planner and simpler position sizing
+- The legacy one-rule page now forwards exact market links to the unified planner. Five strategy families run in free and PRO; separate diagnostics distinguish absent patterns, missing input, and observed patterns that still fail confirmation or structural R/R. No fabricated signals.
+- Position sizing uses balance, maximum risk, entry, stop and optional target, plus leverage only for linear futures. Rounds down when the native lot size is confirmed, shows gross estimates, and does not invent commission, slippage or a liquidation price.
+- PRO historical checks show gross results and keep the conservative replay assumptions. No rate overrides are required in the UI; the exact-market scanner shows confirmed data coverage and setup levels.
+- Exact Gate perpetual contract statistics now add fresh open interest and 5-minute observed liquidations with units from the exchange. Missing or stale readings on other venues remain distinct from a measured zero.
+- One of the three input jobs is reserved for direct analysis; scanner jobs queue briefly and share requests with matching direct analysis.

@@ -7,6 +7,7 @@ const { tape } = require("./tape");
 const { book } = require("./depth");
 const { events } = require("./radar");
 const { TF } = require("../chart-data");
+const { request, cached } = require("../data-hub");
 
 const profiles = Object.freeze({
   scalping: Object.freeze(["15m","5m","1m"]),
@@ -21,6 +22,29 @@ const nonnegative = v => Number.isFinite(v) && v>=0 ? v : null;
 const err = (message, status) => Object.assign(Error(message), {status});
 const reason = e => String(e?.message || "Источник временно недоступен").slice(0,180);
 const cleanTime = (value,now,ttl) => positive(value) && value <= now + 5000 && now - value <= ttl;
+
+const timeMs = v=>positive(v) ? (v<1e11 ? v*MS:v):null;
+const wireNumber = v => typeof v==="number" || (typeof v==="string" && v.trim()) ? nonnegative(Number(v)):null;
+const fetchGateStats = product => cached("trade-planner:gate-contract-stats:"+product,30000,()=>request(
+  "https://api.gateio.ws/api/v4/futures/usdt/contract_stats?"+new URLSearchParams({contract:product,interval:"5m",limit:"2"})));
+function gateSample(data,market,now) {
+  if(!Array.isArray(data))return null;
+  const samples=data.filter(row=>row && (row.contract==null || row.contract===market.product) &&
+    cleanTime(timeMs(wireNumber(row.time)),now,10*60*MS)).sort((a,b)=>b.time-a.time);
+  const r=samples[0];
+  if(!r || wireNumber(samples[1]?.time)===wireNumber(r.time))return null;
+  const asOf=timeMs(wireNumber(r.time)), openInterestNative=wireNumber(r.open_interest);
+  const openInterestBase=openInterestNative!==null && positive(market.multiplier)
+    ? nonnegative(openInterestNative*market.multiplier):null;
+  const openInterestQuote=wireNumber(r.open_interest_usd);
+  const longContracts=wireNumber(r.long_liq_size), shortContracts=wireNumber(r.short_liq_size);
+  const longBase=wireNumber(r.long_liq_amount), shortBase=wireNumber(r.short_liq_amount);
+  const longQuote=wireNumber(r.long_liq_usd_new), shortQuote=wireNumber(r.short_liq_usd_new);
+  const liquidations=[longContracts,shortContracts,longBase,shortBase,longQuote,shortQuote].some(v=>v!==null)
+    ? {asOf,interval:"5m",longContracts,shortContracts,longBase,shortBase,longQuote,shortQuote,
+       baseUnit:market.base,quoteUnit:market.quote,scope:"instrument",clock:"exchange"}:null;
+  return {asOf,openInterestBase,openInterestNative,openInterestQuote,liquidations};
+}
 
 function normalizedFrame(rows, tf, now) {
   const step = TF[tf] * 60, sorted = new Map(), double = new Set();
@@ -121,9 +145,36 @@ function passiveAlgo(all,venue,product,now) {
 }
 
 function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTicker=instrument,
-  fetchTape=tape,fetchBook=book,passiveEvents=events,clock=Date.now,maxJobs=3}={}) {
-  const pending=new Map(), memo=new Map();
-  return async function load({venue,product,style="intraday",advanced=false}={}) {
+  fetchTape=tape,fetchBook=book,fetchContractStats=fetchGateStats,passiveEvents=events,clock=Date.now,maxJobs=3}={}) {
+  const pending=new Map(), memo=new Map(), queued=new Map();
+  const backgroundSlots=Math.max(0,maxJobs-1), maxQueued=4;
+  let activeBackground=0;
+  const canStart = background => pending.size<maxJobs && (!background || activeBackground<backgroundSlots);
+  const limited = background => err(background?"Очередь фоновой проверки занята. Повторите позже":
+    "Расчёт занят. Повторите через несколько секунд",429);
+  function drain() {
+    while(queued.size && canStart(true)) {
+      const [key,entry]=queued.entries().next().value;
+      queued.delete(key);
+      clearTimeout(entry.timer);
+      start(key,entry.run,true).then(entry.resolve,entry.reject);
+    }
+  }
+  function start(key,run,background) {
+    if(background)activeBackground++;
+    const job=Promise.resolve().then(run).then(result=>{
+      memo.set(key,{at:clock(),result});
+      while(memo.size>40)memo.delete(memo.keys().next().value);
+      return result;
+    }).finally(()=>{
+      pending.delete(key);
+      if(background)activeBackground--;
+      drain();
+    });
+    pending.set(key,job);
+    return job;
+  }
+  return async function load({venue,product,style="intraday",advanced=false,background=false,backgroundWaitMs=3200}={}) {
     if(typeof venue!=="string" || !/^[a-z]+:(spot|perp)$/.test(venue) ||
         typeof product!=="string" || !product || product.length>100 || !Object.hasOwn(profiles,style))
       throw err("Укажите рынок, точную торговую пару и стиль",400);
@@ -131,7 +182,9 @@ function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTic
     const hit=memo.get(key), requestedAt=clock();
     if(hit && requestedAt-hit.at<8000)return hit.result;
     if(pending.has(key))return pending.get(key);
-    if(pending.size>=maxJobs)throw err("Расчёт занят. Повторите через несколько секунд",429);
+    const waiting=queued.get(key);
+    if(background===true && waiting)return waiting.promise;
+    if(background!==true && !canStart(false))throw limited(false);
     const uncached = async () => {
       const state=await marketLookup(venue), rec=state?.markets, item=rec?.rows?.get(product);
       const now=clock(), type=venue.split(":")[1];
@@ -149,6 +202,8 @@ function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTic
            !Array.isArray(d.candles))throw Error("Биржа вернула свечи другого инструмента или периода");
         return normalizedFrame(d.candles,tf,now);
       }
+      const stats=advanced===true&&venue==="gate:perp" ? Promise.resolve().then(()=>fetchContractStats(product))
+        .then(rows=>({data:gateSample(rows,market,clock())}),e=>({why:reason(e)})) : Promise.resolve({});
       const specs=profiles[style];
       const core=await Promise.all(specs.map(async tf=>{
         try{return [tf,await frame(product,tf)];}
@@ -166,20 +221,40 @@ function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTic
           } catch(e) { return [id,null,explain(id,label,"unavailable",null,reason(e))]; }
         }
         const contextAt=clock();
+
         const ct=await Promise.all([
           attach("derivatives","Фандинг и открытый интерес",async()=>{
             if(type!=="perp")return {status:"not_applicable",why:"На споте фандинга и OI нет"};
-            const d=await fetchTicker(venue,product);
-            if(d?.market?.raw!==product || d.market.base!==market.base || d.market.quote!==market.quote)
-              return {why:"Биржа вернула другой контракт"};
-            if(!cleanTime(d.time,clock(),120*MS))return {status:"stale",why:"Тикер контракта устарел"};
-            const q=d.ticker||{}, fundingRate=n(q.funding);
-            const openInterestBase=nonnegative(q.oiBase), openInterestNative=nonnegative(q.oiNative);
-            if(fundingRate===null && openInterestBase===null && openInterestNative===null)return {why:"Биржа не предоставила фандинг и OI"};
-            const asOf=positive(d.derivativesChecked)?d.derivativesChecked:d.time;
-            return {value:{fundingRate,fundingPercent:fundingRate===null?null:fundingRate*100,
-              openInterestBase,openInterestNative,openInterestUnit:openInterestBase!==null?market.base:null,asOf,
-              clock:"received"},asOf,...(d.errors?.length?{why:"Часть полей недоступна"}:{})};
+            const [tickerResult,gate]=await Promise.all([
+              Promise.resolve().then(()=>fetchTicker(venue,product)).then(d=>({d}),e=>({why:reason(e)})),stats,
+            ]);
+            const d=tickerResult.d;
+            const exact=d?.market?.raw===product && d.market.base===market.base && d.market.quote===market.quote;
+            const now=clock(), tickerExchangeTime=timeMs(n(d?.ticker?.time)), tickerAt=tickerExchangeTime??n(d?.time);
+            const fresh=exact && cleanTime(d.time,now,120*MS) && cleanTime(tickerAt,now,120*MS);
+            const q=fresh?(d.ticker||{}):{};
+            const rate=n(q.funding), fundingPercent=rate!==null?n(rate*100):null;
+            const fundingRate=fundingPercent!==null?rate:null;
+            const tickerOI=nonnegative(q.oiBase)!==null || nonnegative(q.oiNative)!==null;
+            const openInterestBase=tickerOI?nonnegative(q.oiBase):gate.data?.openInterestBase??null;
+            const openInterestNative=tickerOI?nonnegative(q.oiNative):gate.data?.openInterestNative??null;
+            const openInterestQuote=tickerOI?null:gate.data?.openInterestQuote??null;
+            const hasOI=[openInterestBase,openInterestNative,openInterestQuote].some(x=>x!==null);
+            if(fundingRate===null && !hasOI) {
+              return {status:exact&&!fresh?"stale":"unavailable",why:tickerResult.why ??
+                (!exact?"Биржа не подтвердила точный контракт":!fresh?"Тикер контракта устарел":"Биржа не предоставила фандинг и OI")};
+            }
+            const fundingAsOf=fundingRate!==null?tickerAt:null;
+            const openInterestAsOf=hasOI?(tickerOI?tickerAt:gate.data.asOf):null;
+            const asOf=Math.min(...[fundingAsOf,openInterestAsOf].filter(positive));
+            const report=fundingRate===null?"Нет свежего фандинга":!hasOI?"Нет подтверждённого OI":d?.errors?.length?"Часть полей недоступна":null;
+            return {value:{fundingRate,fundingPercent,openInterestBase,openInterestNative,openInterestQuote,
+              openInterestUnit:openInterestBase!==null?market.base:null,
+              openInterestQuoteUnit:openInterestQuote!==null?market.quote:null,
+              openInterestNativeUnit:gate.data?.openInterestNative!=null && !tickerOI?"contracts":null,
+              fundingAsOf,openInterestAsOf,openInterestInterval:!tickerOI&&hasOI?"5m":null,
+              asOf,clock:!tickerOI&&hasOI?(fundingAsOf===null?"exchange":"mixed"):(tickerExchangeTime===null?"received":"exchange")},
+              asOf,status:report?"partial":"ok",why:report};
           }),
           attach("flow","Недавние сделки · направленный объём",async()=>{
             const sample=sampleFlow(await fetchTape(venue,product),venue,product,clock());
@@ -197,11 +272,18 @@ function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTic
             const actual=frames[tf];
             if(actual.length<21)return {why:"Недостаточно закрытых свечей исходной пары"};
             const ref=await frame(same[0].raw,tf), value=btcComparison(actual,ref.rows,tf,same[0].raw);
-            return value?{value,asOf:value.end}:{why:"Недостаточно синхронных закрытых свечей BTC"};
+            return value?{value,asOf:value.end,...(value.correlation===null?{status:"partial",why:"Корреляция не определена без изменения доходностей"}:{})}:{why:"Недостаточно синхронных закрытых свечей BTC"};
           }),
           attach("algo","Algo Radar · уже наблюдавшиеся события",async()=>{
             const value=passiveAlgo(passiveEvents,venue,product,contextAt);
             return value?{value,asOf:value.asOf}:{status:"unobserved",why:"В пассивном кэше нет подтверждённого наблюдения этой пары"};
+          }),
+          attach("liquidations","Ликвидации точного инструмента",async()=>{
+            if(type!=="perp")return {status:"not_applicable",why:"Ликвидации позиций не относятся к споту"};
+            if(venue!=="gate:perp")return {status:"unobserved",why:"Нет наблюдаемой истории ликвидаций именно этого контракта"};
+            const gate=await stats, value=gate.data?.liquidations;
+            return value?{value,asOf:value.asOf,why:"Биржевая статистика Gate на интервале 5м, не поток сделок"}:
+              {status:"unavailable",why:gate.why||"Gate не вернул свежую статистику этого контракта"};
           }),
         ]);
         for(const [id,value,source] of ct){context[id]=value;sources.push(source);}
@@ -215,21 +297,39 @@ function createLoader({marketLookup=refreshMarkets,fetchCandles=candles,fetchTic
             sources.push(explain("volatility","Волатильность закрытых свечей","ok",(observed.at(-1).time+TF[shortTF]*60)*MS));
           }
         }
-        context.liquidations=null;
-        sources.push(explain("liquidations","Ликвидации точного инструмента",
-          type==="perp"?"unobserved":"not_applicable",null,
-          type==="perp"?"Нет наблюдаемой истории ликвидаций именно этого контракта":"Ликвидации позиций не относятся к споту"));
+        if(!context.volatility) {
+          context.volatility=null;
+          sources.push(explain("volatility","Волатильность закрытых свечей","insufficient",null,
+            "Нужно минимум 21 закрытая свеча "+shortTF));
+        }
       }
       return {market,frames,sources,context};
     };
-    const job=uncached().then(result=>{
-      memo.set(key,{at:clock(),result});
-      while(memo.size>40)memo.delete(memo.keys().next().value);
-      return result;
-    }).finally(()=>pending.delete(key));
-    pending.set(key,job);
-    return job;
+    if(background!==true) {
+      if(!waiting)return start(key,uncached,false);
+      // A foreground request promotes an identical queued lookup rather than
+      // doing the same network work twice, even when the background lane is full.
+      queued.delete(key);
+      clearTimeout(waiting.timer);
+      const job=start(key,waiting.run,false);
+      job.then(waiting.resolve,waiting.reject);
+      return job;
+    }
+    if(canStart(true))return start(key,uncached,true);
+    const wait=n(backgroundWaitMs);
+    if(!backgroundSlots || queued.size>=maxQueued || wait===null || wait<=0)throw limited(true);
+    const entry={run:uncached};
+    entry.promise=new Promise((resolve,reject)=>{
+      entry.resolve=resolve;entry.reject=reject;
+      entry.timer=setTimeout(()=>{
+        if(queued.get(key)!==entry)return;
+        queued.delete(key);
+        reject(limited(true));
+      },Math.min(wait,3200));
+    });
+    queued.set(key,entry);
+    return entry.promise;
   };
 }
 
-module.exports={load:createLoader(),createLoader,profiles,normalizedFrame,sampleFlow,sampleBook,btcComparison,passiveAlgo};
+module.exports={load:createLoader(),createLoader,profiles,normalizedFrame,sampleFlow,sampleBook,btcComparison,passiveAlgo,gateSample};

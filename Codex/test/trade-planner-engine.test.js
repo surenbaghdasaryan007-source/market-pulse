@@ -121,3 +121,38 @@ test("fresh concrete context can add fixed Flow and Algo points, never changing 
   assert.equal(free.scenarios[0].qualityBreakdown.flow,0);
   assert.equal(free.scenarios[0].qualityBreakdown.algo,0);
 });
+
+function oscillatingEntry(frames) {
+  frames["5m"]=frames["5m"].map((c,i)=>{
+    const p=108+Math.sin(i*2*Math.PI/9)*.1;
+    return {...c,open:p-.05,close:p,high:p+.2,low:p-.2};
+  });
+  return frames["5m"];
+}
+test("free planner finds a prior breakout pullback when newest close did not break the range",()=>{
+  const frames=make(), entry=oscillatingEntry(frames);
+  Object.assign(entry.at(-2),{open:108.10,low:108.05,high:109.4,close:109.1,volume:170});
+  Object.assign(entry.at(-1),{open:108.31,low:108.25,high:108.8,close:108.65,volume:172});
+  const result=analyze({frames,now,market:baseMarket});
+  assert.equal(result.status,"setup");
+  assert.equal(result.scenarios[0].strategy,"Откат к пробитому уровню");
+  assert.equal(result.diagnostics.find(d=>d.id==="pullback").status,"setup");
+  assert.equal(result.diagnostics.find(d=>d.id==="range-breakout").code,"NO_PATTERN");
+});
+test("free planner can recognize a strong sweep and reclaim despite mixed senior trend",()=>{
+  const frames=make(), entry=oscillatingEntry(frames);
+  frames["4H"]=make({direction:"short"})["4H"];
+  Object.assign(entry.at(-1),{open:107.73,low:107.62,high:108.34,close:108.12,volume:190});
+  const result=analyze({frames,now,market:baseMarket});
+  assert.equal(result.status,"setup");
+  assert.equal(result.scores.bias,null);
+  assert.equal(result.scenarios[0].strategy,"Снятие ликвидности · возврат");
+  assert.equal(result.diagnostics.find(d=>d.id==="sweep-reclaim").code,"CONFIRMED");
+  assert.equal(result.diagnostics.find(d=>d.id==="range-breakout").code,"NO_PATTERN");
+  entry.at(-1).volume=145;
+  const blocked=analyze({frames,now,market:baseMarket});
+  assert.equal(blocked.status,"no-setup");
+  assert.equal(blocked.scenarios.length,0);
+  assert.deepEqual(blocked.diagnostics.filter(d=>d.status==="watch").map(d=>[d.id,d.code]),
+    [["sweep-reclaim","VOLUME"]]);
+});

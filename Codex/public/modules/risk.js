@@ -1,158 +1,162 @@
-import {
-  content,
-  ctx,
-  esc,
-  fmt,
-  store,
-  table,
-  row,
-  script,
-} from "/workbench.js";
-import { core, metricCards } from "./pro-shared.js";
+import { api, content, ctx, esc, fmt, store, table, row, script } from "/workbench.js";
+
+const good=n=>Number.isFinite(n)&&n>0;
+const pairSafe=(venue,product)=>MPNav.pair(venue,product);
+const number=(f,k)=>f.elements[k].value===""?null:Number(f.elements[k].value);
+
 export async function mount() {
-  const c = await core();
-  let saved = store.get("risk-calculator", {
-    deposit: 10000,
-    riskPct: 1,
-    entry: 100,
-    stop: 95,
-    take: 110,
-    leverage: 1,
-    feePct: 0.1,
-    slippagePct: 0.05,
-    side: "Long",
-    model: "linear",
-  });
-  const plannerQuery=new URLSearchParams(location.search);
-  let fromPlan=null;
-  if(plannerQuery.get("planner")==="1"&&ctx.venue&&ctx.product){
-    try{
-      const pack=JSON.parse(sessionStorage.getItem("mp-planner-chart")||"null");
-      const market=pack?.market, scenario=pack?.analysis?.scenarios?.[Number(plannerQuery.get("planIndex")||0)];
-      const dir=scenario?.direction==="long"?1:scenario?.direction==="short"&&market?.type==="perp"?-1:0;
-      const entry=dir===1?scenario?.entryHigh:scenario?.entryLow;
-      const stop=scenario?.stop, targets=Array.isArray(scenario?.targets)?scenario.targets.slice(0,3):[];
-      if(market?.venue===ctx.venue&&market?.product===ctx.product&&dir&&targets.length&&
-          [entry,stop,...targets].every(n=>Number.isFinite(n)&&n>0)&&dir*(entry-stop)>0&&targets.every(t=>dir*(t-entry)>0)) {
-        const baseStep=market.lot*market.multiplier;
-        fromPlan={market,targets,step:Number.isFinite(baseStep)&&baseStep>0?baseStep:undefined};
-        saved={...saved,entry,stop,take:targets[0],side:dir===1?"Long":"Short",model:"linear",leverage:1};
+  await script("/position-sizing-core.js");
+  const key="risk-calculator", stored=store.get(key,{});
+  // Old saved examples contained default fees and cross-market amounts.
+  const saved=stored?.version===2?stored:{};
+  const q=new URLSearchParams(location.search), pair=pairSafe(ctx.venue,ctx.product);
+  const exactType=pair ? pair.venue.endsWith(":perp")?"perp":"spot" : null;
+  let metadata=null, fromPlan=null, checking=false, dirty=false;
+  if(q.get("planner")==="1"&&pair){
+    try {
+      const pack=JSON.parse(sessionStorage.getItem("mp-planner-chart")||"null"), m=pack?.market;
+      const index=Number(q.get("planIndex")??0), s=Number.isSafeInteger(index)&&index>=0?pack?.analysis?.scenarios?.[index]:null;
+      const dir=s?.direction==="long"?1:s?.direction==="short"&&exactType==="perp"?-1:0;
+      const entry=dir===1?s?.entryHigh:s?.entryLow, stop=s?.stop;
+      const targets=Array.isArray(s?.targets)?s.targets.slice(0,3):[];
+      if(m?.venue===pair.venue&&m?.product===pair.product&&m.type===exactType&&dir&&targets.length&&
+         [entry,stop,...targets].every(good)&&dir*(entry-stop)>0&&targets.every(t=>dir*(t-entry)>0)){
+        fromPlan={entry,stop,targets,side:dir===1?"long":"short",base:m.base,quote:m.quote};
       }
     }catch{}
   }
-  const unit=fromPlan&&/^[A-Z0-9]{1,12}$/.test(fromPlan.market.quote)?fromPlan.market.quote:"USD";
-  content.innerHTML = `<section class="tool-panel"><h2>Position & Risk · расчёт, не ордер</h2>${fromPlan?'<p class="tool-note">Уровни AI Trade Planner: худшая граница входа, стоп и первая цель. Введите собственную комиссию и ожидаемое проскальзывание. Фактическая цена ликвидации не рассчитывается без параметров маржи.</p>':plannerQuery.get("planner")==="1"?'<p class="tool-note">Снимок сценария отсутствует. Вернитесь к анализу в этой вкладке.</p>':""}<form id="riskForm" class="tool-form">${Object.entries(
-    {
-      deposit: "Депозит "+unit,
-      riskPct: "Риск %",
-      entry: "Вход",
-      stop: "Stop Loss",
-      take: "Take Profit",
-      leverage: "Плечо",
-      feePct: "Taker комиссия на сторону %",
-      slippagePct: "Slippage на сторону %",
-    },
-  )
-    .map(
-      ([k, t]) =>
-        `<label>${t}<input name="${k}" type="number" step="any" min="0" value="${esc(saved[k])}"></label>`,
-    )
-    .join(
-      "",
-    )}<label>Направление<select name="side"><option>Long</option><option>Short</option></select></label><label>Модель<select name="model"><option value="linear">Linear · base coins</option><option value="inverse">Inverse · USD contracts</option></select></label><button>Рассчитать</button><button type="button" id="riskFromChart">Взять уровни графика</button><a href="/charts?${new URLSearchParams({ ...ctx, symbol: ctx.asset + (ctx.exchange === "kraken" ? "USD" : "USDT"), risk: "1" })}">Установить уровни на графике</a></form><p id="riskMessage" class="tool-status"></p></section><div id="riskResults" class="tool-grid"></div><section class="tool-panel"><h2>Risk Dashboard · виртуальный счёт</h2><div class="tool-toolbar"><label>Дневной лимит USD <input id="dailyRisk" type="number" min="0" value="${esc(store.get("risk-limits", { daily: 200, maxTrade: 2 }).daily)}"></label><label>Макс. риск сделки % <input id="tradeRisk" type="number" min="0" value="${esc(store.get("risk-limits", { daily: 200, maxTrade: 2 }).maxTrade)}"></label><button id="saveRiskLimits">Сохранить лимиты</button></div><div id="riskDashboard"></div></section><p class="tool-note">Linear: размер в монетах. Inverse: размер в USD-контрактах, PnL в монете пересчитывается по цене выхода. Комиссии и slippage включены с обеих сторон, размер округлён вниз: 1 контракт или 0.000001 монеты; это пользовательская модель, не биржевой lot-size. Изолированная liquidation price приблизительна: MMR 0,5%, без tier/ликвидационных комиссий и cross-margin. Одинаковые USD/USDT не конвертируются автоматически.</p>`;
-  const f = document.querySelector("#riskForm");
-  f.elements.side.value = saved.side;
-  f.elements.model.value = saved.model;
-  if(fromPlan){
-    f.elements.model.disabled=true;
-    // Keep explicit user-editable deposits/fees; the imported quote model and
-    // spot leverage are not speculative contract settings.
-    if(fromPlan.market.type==="spot"){f.elements.leverage.readOnly=true;f.elements.leverage.value="1";}
+  const pairKey=pair?pair.venue+"/"+pair.product:"legacy/"+ctx.exchange+"/"+ctx.asset;
+  const sameSavedMarket=saved.market===pairKey;
+  const levels=fromPlan||((sameSavedMarket&&saved.levels)||{});
+  const capitalRows=[
+    ["balance","Баланс",sameSavedMarket?saved.balance:null],["riskPct","Риск от баланса, %",saved.riskPct],
+    ["entry","Цена входа",levels.entry],["stop","Стоп",levels.stop],
+    ["target","Цель (необязательно)",fromPlan?.targets[0]??levels.target],
+  ];
+  const limits=store.get("risk-limits",{daily:200,maxTrade:2})||{};
+  const chartHref=pair?MPNav.pairHref("/charts",pair,{timeframe:ctx.timeframe,risk:"1"}):
+    "/charts?"+new URLSearchParams({...ctx,symbol:ctx.asset+(ctx.exchange==="kraken"?"USD":"USDT"),risk:"1"});
+  content.innerHTML=`<section class="tool-panel"><h2>Калькулятор позиции</h2>
+    <p id="riskMarket" class="tool-note"></p>
+    ${fromPlan?'<p class="tool-note">Из сценария взяты граница входа с наибольшим риском, стоп и первая цель. Баланс и риск задаёшь ты.</p>':
+      q.get("planner")==="1"?'<p class="tool-note">Сохранённый сценарий не найден. Можно указать уровни вручную или вернуться к анализу.</p>':""}
+    <form id="riskForm" class="tool-form">
+      ${exactType?"":'<label>Рынок<select name="market"><option value="spot">Спот</option><option value="perp">Линейные фьючерсы</option></select></label>'}
+      <label>Направление<select name="side"><option value="long">Лонг / покупка</option><option value="short">Шорт</option></select></label>
+      ${capitalRows.map(([k,title,val])=>`<label><span${k==="balance"?' id="riskBalanceLabel"':""}>${title}</span><input name="${k}" type="number" step="any" min="0" ${k==="riskPct"?'max="100"':""} inputmode="decimal" value="${esc(val??"")}"></label>`).join("")}
+      <label id="riskLeverage">Плечо <input name="leverage" type="number" step="any" inputmode="decimal" min="1" value="${esc((sameSavedMarket?saved.leverage:null)??1)}"></label>
+      <button type="submit">Рассчитать</button><button type="button" id="riskFromChart">Взять уровни графика</button>
+      <a href="${esc(chartHref)}">Установить уровни на графике</a>
+    </form>
+    <p id="riskMessage" class="tool-status" role="status" aria-live="polite"></p>
+  </section><div id="riskResults"></div>
+  <p class="tool-note">Расчёт без комиссий, проскальзывания и фандинга. Фактическая маржа и убыток при исполнении могут отличаться. Ликвидация не рассчитывается. Это калькулятор, не ордер.</p>
+  <details class="tool-panel"><summary>Лимиты виртуального счёта</summary>
+    <div class="tool-toolbar"><label>Дневной лимит, USD <input id="dailyRisk" type="number" min="0" value="${esc(limits.daily??"")}"></label>
+      <label>Макс. риск сделки, % <input id="tradeRisk" type="number" min="0" max="100" value="${esc(limits.maxTrade??"")}"></label>
+      <button type="button" id="saveRiskLimits">Сохранить лимиты</button></div><div id="riskDashboard"></div>
+  </details>`;
+  const $=id=>content.querySelector("#"+id), form=$("riskForm"), msg=$("riskMessage"), results=$("riskResults");
+  if(form.elements.market)form.elements.market.value=saved.type==="perp"?"perp":"spot";
+  form.elements.side.value=(fromPlan?.side??levels.side)==="short"?"short":"long";
+  const type=()=>exactType||form.elements.market.value;
+  const quote=()=>metadata?.quote||fromPlan?.quote||null, base=()=>metadata?.base||fromPlan?.base||null;
+  const showUnit=(n,u,d=9)=>fmt(n,d)+(u?" "+esc(u):"");
+  function updateControls(){
+    const spot=type()==="spot";
+    const short=form.elements.side.querySelector('option[value="short"]');
+    short.hidden=spot;short.disabled=spot;
+    if(spot)form.elements.side.value="long";
+    $("riskLeverage").hidden=spot;form.elements.leverage.disabled=spot;
+    $("riskBalanceLabel").textContent="Баланс"+(quote()?", "+quote():" (в валюте котировки)");
+    $("riskMarket").textContent=pair ? pair.product+" · "+pair.venue+" · "+(spot?"спот":"линейные фьючерсы"):
+      "Выбери точный инструмент в каталоге, чтобы использовать валюту и шаг количества биржи.";
   }
-  function render() {
-    try {
-      saved = Object.fromEntries(new FormData(f));
-      for (const k of Object.keys(saved))
-        if (!["side", "model"].includes(k)) saved[k] = +saved[k];
-      const input=fromPlan?{...saved,model:"linear",step:fromPlan.step,
-        leverage:fromPlan.market.type==="spot"?1:saved.leverage}:saved;
-      const r=c.risk(input);
-      if(!fromPlan)store.set("risk-calculator",saved);
-      document.querySelector("#riskResults").innerHTML = metricCards({
-        Количество: r.quantity,
-        ["Стоимость "+unit]: r.notional,
-        ["Маржа "+unit]: r.margin,
-        "Потенц. убыток": r.loss,
-        "Потенц. прибыль": r.profit,
-        "R/R": r.rr,
-        "Break-even": r.breakeven,
-        "≈ Liquidation": fromPlan?null:r.liquidation,
-        "Риск %": r.riskPct,
-      })+(fromPlan?table(["Цель при полном выходе","Результат после издержек ("+unit+")","R/R после издержек"],
-        fromPlan.targets.map(t=>{const at=c.risk({...input,take:t});return row([fmt(t,9),fmt(at.profit),fmt(at.rr,3)]);})): "");
-      document.querySelector("#riskMessage").textContent = r.exceedsMargin
-        ? "Предупреждение: требуется маржа больше депозита"
-        : "Расчёт сохранён";
-      const a = store.get("paper-account", {
-          trades: [],
-          positions: [],
-          initial: 10000,
-          balance: 10000,
-        }),
-        today = new Date().toISOString().slice(0, 10),
-        day = a.trades
-          .filter((t) => new Date(t.time).toISOString().startsWith(today))
-          .reduce((s, t) => s + t.pnl, 0),
-        openRisk = a.positions.reduce(
-          (s, p) =>
-            s + (p.stop ? Math.abs(p.entry - p.stop) * p.quantity : Infinity),
-          0,
-        ),
-        limits = store.get("risk-limits", { daily: 200, maxTrade: 2 });
-      document.querySelector("#riskDashboard").innerHTML = table(
-        ["Показатель", "Значение"],
-        [
-          ["PnL сегодня", fmt(day)],
-          [
-            "Открытый риск",
-            openRisk === Infinity ? "Не ограничен Stop Loss" : fmt(openRisk),
-          ],
-          [
-            "Просадка от initial %",
-            fmt(Math.max(0, ((a.initial - a.balance) / a.initial) * 100)),
-          ],
-          [
-            "Правило на сделку",
-            saved.riskPct <= limits.maxTrade ? "Соблюдено" : "ПРЕВЫШЕНО",
-          ],
-          ["Дневной лимит", -day <= limits.daily ? "Соблюдено" : "ПРЕВЫШЕН"],
-        ].map(row),
-      );
-    } catch (e) {
-      document.querySelector("#riskMessage").textContent = e.message;
-    }
+  function dashboard(riskPct){
+    const a=store.get("paper-account",{trades:[],positions:[],initial:10000,balance:10000})||{},
+      lim=store.get("risk-limits",{daily:200,maxTrade:2})||{},
+      today=new Date().toISOString().slice(0,10);
+    const day=(a.trades||[]).filter(t=>new Date(t.time)>=new Date(today)).reduce((s,t)=>s+(Number(t.pnl)||0),0);
+    const openRisk=(a.positions||[]).reduce((s,p)=>s+(p.stop?Math.abs(p.entry-p.stop)*p.quantity:Infinity),0);
+    $("riskDashboard").innerHTML=table(["Показатель","Значение"],[
+      ["PnL сегодня, USD",fmt(day)],["Открытый риск",openRisk===Infinity?"Нет ограничения стопом":fmt(openRisk)],
+      ["Просадка от старта, %",a.initial>0?fmt(Math.max(0,(a.initial-a.balance)/a.initial*100)):"—"],
+      ["Проверка введённого риска",!good(riskPct)?"—":riskPct<=lim.maxTrade?"Соблюдено":"ПРЕВЫШЕНО"],
+      ["Дневной лимит",-day<=lim.daily?"Соблюдено":"ПРЕВЫШЕН"],
+    ].map(row));
   }
-  f.onsubmit = (e) => {
-    e.preventDefault();
-    render();
-  };
-  document.querySelector("#riskFromChart").onclick = () => {
-    const levels = store.get("chart-risk-levels", {});
-    if (levels.asset !== ctx.asset || levels.exchange !== ctx.exchange || (levels.venue||null)!==(ctx.venue||null)) {
-      document.querySelector("#riskMessage").textContent =
-        "Уровни относятся к другой паре/бирже или ещё не выбраны. Установите уровни на текущем графике.";
+  function render(write=false){
+    updateControls();
+    const args={balance:number(form,"balance"),riskPct:number(form,"riskPct"),entry:number(form,"entry"),
+      stop:number(form,"stop"),target:number(form,"target"),leverage:type()==="spot"?1:number(form,"leverage"),
+      market:type(),side:form.elements.side.value,lot:metadata?.lot,multiplier:metadata?.multiplier};
+    dashboard(args.riskPct);
+    const r=PositionSizingCore.size(args);
+    if(!r.ok){
+      results.replaceChildren();msg.textContent=write?r.message:"Введи баланс, риск, вход и стоп.";
       return;
     }
-    for (const k of ["entry", "stop", "take"])
-      if (levels[k] > 0) f.elements[k].value = levels[k];
-    render();
+    if(write&&!fromPlan)store.set(key,{version:2,market:pairKey,type:args.market,balance:args.balance,riskPct:args.riskPct,
+      leverage:args.leverage,levels:{entry:args.entry,stop:args.stop,target:args.target,side:args.side}});
+    const qty=showUnit(r.quantity,base(),12), unit=quote();
+    const marketBound=r.bound==="funds"? (type()==="perp"?"Размер ограничен доступной маржой.":"Размер ограничен балансом."):"Размер ограничен заданным риском.";
+    const rows=[
+      ["Номинал позиции",showUnit(r.notional,unit)],["Для открытия",showUnit(r.margin,unit)+(type()==="perp"?" · начальная маржа":" · стоимость покупки")],
+      ["При достижении стопа",showUnit(r.loss,unit)+" · "+fmt(r.riskUsed,4)+"% баланса"],
+      ...(r.profit===null?[]:[["При достижении цели",showUnit(r.profit,unit)],["Цель / риск",fmt(r.rr,3)]]),
+      ...(r.baseStep&&type()==="perp"&&r.orderQuantity!==null&&metadata.multiplier!==1?
+        [["Количество в единицах заявки биржи",fmt(r.orderQuantity,12)]]:[]),
+    ];
+    const details=r.baseStep?"Количество округлено вниз по шагу биржи: "+showUnit(r.baseStep,base(),12)+".":
+      checking?"Пока это теоретический размер: проверяем шаг количества…":"Шаг биржи не подтверждён. Количество теоретическое, без округления.";
+    const targets=fromPlan&&fromPlan.targets.length>1?fromPlan.targets.slice(1).map(t=>{
+      const each=PositionSizingCore.size({...args,target:t});
+      return each.ok?row([fmt(t,12),showUnit(each.profit,unit),fmt(each.rr,3)]):null;
+    }).filter(Boolean):[];
+    results.innerHTML=`<section class="tool-panel"><h3>Размер позиции: ${qty}</h3>
+      <p class="tool-note">${marketBound} ${details}</p>${table(["Показатель","Расчёт"],rows.map(row))}
+      ${targets.length?'<details><summary>Другие цели сценария при полном выходе</summary>'+table(["Цена цели","Результат без издержек","Цель / риск"],targets)+"</details>":""}
+    </section>`;
+    msg.textContent="Расчёт по введённым данным.";
+  }
+  form.onsubmit=e=>{e.preventDefault();dirty=true;render(true);};
+  form.oninput=()=>{
+    dirty=true;
+    updateControls();
+    results.replaceChildren();
+    msg.textContent="Параметры изменены. Нажми «Рассчитать».";
   };
-  document.querySelector("#saveRiskLimits").onclick = () => {
-    store.set("risk-limits", {
-      daily: +document.querySelector("#dailyRisk").value,
-      maxTrade: +document.querySelector("#tradeRisk").value,
-    });
-    render();
+  $("riskFromChart").onclick=()=>{
+    const l=store.get("chart-risk-levels",{})||{};
+    if(l.asset!==ctx.asset||l.exchange!==ctx.exchange||(l.venue||null)!==(ctx.venue||null)){
+      msg.textContent="Уровни для этой пары не найдены. Установи их на том же графике.";
+      return;
+    }
+    for(const k of ["entry","stop","target"]){const price=l[k==="target"?"take":k];if(good(price))form.elements[k].value=price;}
+    if(type()==="perp"&&good(l.entry)&&good(l.stop))
+      form.elements.side.value=l.stop>l.entry?"short":"long";
+    dirty=true;render(true);
   };
+  $("saveRiskLimits").onclick=()=>{
+    const d=$("dailyRisk"), t=$("tradeRisk");
+    if(!d.checkValidity()||!t.checkValidity()||d.value===""||t.value==="")return;
+    store.set("risk-limits",{daily:+d.value,maxTrade:+t.value});
+    dashboard(number(form,"riskPct"));
+  };
+  checking=!!pair;
   render();
+  if(pair){
+    try {
+      const d=await api("/api/lab/universe?"+new URLSearchParams({venue:pair.venue,only:pair.product,limit:1}));
+      const m=d.key===pair.venue&&d.rows?.find(r=>r.raw===pair.product);
+      const age=Date.now()-d.marketTime;
+      if(m&&good(d.marketTime)&&age>=-5000&&age<=30*60*1000&&m.base&&m.quote)metadata=m;
+    }catch{}
+    finally{
+      const hadResult=!!results.firstChild;
+      checking=false;
+      updateControls();
+      if(hadResult||!dirty)render();
+    }
+  }
 }

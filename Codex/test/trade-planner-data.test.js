@@ -119,3 +119,81 @@ test("deduplicates exact in-flight reads, bounds distinct jobs, and briefly cach
  assert.equal(await load(q),one);
  assert.equal(reads,1);
 });
+
+test("Gate attaches one exact fresh stats sample for OI and liquidation while preserving observed zero",async()=>{
+ const gate="gate:perp", item={...MARKET,raw:"ETH_USDT",multiplier:0.01};
+ const reading=NOW-4*60*1000;
+ let reads=0;
+ const row={time:reading/1000,contract:item.raw,open_interest:"78954724",open_interest_usd:1164826938.6444,
+           long_liq_size:0,short_liq_size:"1538.6",long_liq_amount:"0",short_liq_amount:15.386,
+           long_liq_usd_new:"0",short_liq_usd_new:"22699.11966"};
+ const load=createLoader({clock:()=>NOW,marketLookup:registry({items:[item]}),fetchCandles:venueBars,passiveEvents:new Map(),
+  fetchTicker:async()=>({market:item,ticker:{funding:-0.0001,time:NOW-3000},time:NOW}),
+  fetchTape:async()=>null,fetchBook:async()=>null,
+  fetchContractStats:async raw=>{reads++;assert.equal(raw,item.raw);return [
+    {...row,time:NOW/1000,contract:"WRONG",open_interest:99},row
+  ];}
+ });
+ const r=await load({venue:gate,product:item.raw,advanced:true});
+ assert.equal(reads,1);
+ assert.equal(r.context.derivatives.openInterestBase,789547.24);
+ assert.equal(r.context.derivatives.openInterestNative,78954724);
+ assert.equal(r.context.derivatives.openInterestNativeUnit,"contracts");
+ assert.equal(r.context.derivatives.openInterestAsOf,reading);
+ assert.equal(r.context.derivatives.openInterestInterval,"5m");
+ assert.equal(r.context.derivatives.fundingAsOf,NOW-3000);
+ assert.equal(r.context.liquidations.longQuote,0);
+ assert.equal(r.context.liquidations.shortQuote,22699.11966);
+ assert.equal(r.context.liquidations.quoteUnit,"USDT");
+ assert.equal(r.sources.find(x=>x.id==="liquidations").asOf,reading);
+});
+
+test("drops stale native ticker readings despite a fresh receipt; missing stats and volatility stay explicit",async()=>{
+ const load=createLoader({clock:()=>NOW,marketLookup:registry(),fetchCandles:async(key,raw,tf)=>({
+  ...await venueBars(key,raw,tf),candles:frame(tf,10)
+ }),passiveEvents:new Map(),fetchTape:async()=>null,fetchBook:async()=>null,
+ fetchTicker:async()=>({market:MARKET,ticker:{funding:0,oiBase:0,time:NOW-10*60*1000},time:NOW,derivativesChecked:NOW})});
+ const r=await load({venue:VENUE,product:PRODUCT,advanced:true});
+ assert.equal(r.context.derivatives,null);
+ assert.equal(r.sources.find(x=>x.id==="derivatives").status,"stale");
+ assert.equal(r.context.volatility,null);
+ assert.equal(r.sources.find(x=>x.id==="volatility").status,"insufficient");
+});
+
+test("bounded background lanes reserve an exact planner request and promote a queued duplicate",async()=>{
+ const calls=[];
+ let release;
+ const hold=new Promise(resolve=>release=resolve);
+ const load=createLoader({clock:()=>NOW,maxJobs:3,marketLookup:async v=>{
+   calls.push(v);await hold;return registry()(v);
+ },fetchCandles:venueBars});
+ const q={venue:VENUE,product:PRODUCT,advanced:false};
+ const a=load({...q,style:"scalping",background:true});
+ const b=load({...q,style:"intraday",background:true});
+ const queued=load({...q,style:"swing",background:true});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,2);
+ const foreground=load({...q,style:"swing"});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,3);
+ await assert.rejects(load({...q,style:"scalping",advanced:true}),{status:429});
+ release();
+ const [,,fromQueue,fromExact]=await Promise.all([a,b,queued,foreground]);
+ assert.equal(fromQueue,fromExact);
+});
+
+test("background jobs time out before a caller-supplied deadline rather than leak in the queue",async()=>{
+ let release;
+ const hold=new Promise(resolve=>release=resolve), started=[];
+ const load=createLoader({clock:()=>NOW,maxJobs:2,marketLookup:async v=>{
+   started.push(v);await hold;return registry()(v);
+ },fetchCandles:venueBars});
+ const q={venue:VENUE,product:PRODUCT,background:true};
+ const running=load({...q,style:"intraday"});
+ const timeout=load({...q,style:"swing",backgroundWaitMs:15});
+ await assert.rejects(timeout,{status:429});
+ assert.equal(started.length,1);
+ release();
+ await running;
+ assert.equal(started.length,1);
+});

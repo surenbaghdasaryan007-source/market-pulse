@@ -74,7 +74,7 @@ export async function mount() {
   const styleOptions=Object.entries(styles).map(([v,label])=>'<option value="'+v+'">'+label+'</option>').join("");
   content.innerHTML=`<section class="tool-panel" aria-labelledby="tpIntro">
     <h2 id="tpIntro">Если рынок подтвердит условие</h2>
-    <p>Выбери пару и стиль. Сценарий покажет, какое условие должно выполниться, где идея отменяется и где ближайшие наблюдаемые цели.</p>
+    <p>Выбери пару и стиль. Планировщик проверит разные сценарии: пробой, возврат к зоне и снятие ликвидности. Если найдёт условия, покажет вход, отмену и ближайшие цели.</p>
     <form id="tpForm" class="tool-toolbar">
       <label>Биржа и рынок <select id="tpVenue">${venueOptions}</select></label>
       <button type="button" class="btn ghost" id="tpPair" aria-haspopup="dialog">Выбрать пару</button>
@@ -113,11 +113,9 @@ export async function mount() {
         <button type="submit" id="tpScan">Поиск на этой бирже</button>
       </form>
       <form id="tpBacktestForm" class="tool-toolbar">
-        <label>Комиссия за сторону, % <input type="number" id="tpFee" min="0" max="5" step="any" required placeholder="0.1" inputmode="decimal"></label>
-        <label>Проскальзывание за сторону, % <input type="number" id="tpSlippage" min="0" max="5" step="any" required placeholder="0.05" inputmode="decimal"></label>
         <button type="submit" id="tpBacktest">Проверить на истории</button>
       </form>
-      <p class="tool-note">Для проверки на истории введи свои оценки расходов; ноль допустим как явное допущение.</p>
+      <p class="tool-note">Историческая проверка показывает результат до торговых расходов, не фактическую доходность.</p>
       <p id="tpProStatus" class="tool-status" role="status"></p><div id="tpProResult"></div>
     </div>
   </section>`;
@@ -219,7 +217,7 @@ export async function mount() {
       ${targetText?"<p>"+targetText+"</p>":""}
       ${Number.isFinite(reward)?"<p><strong>Цель / риск:</strong> "+esc(num(reward,2))+" до расходов</p>":""}
       ${s.expiresAt?"<p class='tool-note'>Если условие не выполнится, сценарий истекает "+esc(date(s.expiresAt))+".</p>":""}
-      ${pro?renderEvidence(s,rule):""}
+      ${pro?renderEvidence(s,rule):textList(reasons(s.reasons).slice(0,2))}
       <div class="tool-toolbar">${chartLink(pair,a,i,s)}${riskLink(pair,s,i)}</div></section>`;
   }
   function renderEvidence(s,rule){
@@ -246,12 +244,19 @@ export async function mount() {
     const zonesTable=zones.length?table(["Тип зоны","Уровень","Таймфрейм","Источник"],zones.map(z=>row([
       esc(z.kind??z.type??z.label),esc(level(z)),esc(z.timeframe??z.tf),esc(stringify(z.reason??z.source))
     ]))):"";
-    const c=d.context||{}, scores=a.scores||{};
+    const c=d.context||{}, scores=a.scores||{}, oi=c.derivatives||{}, liq=c.liquidations||{};
+    const liquidations=(side,title)=> Number.isFinite(liq[side+"Base"])
+      ? [title+" ("+(liq.baseUnit||"базовый актив")+")",liq[side+"Base"]]
+      : Number.isFinite(liq[side+"Contracts"]) ? [title+" (контракты)",liq[side+"Contracts"]]
+      : [title+(liq.quoteUnit?" ("+liq.quoteUnit+")":""),liq[side+"Quote"]];
     const measures=[
       ["Дельта недавних сделок в котировке",c.flow?.deltaQuote],["Спред L2, б.п.",c.depth?.spreadBps],
       ["Дисбаланс L2, %",c.depth?.imbalance==null?null:c.depth.imbalance*100],
-      ["Фандинг, %",c.derivatives?.fundingPercent],["Открытый интерес, базовый актив",c.derivatives?.openInterestBase],
-      ["Открытый интерес, единицы биржи",c.derivatives?.openInterestNative],["Корреляция с BTC",c.btc?.correlation],["Относительная сила к BTC, п.п.",c.btc?.relativeStrengthPct],
+      ["Фандинг, %",oi.fundingPercent],["Открытый интерес ("+(oi.openInterestUnit||"базовый актив")+")",oi.openInterestBase],
+      ["Открытый интерес ("+(oi.openInterestNativeUnit==="contracts"?"контракты":"единицы биржи")+")",oi.openInterestNative],
+      ["Открытый интерес ("+(oi.openInterestQuoteUnit||"денежный номинал")+")",oi.openInterestQuote],
+      ...(liq.interval?[liquidations("long","Ликвидации лонгов · "+liq.interval),liquidations("short","Ликвидации шортов · "+liq.interval)]:[]),
+      ["Корреляция с BTC",c.btc?.correlation],["Относительная сила к BTC, п.п.",c.btc?.relativeStrengthPct],
       ["Реализованная волатильность, % на свечу",c.volatility?.realizedPct],
       ["Объём к обычному, ×",scores.relativeVolume]
     ].filter(([,n])=>Number.isFinite(n)).map(([k,v])=>row([esc(k),num(v,5)]));
@@ -263,7 +268,7 @@ export async function mount() {
     const sources=list(d.sources);
     if(!sources.length)return "";
     const sourceStatus={ok:"Есть данные",stale:"Устарели",insufficient:"Недостаточно данных",
-      unobserved:"Наблюдений нет",unavailable:"Недоступно",not_applicable:"Не относится к этому рынку"};
+      unobserved:"Нет источника наблюдений",partial:"Частичные данные",unavailable:"Недоступно",not_applicable:"Не относится к этому рынку"};
     return table(["Источник","Покрытие","Время / причина"],sources.map(s=>row([
       esc(s?.label??s?.source??s?.name??s?.venue??s?.id??(typeof s==="string"?s:null)),
       esc(sourceStatus[s?.status]??s?.status),
@@ -278,6 +283,13 @@ export async function mount() {
     const tf=chartFrame(a,currentStyle);
     $("tpStatus").textContent=statusText(planStatus)+" · "+labels(d.market,pair)+" · "+styleText(currentStyle)+" · "+date(a.asOf);
     const notes=[...reasons(a.reasons),...reasons(a.warnings),...reasons(d.warnings),...reasons(d.tracking?.reason)].slice(0,12);
+    const checks=list(a.diagnostics).filter(x=>x?.label&&x?.reason);
+    const checkStatus={setup:"Подходит",watch:"Ждём подтверждения","no-setup":"Условия не выполнены","no-data":"Не хватает данных"};
+    const checksPanel=checks.length?"<details class='tool-panel'"+(scenarios.length?"":" open")+
+      "><summary>Что проверил планировщик · "+checks.length+"</summary>"+
+      table(["Стратегия","Результат","Почему"],checks.map(x=>row([
+        esc(x.label),esc(checkStatus[x.status]??statusText(x.status)),esc(x.reason)
+      ])))+"</details>":"";
     const basicZones=list(a.zones).slice(0,5);
     const basicZonePanel=basicZones.length ? "<section class='tool-panel'><h3>Ближайшие зоны</h3>"+table(
       ["Зона","Границы","Свечи","Статус"],
@@ -287,7 +299,7 @@ export async function mount() {
       (scenarios.length?"<p>Это варианты «если → то». Пока условие не выполнено, это не вход в сделку.</p>":
       "<p>"+esc(planStatus==="no-data"?"Нет проверенных данных для построения сценария.":"На выбранных условиях сигнала нет. Не нужно открывать сделку только ради сделки.")+"</p>")+
       textList(notes)+renderLinks(pair,tf)+(scenarios.length||basicZones.length?'<div class="tool-toolbar">'+chartLink(pair,a)+"</div>":"")+
-      '</section>'+scenarios.map((s,i)=>renderScenario(s,i,pair,a,pro)).join("")+
+      '</section>'+scenarios.map((s,i)=>renderScenario(s,i,pair,a,pro)).join("")+checksPanel+
       (pro?renderTechnical(d,pair):basicZonePanel+
         "<details class='tool-panel'><summary>Источники и доступность данных</summary>"+renderSources(d)+"</details>");
   }
@@ -301,7 +313,7 @@ export async function mount() {
     loading=true;out.replaceChildren();result=null;updateControls();
     $("tpStatus").textContent="Проверяем свечи и условия выбранной пары…";
     const params=new URLSearchParams({...queryBase(),mode:view});
-    const urlParams=new URLSearchParams(params);urlParams.delete("mode");
+    const urlParams=new URLSearchParams(params);if(view==="free")urlParams.delete("mode");
     history.replaceState(null,"","/trade-planner?"+urlParams);
     try{
       const d=await api("/api/lab/trade-planner?"+params);
@@ -328,7 +340,6 @@ export async function mount() {
       params.minQuality=$("tpScanQuality").value;
       params.minVolume=$("tpScanVolume").value;
     }
-    if(kind==="backtest"){params.feePct=$("tpFee").value;params.slippagePct=$("tpSlippage").value;}
     return new URLSearchParams(params);
   }
   async function loadPro(kind){
@@ -352,7 +363,7 @@ export async function mount() {
 
   function renderTracker(d){
     const rows=list(d.rows);
-    proOut.innerHTML="<h3>Журнал наблюдения</h3>"+table(["Рынок","Сценарий","Состояние","Проверен","Основание"],rows.map(r=>row([
+    proOut.innerHTML="<h3>Журнал наблюдения</h3>"+(!rows.length?"<p>В этой сессии ещё нет сценариев, принятых на наблюдение.</p>":"")+table(["Рынок","Сценарий","Состояние","Проверен","Основание"],rows.map(r=>row([
       esc(labels(r.market,r.market)),esc(sideText(r.scenario?.direction??r.scenario?.side)+" · "+typeText(r.scenario?.strategy??r.scenario?.type??r.scenario?.kind)),
       esc(statusText(r.status))+(r.verifiedStatus&&r.verifiedStatus!==r.status?"<br>Последний проверенный: "+esc(statusText(r.verifiedStatus)):""),
       esc(date(r.checkedAt??r.lastCandle)),esc(stringify(r.reason))
@@ -361,19 +372,22 @@ export async function mount() {
   function renderOpportunities(d){
     const rows=list(d.rows);
     const checked=d.checked??d.checkedCount??null, universe=d.universe??d.candidates??null;
-    proOut.innerHTML="<h3>Подходящие сценарии</h3>"+(checked!==null?"<p>Проверено рынков: "+esc(checked)+" из "+esc(universe)+".</p>":"")+
-      textList(d.warning??d.warnings)+table(["Рынок","Сценарий","Цель / риск",""],rows.map(r=>{
+    proOut.innerHTML="<h3>Подходящие сценарии</h3>"+(checked!==null?"<p>Данных хватило по "+esc(d.available??checked)+
+      " из "+esc(checked)+" проверенных рынков. Всего в каталоге: "+esc(universe)+".</p>":"")+
+      textList(d.warning??d.warnings)+(rows.length?table(["Рынок","Сценарий","Область входа","Стоп / первая цель","Цель / риск",""],rows.map(r=>{
         const market=r.market||{}, pair=MPNav.pair(market.venue,market.product);
         const s=r.scenario||{};
         return row([esc(labels(market,pair)),esc(sideText(s.direction??s.side)+" · "+typeText(s.strategy??s.type??s.kind)),
-          esc(num(s.rr??s.riskReward,2)),pair?action("/trade-planner",pair,"Проверить пару",{style:style.value,minRR:rr.value}):"—"]);
-      }))+"<p class='tool-note'>Это ограниченная выборка, не рейтинг всего рынка. Отсутствие результата не означает отсутствие движения.</p>";
+          esc(level([s.entryLow,s.entryHigh])),esc(num(s.stop)+" / "+level(s.targets?.[0])),
+          esc(num(s.rr??s.riskReward,2)),pair?action("/trade-planner",pair,"Проверить пару",{style:style.value,minRR:rr.value,mode:"pro",auto:"1"}):"—"]);
+      })):"")+"<p class='tool-note'>Это ограниченная выборка, не рейтинг всего рынка. Отсутствие результата не означает отсутствие движения.</p>";
   }
   function renderBacktest(d){
-    const c=d.coverage||{}, costs=d.costs||{};
+    const c=d.coverage||{};
     proOut.innerHTML="<h3>Историческая проверка</h3>"+
+      "<p>"+esc(d.status==="ok"?"Есть завершённые модельные сделки":statusText(d.status))+".</p>"+
       "<p class='tool-note'>Период: "+esc(date(c.from))+" – "+esc(date(c.to))+" · проверено свечей: "+esc(c.evaluatedBars)+". "+
-      "Комиссия / проскальзывание за сторону: "+num(costs.feePct,5)+"% / "+num(costs.slippagePct,5)+"%.</p>"+
+      "Результат до торговых расходов.</p>"+
       table(["Сценарий","Завершено","Пропуски / незакрыто","Плюс / минус","Profit factor","Средний R","Просадка R","Цель"],list(d.strategies).map(r=>row([
         esc(typeText(r.id)),esc(r.completed),esc((r.skipped??"—")+" / "+(r.unclosed??"—")),esc((r.wins??"—")+" / "+(r.losses??"—")),
         num(r.profitFactor,3),num(r.expectancyR,3),num(r.maxDrawdownR,3),

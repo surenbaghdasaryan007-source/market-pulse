@@ -97,7 +97,7 @@ async function route(req,url,readBody) {
     return {data:await bounded("opportunities:"+JSON.stringify(filter),45000,()=>require("./exchanges/trade-planner-opportunities").scan(filter))};
   }
   if(pathname===prefix+"/backtest") {
-    const feePct=numeric(q,"feePct",0.1,0,5),slippagePct=numeric(q,"slippagePct",0.05,0,5);
+    const feePct=numeric(q,"feePct",0,0,5),slippagePct=numeric(q,"slippagePct",0,0,5);
     const data=await bounded("backtest:"+JSON.stringify([core,feePct,slippagePct]),60000,async()=>{
       const input=await require("./exchanges/trade-planner-data").load({...core,advanced:false});
       return runBacktest({frames:input.frames,market:input.market,...core,feePct,slippagePct,now:Date.now()});

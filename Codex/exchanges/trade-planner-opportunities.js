@@ -91,7 +91,9 @@ function createScanner({getUniverse=refresh,getInput=load,evaluate=analyze,now=D
         if(remaining<200)break;
         const index=cursor++, item=choice.selected[index];
         try {
-          const data=await deadline(()=>getInput({venue,product:item.market.raw,style,advanced:false}),Math.min(timeout,remaining));
+          const timeBudget=Math.min(timeout,remaining);
+          const data=await deadline(()=>getInput({venue,product:item.market.raw,style,advanced:false,
+            background:true,backgroundWaitMs:Math.max(0,Math.min(3200,timeBudget-250))}),timeBudget);
           if(data?.market?.venue!==venue || data.market.product!==item.market.raw)
             throw Error("Биржа не подтвердила точный инструмент.");
           // Scanner is intentionally candle-only, unlike the richer exact analysis view.

@@ -125,7 +125,7 @@ function finalize(stat) {
 function run({frames,market,style="intraday",now,minRR,feePct,slippagePct}={}, {
   analyze=(input)=>require("./trade-planner-engine").analyze(input),
 }={}) {
-  const costs={feePct:number(feePct,.1,10,"feePct"),slippagePct:number(slippagePct,.05,10,"slippagePct")};
+  const costs={feePct:number(feePct,0,10,"feePct"),slippagePct:number(slippagePct,0,10,"slippagePct")};
   const timeframe=BASE[style];
   if(!Object.hasOwn(BASE,style) || !Number.isFinite(now) || now<=0)throw Object.assign(Error("Неверный стиль или время отчёта"),{status:400});
   const all=observations(frames,Math.floor(now/1000));
@@ -149,7 +149,7 @@ function run({frames,market,style="intraday",now,minRR,feePct,slippagePct}={}, {
       endIndices[tf]=end;
       frames[tf]=bars.slice(0,end);
     }
-    const output=analyze({frames,market,style,now:at*1000,minRR,context:null,advanced:false});
+    const output=analyze({frames,market,style,now:at*1000,minRR,context:null,advanced:false,historical:true});
     for(const raw of output?.scenarios||[]){
       if(!raw?.strategy)continue;
       if(!eligible(raw)){excluded.add(raw.strategy);continue;}
