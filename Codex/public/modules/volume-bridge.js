@@ -8,7 +8,7 @@ const markets=[
   ...["binance","bybit","bingx","okx","gate","mexc","bitget"].flatMap(v=>[v+":spot",v+":perp"]),
   "kraken:spot","hyperliquid:perp",
 ];
-const defaults={source:"binance:spot",target:"bingx:perp"};
+const defaults={source:"binance:spot",target:"bingx:spot"};
 const marketLabel = k => venues[k?.split(":")[0]] ? venues[k.split(":")[0]]+" · "+(k.endsWith(":perp")?"Futures":"Spot") : "—";
 const clock = t => t ? new Date(t).toLocaleTimeString() : "—";
 const percent = v => v==null ? "—" : (v>0?"+":"")+fmt(v,3)+"%";
@@ -17,6 +17,13 @@ const options=Object.keys(venues).map(venue=>'<optgroup label="'+venues[venue]+'
 const exactLink=(path,m,label) => m?.raw
   ? '<a href="'+path+'?'+esc(new URLSearchParams({venue:m.key,product:m.raw,timeframe:"1m"}))+'">'+esc(label)+'</a>'
   : "";
+const signalLabel = {
+  pending:"Ждём закрытия минуты", unavailable:"Нет сопоставимого замера", "price-only-data":"Есть цена, объём не проверить",
+  "both-up":"Рост и всплеск на обеих", "price-following":"Цена растёт без локального всплеска",
+  quiet:"Без локального всплеска, цена почти не изменилась", diverging:"Без локального всплеска, цена снижается",
+  mixed:"Есть движение, первенство неясно",
+};
+const signalId = r => r.source.key+">"+r.target.key+"/"+r.base+"@"+r.flow?.time;
 const quoteVol=v=>v?.volume==null?"Объём недоступен":fmt(v.volume,2)+" "+esc(v.unit || "");
 const reactionText = (r,time) => {
   if(r?.status==="ok") {
@@ -40,12 +47,12 @@ export function mount() {
     payload=null,generation=0,timer,inputTimer,marketTimer,outcome=null,outcomeGeneration=0,outcomeTimer,
     popup=false,first=true,seen=new Set();
 
-  content.innerHTML='<section class="tool-panel"><p>Выбери, где искать всплеск исполненных сделок и где смотреть реакцию на него.</p>'
-    +'<div class="tool-toolbar" id="vbMarkets"><label>Где всплеск <select id="vbSource">'+options+'</select></label>'
-    +'<label>Где смотреть реакцию <select id="vbTarget">'+options+'</select></label><button type="button" id="vbSwap">Поменять местами</button></div>'
+  content.innerHTML='<section class="tool-panel"><p>Выбери два рынка. Сканер ищет всплески в обе стороны и показывает, где виден рост с объёмом, а где есть только реакция цены.</p>'
+    +'<div class="tool-toolbar" id="vbMarkets"><label>Биржа 1 <select id="vbSource">'+options+'</select></label>'
+    +'<label>Биржа 2 <select id="vbTarget">'+options+'</select></label><button type="button" id="vbSwap">Поменять местами</button></div>'
     +'<form class="tool-toolbar" id="vbSearchForm"><label>Монета или пара <input id="vbSearch" type="search" maxlength="24" placeholder="Например, ZEC" autocomplete="off"></label><button>Найти</button></form>'
     +'<div class="tool-toolbar" id="vbMatches" hidden></div>'
-    +'<div class="tool-toolbar"><label>Показать <select id="vbFilter"><option value="all">Все отслеживаемые</option><option value="spikes">Только всплески</option><option value="history">Журнал · до 30 минут</option></select></label>'
+    +'<div class="tool-toolbar"><label>Показать <select id="vbFilter"><option value="spikes">Рост со всплеском</option><option value="all">Волатильные пары в работе</option><option value="history">Журнал · до 30 минут</option></select></label>'
     +'<label><input id="vbPopup" type="checkbox"> Оповещать в этой вкладке</label>'
     +'<button type="button" id="vbClear" hidden>Снять наблюдение</button><a href="/pro">Как пользоваться</a></div>'
     +'<p id="vbAlert" class="tool-status" role="alert" hidden></p><p id="vbStatus" class="tool-status" role="status"></p><div id="vbRows"></div></section>'
@@ -53,10 +60,10 @@ export function mount() {
     +'<p id="vbOutcomeStatus" class="tool-status" role="status"></p><div id="vbOutcomeRows"></div>'
     +'<p class="tool-note">Изменение цены, не результат сделки. Комиссии и проскальзывание здесь не учитываются.</p>'
     +'<div class="tool-toolbar"><button id="vbOutcomeRefresh" type="button">Обновить разбор</button><button id="vbOutcomeClose" type="button">Закрыть разбор</button></div></section>'
-    +'<details class="tool-panel"><summary>Что сравнивается</summary>'
-    +'<p>Слева фактический объём исполненных сделок источника. «К обычному» сравнивает его с медианой предыдущих 20 полных минут в тех же единицах. Если биржа не передаёт сторону агрессора, показываем прочерк.</p>'
-    +'<p>Для всплеска справа показана та же закрытая минута другой биржи. Если справа указано отдельное время, это другая, последняя закрытая минута. «Нет данных» не значит, что сделок не было. Это не данные о неисполненных заявках и не прогноз, что вторая биржа догонит первую.</p>'
-    +'<p>Сопоставление проводится по базовому тикеру в текущих каталогах, котировки указаны рядом с парами. Если котировки разные, суммы не сравниваются напрямую: на каждом рынке свой объём и своя норма. Журнал живёт в памяти до 30 минут и не собирается круглосуточно.</p></details>';
+    +'<details class="tool-panel"><summary>Что значат эти цифры</summary>'
+    +'<p>В список попадают активные пары с достаточным оборотом на обоих рынках. Приоритет у сильных движений относительно BTC и большого суточного диапазона. BTC, ETH, XRP, DOGE и TRX не попадают в автоматический список, но доступны через поиск. Сканер проверяет минутные свечи и объём сделок для части каталога, не все пары одновременно.</p>'
+    +'<p>Рост со всплеском: цена за минуту выросла не меньше чем на 0,8%, объём минимум в 3 раза выше медианы предыдущих 20 минут и от 25 000 в котировке, иногда приблизительно по обороту в монетах. Если биржа сообщает, кто инициировал сделку, показываем долю агрессивных покупок. Вторая биржа сравнивается за ту же закрытую минуту.</p>'
+    +'<p>Это публичные исполнения, не переводы USDT и не личные ордера. Кто торговал, зачем и держит ли позицию, определить нельзя. Если всплеск на обеих биржах в одну минуту, кто начал первым, не видно. Нет данных ≠ нет сделок. Пары сопоставляются по тикеру; абсолютные объёмы в разных котировках не складываются. Журнал доступен до 30 минут, пока данные есть в памяти сервера.</p></details>';
 
   const $=id=>document.getElementById(id);
   $("vbSource").value=source;$("vbTarget").value=target;
@@ -73,7 +80,7 @@ export function mount() {
     const previous=outcome;
     outcome=null;++outcomeGeneration;clearTimeout(outcomeTimer);$("vbOutcome").hidden=true;
     if(restoreFocus&&previous)
-      [...content.querySelectorAll("[data-vb-analyze]")].find(b=>b.dataset.vbAnalyze===previous.base&&b.dataset.minute===previous.minute)?.focus();
+      [...content.querySelectorAll("[data-vb-analyze]")].find(b=>b.getClientRects().length&&b.dataset.vbAnalyze===previous.base&&b.dataset.minute===previous.minute&&b.dataset.source===previous.source)?.focus();
   }
   function render() {
     const d=payload;
@@ -86,8 +93,8 @@ export function mount() {
     const ready=d.rows.filter(r=>r.flow&&!r.stale&&!r.error).length;
     const availability=d.status==="busy"?"Свободных слотов пока нет, повторяем · ":
       d.status==="unavailable"?"Данные выбранной связки недоступны · ":"";
-    $("vbStatus").textContent = availability+"Совместимых пар: "+d.coverage+" · Сканируем: "+d.scanning
-      +" · Свежих замеров: "+ready+watch+(d.errors.length?" · "+d.errors.join(" · "):"");
+    $("vbStatus").textContent = availability+"Общих пар: "+d.coverage+" · Подходят по волатильности и обороту: "+d.eligible
+      +" · Проверяем по минутам: "+d.scanning+" (свежих: "+ready+")"+watch+(d.errors.length?" · "+d.errors.join(" · "):"");
     const box=$("vbMatches"), value=$("vbSearch").value.trim();
     box.hidden=!value||value.toUpperCase()===focus;
     box.replaceChildren();
@@ -98,40 +105,54 @@ export function mount() {
       b.type="button";b.dataset.vbWatch=p.base;b.textContent="Наблюдать "+p.base;
       box.append(b);
     }
-    const logged=new Set(d.history.map(r=>r.base+"@"+r.flow.time));
-    const records=filter==="history"?d.history:filter==="spikes"?d.rows.filter(r=>r.flow?.spike&&!r.stale&&!r.error):d.rows;
+    const logged=new Set(d.history.map(signalId));
+    const records=filter==="history"?d.history:filter==="spikes"?d.rows.filter(r=>r.event||r.base===focus):d.rows;
     const items=filter==="history"?records:[...records].sort((a,b)=>Number(b.base===focus)-Number(a.base===focus));
-    const sourceName=marketLabel(source),targetName=marketLabel(target);
-    $("vbRows").innerHTML=items.length?table(
-      ["Пара","Минута / замер",sourceName+" · объём","К обычному","Покупки агрессора","Δ "+sourceName,targetName+" · реакция"],
-      items.map(r=>{
-        const f=r.flow,live=(!r.stale||!!r.firstSeen)&&!r.error,canAnalyze=f&&logged.has(r.base+"@"+f.time);
-        const label=f?(f.forming?(r.firstSeen?"замер до закрытия":"незакрытая"):"закрыта"):"";
-        const measured=r.firstSeen?"замечено "+clock(r.firstSeen):r.checkedAt?"замер "+clock(r.checkedAt):"";
-        const sourcePair=r.source?r.base+"/"+r.source.quote:r.base;
-        const targetPair=r.target?r.base+"/"+r.target.quote:r.base;
-        return row([
-          '<button type="button" data-vb-watch="'+esc(r.base)+'">'+esc(r.base)+'</button><br>'
-            +[exactLink("/charts",r.source,"График источника · "+sourcePair),exactLink("/charts",r.target,"График цели · "+targetPair)].filter(Boolean).join(" · ")
-            +"<br>"+[exactLink("/orderflow",r.source,"Лента источника"),exactLink("/trade-check",r.target,"Проверить сделку")].filter(Boolean).join(" · ")
-            +(canAnalyze?'<br><button type="button" data-vb-analyze="'+esc(r.base)+'" data-minute="'+esc(f.time)+'">Разбор всплеска</button>':""),
-          live&&f?esc(clock(f.time)+" · "+label+" · "+measured):esc(r.error||(r.stale?"Данные устарели":"Ждём замера")),
-          live&&f?quoteVol(f):"—",
-          live&&f?.ratio!=null?(f.spike?"<strong>Всплеск · "+fmt(f.ratio)+"×</strong>":fmt(f.ratio)+"×"):"—",
-          live&&f?.buyShare!=null?fmt(f.buyShare,1)+"% · "+({buy:"покупки",sell:"продажи",mixed:"смешано"}[f.pressure]||""):"—",
-          live?percent(f?.change):"—",
-          live?reactionText(r.reaction,f?.time):"—",
-        ]);
-      }),
-    ): '<p class="tool-note">'+(filter==="history"?"В журнале этого направления пока нет всплесков.":filter==="spikes"?"Сейчас среди отслеживаемых пар нет свежих всплесков выше порога.":"Ждём первые замеры с выбранных бирж.")+'</p>';
+    const rows=items.map(r=>{
+      const f=r.flow, hist=filter==="history", live=(hist||!r.stale)&&!r.error, event=r.event&&live;
+      const canAnalyze=f&&logged.has(signalId(r));
+      const sourceName=marketLabel(r.source.key),targetName=marketLabel(r.target.key);
+      const status=signalLabel[r.compare];
+      const chartA=r.chartPair?.source??r.source,chartB=r.chartPair?.target??r.target;
+      const day=r.day?.ranges?.map((x,i)=>x==null?"":marketLabel((i?chartB:chartA).key)+" "+fmt(x,1)+"%").filter(Boolean).join(" · ");
+      const watched=!(live&&f);
+      const second=r.reaction?.status==="ok"?reactionText(r.reaction,f?.time):r.peerError?"Данные биржи недоступны":reactionText(r.reaction,f?.time);
+      const activeHeadline = r.simultaneous||r.compare==="both-up" ? "Всплеск на обеих биржах" : "Всплеск на "+sourceName;
+      return [
+        '<button type="button" data-vb-watch="'+esc(r.base)+'">'+esc(r.base)+'</button><br>'
+          +[exactLink("/charts",chartA,marketLabel(chartA.key)+" · "+r.base+"/"+chartA.quote),
+            exactLink("/charts",chartB,marketLabel(chartB.key)+" · "+r.base+"/"+chartB.quote)].filter(Boolean).join(" / ")
+          +(day?'<br>Диапазон 24ч: '+esc(day):""),
+        event?"<strong>"+esc(activeHeadline)+"</strong><br>"+percent(f.change)+" · "+fmt(f.ratio,1)+"× объёма · "+quoteVol(f)
+          +(f.buyShare==null?"":"<br>Агрессивные покупки: "+fmt(f.buyShare,1)+"%")
+          +"<br>"+exactLink("/liquidity",r.source,"Лента сделок · "+sourceName)
+          :watched?esc(r.error||(r.stale?"Ждём свежие данные":"Ждём минутные данные")):
+          esc(sourceName)+"<br>"+percent(f.change)+" · "+quoteVol(f)
+          +(r.otherFlow?.time===f.time?"<br>"+esc(targetName)+" · "+percent(r.otherFlow.change)+" · "+quoteVol(r.otherFlow):""),
+        event?"<strong>"+esc(targetName)+"</strong><br>"+esc(status||"Реакция уточняется")+"<br>"+second
+          +"<br>"+exactLink("/liquidity",r.target,"Лента сделок · "+targetName)
+          :watched&&r.peerError?esc(targetName)+": данные недоступны":"Пока нет роста со всплеском",
+        live&&f?esc(clock(f.time)+(f.forming?" · минута ещё идёт":" · закрытая минута"))
+          +(canAnalyze?'<br><button type="button" data-vb-analyze="'+esc(r.base)+'" data-minute="'+esc(f.time)
+            +'" data-source="'+esc(r.source.key)+'" data-target="'+esc(r.target.key)+'">Разбор</button>':""):"—",
+      ];
+    });
+    const headings=["Монета","Где всплеск","Что на второй бирже","Время"];
+    const markup=rows.length?'<div class="vb-table">'+table(headings,rows.map(row))+'</div>'
+      +'<div class="vb-cards">'+rows.map(c=>'<article class="vb-card">'+c.map((v,i)=>i===0?
+        '<div>'+v+'</div>':'<div><small>'+headings[i]+'</small><br>'+v+'</div>').join("")+'</article>').join("")+'</div>':"";
+    $("vbRows").innerHTML=items.length?markup:
+      '<p class="tool-note">'+(filter==="history"?"В журнале пока нет всплесков.":
+        !d.scanning?"Пока нет пар, прошедших автоматический отбор, или данных недостаточно. Можно найти любую общую пару вручную.":
+        filter==="spikes"?"Среди проверенных пар сейчас нет роста со всплеском. Чтобы посмотреть, что проверяет сканер, выбери «Волатильные пары в работе».":"Ждём первые замеры с выбранных бирж.")+'</p>';
     if(popup&&!first) {
-      const latest=d.history.find(r=>!seen.has(r.base+"@"+r.flow.time)&&Date.now()-r.firstSeen<45000);
+      const latest=d.history.find(r=>!seen.has(signalId(r))&&Date.now()-r.firstSeen<45000);
       if(latest) {
         $("vbAlert").hidden=false;
-        $("vbAlert").textContent="Всплеск: "+latest.base+" на "+sourceName+", "+fmt(latest.flow.ratio)+"×.";
+        $("vbAlert").textContent="Всплеск: "+latest.base+" на "+marketLabel(latest.source.key)+", "+fmt(latest.flow.ratio)+"×.";
       }
     }
-    first=false;seen=new Set(d.history.map(r=>r.base+"@"+r.flow.time));
+    first=false;seen=new Set(d.history.map(signalId));
   }
 
   async function refreshOutcome() {
@@ -178,7 +199,7 @@ export function mount() {
       return;
     }
     try {
-      const d=await api("/api/lab/volume-bridge?"+new URLSearchParams({source,target,watch:focus,q:$("vbSearch").value}));
+      const d=await api("/api/lab/volume-bridge?"+new URLSearchParams({source,target,both:"1",watch:focus,q:$("vbSearch").value}));
       if(seq!==generation)return;
       payload=d;render();
     } catch(e) {
@@ -199,7 +220,17 @@ export function mount() {
   $("vbSource").onchange=()=>changeVenues($("vbSource").value,target);
   $("vbTarget").onchange=()=>changeVenues(source,$("vbTarget").value);
   $("vbSwap").onclick=()=>changeVenues(target,source);
-  $("vbSearchForm").onsubmit=e=>{e.preventDefault();refresh();};
+  function watch(base) {
+    focus=base;$("vbSearch").value=base;store.set("volume-bridge-watch",base);
+    if(filter==="history")$("vbFilter").value=filter="all";
+    linkState();refresh();
+  }
+  $("vbSearchForm").onsubmit=e=>{
+    e.preventDefault();
+    const key=$("vbSearch").value.trim().toUpperCase().replace(/[\s/_-]+/g,"");
+    const exact=key&&payload?.matches.find(p=>[p.base,p.source.raw,p.target.raw].some(x=>x.replace(/[\s/_-]+/g,"")===key));
+    if(exact)watch(exact.base);else refresh();
+  };
   $("vbSearch").oninput=()=>{clearTimeout(inputTimer);inputTimer=setTimeout(refresh,275);};
   $("vbClear").onclick=()=>{focus="";$("vbSearch").value="";store.set("volume-bridge-watch","");linkState();refresh();};
   $("vbFilter").onchange=()=>{filter=$("vbFilter").value;linkState();render();};
@@ -209,17 +240,15 @@ export function mount() {
   content.addEventListener("click",e=>{
     const details=e.target.closest("[data-vb-analyze]");
     if(details) {
-      outcome={base:details.dataset.vbAnalyze,minute:details.dataset.minute,source,target};
-      $("vbOutcomeTitle").textContent="Разбор всплеска · "+outcome.base+" · "+marketLabel(target);
+      outcome={base:details.dataset.vbAnalyze,minute:details.dataset.minute,source:details.dataset.source,target:details.dataset.target,both:"1"};
+      $("vbOutcomeTitle").textContent="Разбор всплеска · "+outcome.base+" · "+marketLabel(outcome.target);
       $("vbOutcomeStatus").textContent="Загрузка…";
       $("vbOutcomeRows").replaceChildren();
       $("vbOutcome").hidden=false;$("vbOutcomeTitle").focus();refreshOutcome();return;
     }
     const b=e.target.closest("[data-vb-watch]");
     if(!b)return;
-    focus=b.dataset.vbWatch;$("vbSearch").value=focus;store.set("volume-bridge-watch",focus);
-    if(filter!=="all")$("vbFilter").value=filter="all";
-    linkState();refresh();
+    watch(b.dataset.vbWatch);
   });
   document.addEventListener("visibilitychange",()=>{refresh();refreshOutcome();});
   addEventListener("pagehide",()=>{++generation;++outcomeGeneration;clearTimeout(timer);clearTimeout(inputTimer);clearTimeout(marketTimer);clearTimeout(outcomeTimer);},{once:true});

@@ -112,3 +112,59 @@ test("quiet forming window reports prior closed target minute and target errors 
   assert.match(blocked.reaction.error,/^bingx:perp: HTTP 403$/);
   assert.equal(blocked.error,null);
 });
+
+test("two-way view flags a BingX burst when Binance stays quiet and opens the reverse journal event",async()=>{
+  let now=t+minute+5000;
+  const markets=map(market("BTC"),market("ZEC"),market("TRX"));
+  const refresh=async()=>({markets:{rows:markets},quotes:{at:now,rows:new Map([
+    ["BTCUSDT",{rangePct:1,volume:999_000_000}],["TRXUSDT",{rangePct:50,volume:999_000_000}],
+    ["ZECUSDT",{rangePct:12,volume:1_000_000,spreadBps:5}],
+  ])}});
+  const scanner=createBridge({adapter:{SUPPORTED_KEYS:new Set([source,target]),bars:async(key)=>key===target
+    ? sample(t,{close:102,taker:30_000})
+    : sample(t,{close:100.1,multiple:1})},now:()=>now,auto:false,refresh});
+  const query=q({both:"1"});
+  assert.equal((await scanner.view(query)).scanning,1);
+  await new Promise(setImmediate);
+  now+=600;await scanner.tick();
+  const v=await scanner.view(query);
+  assert.equal(v.coverage,3);assert.equal(v.eligible,1);
+  const [r]=v.rows;
+  assert.equal(r.base,"ZEC");assert.equal(r.source.key,target);assert.equal(r.target.key,source);
+  assert.equal(r.event,true);assert.equal(r.compare,"quiet");assert.equal(r.reaction.ratio,1);
+  assert.equal(v.history.length,1);
+  const journal=scanner.outcome(q({source:target,target:source,both:"1",base:"ZEC",minute:t}));
+  assert.equal(journal.signal.source,target);
+  assert.equal(journal.markets.target.symbol,"ZECUSDT");
+  assert.equal((await scanner.view(q({both:"1",q:"BTCUSDT",watch:"BTC"}))).matches[0].base,"BTC");
+});
+
+test("classifies reaction from the same candle only; missing or sell-side data does not imply an origin",()=>{
+  const {comparison,rising}=require("../exchanges/cross-volume");
+  const flow={time:t,spike:true,change:1};
+  assert.equal(rising({...flow,pressure:"sell"}),false);
+  assert.equal(rising({...flow,change:0.79}),false);
+  assert.equal(comparison(flow,{status:"pending"}),"pending");
+  assert.equal(comparison(flow,{status:"ok",time:t-minute,ratio:0.6,change:0}),"unavailable");
+  assert.equal(comparison(flow,{status:"ok",time:t,ratio:null,change:0}),"price-only-data");
+  assert.equal(comparison(flow,{status:"ok",time:t,ratio:0.6,change:0.3}),"price-following");
+  assert.equal(comparison(flow,{status:"ok",time:t,ratio:3.2,change:1.2,spike:true}),"both-up");
+});
+
+test("ranks fast altcoins rather than volume leaders, and doesn't assume liquidity or narrow spreads",()=>{
+  const {rank}=require("../exchanges/cross-volume");
+  const alt=market("HYPE"), slow=market("SLOW"), btc=market("BTC"), doge=market("DOGE"),
+    wide=market("WIDE"), dust=market("DUST"), missing=market("VOID"), fast=market("FAST");
+  const markets=map(alt,slow,btc,doge,wide,dust,missing,fast);
+  const matched=matchMarkets(source,markets,target,markets);
+  const m=(a,rangePct,volume,spreadBps=5,price=100)=>[a.raw,{rangePct,volume,spreadBps,price}];
+  const snapshot={at:t+minute,rows:new Map([m(alt,8,1e6),m(slow,3,1e9),m(btc,3,1e9),m(doge,45,1e9),
+    m(wide,50,1e6,50),m(dust,50,1e4),m(missing,25,1e6),m(fast,4,1e6,5,104)])};
+  const targetQuotes={...snapshot,rows:new Map(snapshot.rows)};
+  targetQuotes.rows.delete(missing.raw);
+  const oldPrices=new Map([alt,slow,btc,doge,wide,dust,missing,fast].map(a=>[a.raw,100]));
+  const latest=rank(matched,snapshot,targetQuotes,{at:[t,t],prices:[oldPrices,oldPrices]},t+minute);
+  assert.deepEqual(latest.selected,["FAST","HYPE"]);
+  assert.equal(latest.priced,8);assert.equal(latest.eligible,2);
+  assert.equal(latest.day.get(missing.base).rank,null);
+});
