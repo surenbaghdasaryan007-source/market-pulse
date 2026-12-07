@@ -202,3 +202,16 @@ test("recipient limit agrees with monitor; capacity checked at link issuance and
  assert.equal(a.recipients().length,80);
  assert.equal(a.status("delayed").connected,true);
 });
+
+test("bot setup normalizes harmless clipboard wrappers and reports only safe field diagnostics",async()=>{
+ const calls=[];
+ const a=createPlannerTelegram({env:{...TG,MP_PLANNER_TELEGRAM_TOKEN:'  "bot'+TG.MP_PLANNER_TELEGRAM_TOKEN+'"\n',
+  MP_PLANNER_TELEGRAM_BOT:" @"+TG.MP_PLANNER_TELEGRAM_BOT+"  "},telegram:fake(calls)});
+ assert.equal(await a.ensureWebhook(OP),true);
+ const bad="secret_ending_without_bot_id_should_not_be_repeated";
+ const b=createPlannerTelegram({env:{...TG,MP_PLANNER_TELEGRAM_TOKEN:bad},telegram:fake([])});
+ const status=b.status("alex");
+ assert.equal(status.ready,false);
+ assert.match(status.reason,/MP_PLANNER_TELEGRAM_TOKEN/);
+ assert.doesNotMatch(JSON.stringify(status),new RegExp(bad));
+});
