@@ -328,7 +328,7 @@ const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; char
   '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
 routes['/charts'] = 'charts.html';
-for(const route of ['algo-radar','volume-bridge','pro','trade-check','trade-scenarios','unlocks','netflow','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
+for(const route of ['algo-radar','volume-bridge','pro','trade-check','trade-scenarios','trade-planner','unlocks','netflow','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
@@ -383,6 +383,17 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+    if (p === '/api/lab/trade-planner' || p.startsWith('/api/lab/trade-planner/')) {
+      try {
+        const {data,cookie}=await require('./planner-http').route(req,url,readBody);
+        if(cookie)return send(req,res,200,JSON.stringify(data),{
+          'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Set-Cookie':cookie,
+        });
+        return sendJSON(req,res,200,data);
+      } catch(error) {
+        return sendJSON(req,res,error.status||503,{error:error.status?error.message:'Не удалось получить данные для планировщика.',status:'unavailable'});
+      }
+    }
     if (p.startsWith('/api/lab/')) {
       if ((p === '/api/lab/telegram' && req.method !== 'POST') || (p !== '/api/lab/telegram' && req.method !== 'GET'))
         return sendJSON(req, res, 405, {error:'Метод не поддерживается'});

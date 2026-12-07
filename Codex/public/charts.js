@@ -1,4 +1,119 @@
 (function () {
+  const plannerFrames = {
+    "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1H": 3600,
+    "4H": 14400, "12H": 43200, "1D": 86400, "1W": 604800,
+  };
+  const plannerStorageKey = "mp-planner-chart";
+  const validObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+  const validPrice = (value) => Number.isFinite(value) && value > 0 && value <= 1e15;
+  const validEpoch = (value, end) => Number.isSafeInteger(value) && value >= 1262304000 && value <= end;
+  const knownFrame = (value) => typeof value === "string" && Object.hasOwn(plannerFrames, value);
+
+  // sessionStorage is context for drawing, not a source of data or instructions.
+  function readPlannerSnapshot(raw, context, now = Date.now()) {
+    if (typeof raw !== "string" || raw.length > 131072 || !knownFrame(context.timeframe)) return null;
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return null; }
+    const {market, analysis} = validObject(parsed) ? parsed : {};
+    if (!validObject(market) || !validObject(analysis) ||
+        market.venue !== context.venue || market.product !== context.product ||
+        !/^(binance|bybit|bingx|okx|gate|mexc|bitget|kraken|hyperliquid):(spot|perp)$/.test(market.venue) ||
+        typeof market.product !== "string" || !market.product || market.product.length > 100 ||
+        !["setup", "no-setup"].includes(analysis.status) ||
+        !Number.isSafeInteger(analysis.asOf) || analysis.asOf < now - 86400000 ||
+        analysis.asOf > now + 300000 ||
+        !Array.isArray(analysis.frames) || analysis.frames.length > 12 ||
+        !Array.isArray(analysis.zones) || analysis.zones.length > 36 ||
+        !Array.isArray(analysis.scenarios) || analysis.scenarios.length > 4)
+      return null;
+    const asOfSec = Math.floor(analysis.asOf / 1000);
+    const frame = analysis.frames.find((item) =>
+      validObject(item) && item.timeframe === context.timeframe &&
+      validEpoch(item.latest, asOfSec - plannerFrames[context.timeframe]));
+    if (!frame) return null;
+    const zones = analysis.zones.filter((z) =>
+      validObject(z) && knownFrame(z.timeframe) && validEpoch(z.time, asOfSec) &&
+      validEpoch(z.originTime ?? z.time, z.time) &&
+      validPrice(z.low) && validPrice(z.high) && z.high >= z.low &&
+      ["active", "filled", "swept"].includes(z.status) &&
+      typeof z.type === "string" && /^[a-z0-9][a-z0-9 ()/_+-]{0,47}$/i.test(z.type) &&
+      ["bull", "bear", "neutral"].includes(z.direction)
+    ).map((z) => ({
+      type: z.type, high: z.high, low: z.low, timeframe: z.timeframe,
+      time: z.time, originTime: z.originTime ?? z.time, direction: z.direction, status: z.status,
+      reason: typeof z.reason === "string" ? z.reason.slice(0, 180) : "",
+      priority: Number.isFinite(z.priority) ? z.priority : 0,
+      fillPct: Number.isFinite(z.fillPct) ? Math.max(0, Math.min(100, z.fillPct)) : 0,
+    }));
+    const plans = analysis.status !== "setup" ? [] : analysis.scenarios.flatMap((p, index) => {
+      if (!validObject(p) || p.timeframe !== context.timeframe ||
+          p.status !== "awaiting-confirmation" || !["long", "short"].includes(p.direction) ||
+          !validEpoch(p.createdAt, asOfSec) || p.createdAt !== frame.latest + plannerFrames[p.timeframe] ||
+          !validEpoch(p.expiresAt, p.createdAt + plannerFrames[p.timeframe] * 3) ||
+          p.expiresAt <= p.createdAt || !validPrice(p.entryLow) || !validPrice(p.entryHigh) ||
+          p.entryHigh < p.entryLow || !validPrice(p.stop) ||
+          !Array.isArray(p.targets) || !p.targets.length || p.targets.length > 4 ||
+          !p.targets.every(validPrice)) return [];
+      if (p.direction === "long"
+        ? p.stop >= p.entryLow || p.targets.some((t) => t <= p.entryHigh)
+        : p.stop <= p.entryHigh || p.targets.some((t) => t >= p.entryLow)) return [];
+      return [{
+        index, direction: p.direction, createdAt: p.createdAt, expiresAt: p.expiresAt,
+        entryLow: p.entryLow, entryHigh: p.entryHigh, stop: p.stop, targets: [...p.targets],
+      }];
+    });
+    return {timeframe: context.timeframe, asOf: analysis.asOf, latest: frame.latest, zones, plans};
+  }
+
+  const plannerColors = {
+    "План · вход": "#A78BFA",
+    "План · стоп": "#FB7185",
+    "План · цель 1": "#2DD4BF",
+    "План · цель 2": "#2DD4BF",
+    "План · цель 3": "#2DD4BF",
+    "План · цель 4": "#2DD4BF",
+  };
+  function plannerOverlay(snapshot, plan, bars, showZones, showPlan) {
+    if (!snapshot || !bars.length) return {events: [], range: null};
+    const anchor = bars.findLastIndex((bar) => bar.time <= snapshot.latest);
+    if (anchor < 0 || bars[anchor].time !== snapshot.latest) return {events: [], range: null};
+    const end = bars[anchor].time;
+    const start = bars[Math.max(0, anchor - 52)].time;
+    const events = [];
+    if (showZones) {
+      const ranked = snapshot.zones.filter((z) =>
+        z.time + plannerFrames[z.timeframe] <= snapshot.asOf / 1000 &&
+        z.originTime <= end && (z.timeframe === snapshot.timeframe || z.time <= end));
+      ranked.sort((a, b) => b.priority - a.priority || b.time - a.time);
+      for (const z of ranked.slice(0, 6))
+        events.push({
+          ...z, type: "POI · " + z.type, originTime: Math.max(start, z.originTime),
+          endTime: end, status: z.status,
+          lifecycle: z.status === "filled" ? "Снимок · заполнена"
+            : z.status === "swept" ? "Снимок · снята" : "Снимок анализа",
+        });
+    }
+    if (showPlan && plan) {
+      const level = (type, low, high, reason) => ({
+        type, low, high, originTime: start, endTime: end, time: end,
+        direction: plan.direction === "long" ? "bull" : "bear", status: "active",
+        lifecycle: "Снимок; не сигнал для сделки", reason,
+      });
+      events.push(
+        level("План · вход", plan.entryLow, plan.entryHigh, "Справочная зона входа. Требуется подтверждение."),
+        level("План · стоп", plan.stop, plan.stop, "Уровень отмены сценария из снимка."),
+        ...plan.targets.map((target, i) => level("План · цель " + (i + 1), target, target, "Условная цель из сценария.")),
+      );
+    }
+    const from = bars[Math.max(0, anchor - 64)].time,
+      to = bars[Math.min(bars.length - 1, anchor + 5)].time;
+    return {events, range: from < to ? {from, to} : null};
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {readPlannerSnapshot, plannerOverlay};
+    return;
+  }
   const $ = (s) => document.querySelector(s),
     allowedTF = ["1m", "5m", "15m", "30m", "1H", "4H", "12H", "1D", "1W"];
   let saved = {};
@@ -46,6 +161,94 @@
       input.onchange=()=>{if(input.checked)hiddenTypes.delete(name);else hiddenTypes.add(name);localStorage.setItem("mp-algo-hidden",JSON.stringify([...hiddenTypes]));smcCacheKey="";drawStructures();};
     }
     $("#pulseTools").append(panel);
+  }
+  const plannerRequested = query.get("planner") === "1";
+  const plannerTF = query.get("timeframe");
+  let plannerSnapshot = null;
+  if (plannerRequested && catalog && state.timeframe === plannerTF) {
+    try {
+      plannerSnapshot = readPlannerSnapshot(sessionStorage.getItem(plannerStorageKey),
+        {venue, product, timeframe: plannerTF});
+    } catch {}
+  }
+  const planIndex = query.get("planIndex");
+  const requestedPlan = /^\d{1,2}$/.test(planIndex ?? "")
+    ? plannerSnapshot?.plans.find((p) => p.index === Number(planIndex))
+    : null;
+  let plannerSelected = requestedPlan ?? plannerSnapshot?.plans[0] ?? null;
+  let plannerFocusPending = !!requestedPlan;
+  let plannerShowZones = true, plannerShowPlan = true, plannerHasAnchor = false;
+  let plannerPanel, plannerNotice;
+  const plannerMatches = () => plannerSnapshot && state.engine === "pulse" && state.timeframe === plannerTF;
+  function updatePlannerStatus() {
+    if (!plannerPanel) return;
+    const parts = [];
+    if (!plannerSnapshot) parts.push("Снимок разметки недоступен. Откройте график из анализа в той же вкладке.");
+    else if (!plannerMatches()) parts.push("Снимок доступен для " + plannerTF + " на Market Pulse Chart.");
+    else {
+      parts.push("Снимок от " + new Date(plannerSnapshot.asOf).toLocaleString("ru-RU") + ". Уровни справочные, не сигналы на прошедших свечах.");
+      if (!plannerHasAnchor) parts.push("Разметка появится, если в графике доступна свеча из снимка.");
+      if (plannerSelected) parts.push(Date.now() >= plannerSelected.expiresAt * 1000
+        ? "Срок сценария в снимке истёк."
+        : "Сценарий условный; график не проверяет подтверждение.");
+      else parts.push("Нет сохранённого сценария для этого таймфрейма.");
+    }
+    const statusText = parts.join(" ");
+    if (plannerNotice.textContent !== statusText) plannerNotice.textContent = statusText;
+  }
+  if (plannerRequested) {
+    plannerPanel = document.createElement("details");
+    plannerPanel.open = true;
+    plannerPanel.id = "chartPlanner";
+    plannerPanel.innerHTML = '<summary>Торговый план · снимок</summary><div class="tool-toolbar"></div><p class="tool-note" role="status"></p>';
+    const tools = plannerPanel.querySelector(".tool-toolbar");
+    plannerNotice = plannerPanel.querySelector("p");
+    if (plannerSnapshot) {
+      const update = () => { smcCacheKey = ""; drawStructures(); updatePlannerStatus(); };
+      const addToggle = (name, setter) => {
+        const label = document.createElement("label"), box = document.createElement("input");
+        box.type = "checkbox"; box.checked = true;
+        box.onchange = () => { setter(box.checked); update(); };
+        label.append(box, " " + name);
+        tools.append(label);
+      };
+      if (plannerSnapshot.zones.length) addToggle("Зоны интереса", (v) => { plannerShowZones = v; });
+      if (plannerSnapshot.plans.length) {
+        addToggle("Вход, стоп и цели", (v) => { plannerShowPlan = v; });
+        const label = document.createElement("label"), selector = document.createElement("select");
+        label.append("Сценарий ", selector);
+        for (const plan of plannerSnapshot.plans)
+          selector.add(new Option((plan.index + 1) + " · " + (plan.direction === "long" ? "Лонг" : "Шорт"), String(plan.index)));
+        selector.value = String(plannerSelected.index);
+        selector.onchange = () => {
+          plannerSelected = plannerSnapshot.plans.find((p) => p.index === Number(selector.value));
+          plannerFocusPending = true;
+          update();
+        };
+        tools.append(label);
+      }
+    }
+    const clear = document.createElement("button");
+    clear.type = "button"; clear.textContent = "Убрать снимок";
+    clear.onclick = () => {
+      const current = new URL(location.href);
+      current.searchParams.delete("planner"); current.searchParams.delete("planIndex");
+      history.replaceState(history.state, "", current);
+      // Remove only the stored snapshot bound to this chart; a mismatched
+      // link must not discard a snapshot from another pair or timeframe.
+      if (plannerSnapshot) {
+        try {
+          if (readPlannerSnapshot(sessionStorage.getItem(plannerStorageKey), {venue, product, timeframe: plannerTF})?.asOf === plannerSnapshot.asOf)
+            sessionStorage.removeItem(plannerStorageKey);
+        } catch {}
+      }
+      plannerSnapshot = null; plannerSelected = null; plannerFocusPending = false;
+      plannerPanel.remove(); plannerPanel = null;
+      smcCacheKey = ""; drawStructures();
+    };
+    tools.append(clear);
+    $("#pulseTools").append(plannerPanel);
+    updatePlannerStatus();
   }
   let structureEnabled = [];
   try {
@@ -248,7 +451,21 @@
         direction:e.side==="buy"?"bull":"bear",status:e.status==="ACTIVE"?"active":"inactive",lifecycle:e.status,algo:true,prints:e.prints,
         reason:e.exchange+" · "+e.marketType+" · "+e.volume.toFixed(2)+" "+e.quote+" · "+new Date(e.last).toLocaleString()+" · "+e.reason});
     }
-    engine.setStructures(events.sort((a, b) => a.time - b.time));
+    events.sort((a, b) => a.time - b.time);
+    if (plannerMatches()) {
+      const overlay = plannerOverlay(plannerSnapshot, plannerSelected, engine.candles,
+        plannerShowZones, plannerShowPlan);
+      plannerHasAnchor = !!overlay.range;
+      if (plannerFocusPending && overlay.range) {
+        engine.syncRange(overlay.range);
+        plannerFocusPending = false;
+      }
+      updatePlannerStatus();
+      // Keep the planner levels inside the renderer's 40-mark cap even
+      // when regular SMC, Algo Radar and session overlays are all enabled.
+      events.push(...overlay.events);
+    }
+    engine.setStructures(events);
   };
   structureDetails.onchange = () => {
     structureEnabled = [
@@ -261,7 +478,7 @@
     smcCacheKey = "";
     engine?.structureStyle({
       opacity: +$("#smcOpacity").value,
-      colors: { "Order Block": $("#smcColor").value },
+      colors: { ...plannerColors, "Order Block": $("#smcColor").value },
     });
     localStorage.setItem(
       "mp-smc-display",
@@ -355,6 +572,7 @@
       ? "Сессионный VWAP доступен на внутридневных таймфреймах"
       : "VWAP · сброс в 00:00 UTC";
     $("#pulseTools").hidden = state.engine !== "pulse";
+    updatePlannerStatus();
     $("#chartFit").hidden = state.engine !== "pulse";
     $("#chartMethod").textContent = catalog ? venue+" · "+product+" · REST OHLCV · UTC" :
       state.engine === "pulse"
@@ -448,6 +666,7 @@
   async function mount() {
     const token = ++generation;
     smcCacheKey = "";
+    plannerHasAnchor = false;
     olderRows = [];
     liveRows = [];
     htfEvents = [];
@@ -523,7 +742,7 @@
       engine.magnet($("#drawingMagnet").checked);
       engine.structureStyle({
         opacity: +$("#smcOpacity").value,
-        colors: { "Order Block": $("#smcColor").value },
+        colors: { ...plannerColors, "Order Block": $("#smcColor").value },
       });
       engine.onClick((point) => {
         if (!riskPick) return;
