@@ -551,18 +551,3 @@
   left: 0;
   z-index: 1;
 }
-
-/* Volume bridge keeps the same terminal palette but fits the two venues on phones. */
-#vbRows .vb-table td { white-space: normal; font-family: inherit; vertical-align: top; }
-#vbRows .vb-cards { display: none; }
-#vbMarkets label { min-width: 0; }
-@media (max-width: 700px) {
-  #vbRows .vb-table { display: none; }
-  #vbRows .vb-cards { display: grid; gap: 10px; }
-  #vbRows .vb-card {
-    display: grid; gap: 8px; padding: 12px; border: 1px solid #242433;
-    border-radius: 10px; font-size: 13px; overflow-wrap: anywhere;
-  }
-  #vbRows .vb-card small { color: #9898ad; }
-  #vbMarkets select { max-width: 100%; }
-}
