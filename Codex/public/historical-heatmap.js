@@ -14,7 +14,7 @@
   panel.className = "card liquidity-history restored-history";
   panel.id = "historicalHeatmap";
   panel.innerHTML =
-    '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. «Сейчас» хранит наблюдения в памяти. Вкладка «История 6ч» показывает отдельный фоновый архив для поддерживаемых пар. Пропуски связи остаются пустыми. Линия — mid price стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
+    '<h2>Historical Liquidity Heatmap</h2><div class="tool-toolbar"><label>Мин. стоимость уровня <input id="heatMin" type="number" min="0" value="0"></label><label>Интенсивность <input id="heatIntensity" type="range" min="0.2" max="3" step="0.1" value="1"></label><label>Видимых снимков <input id="heatWindow" type="range" min="10" max="900" value="120"></label><label>Сдвиг назад <input id="heatOffset" type="range" min="0" max="900" value="0"></label><button id="heatLive">К последним</button></div><p id="heatStatus" class="tool-status">OFFLINE · ожидание стакана</p><canvas id="historyCanvas" class="heatmap-canvas" aria-label="История реальных снимков стакана и mid price"></canvas><p id="heatEvents" class="tool-note"></p><p class="tool-note">Реальные L2-снимки раз в 2 секунды, до 30 уровней с каждой стороны и 900 снимков в RAM сервера. «Сейчас» хранит наблюдения в памяти. Вкладка «История 6ч» показывает сохранённые и временные снимки для поддерживаемых пар. Временные снимки могут исчезнуть после сна сервера. Пустые интервалы не дорисовываются. Белые точки в архиве и линия в «Сейчас» — середина стакана, не цена сделки. Изменения видимого объёма могут означать снятие, исполнение, изменение или выход за глубину; причина неизвестна.</p>';
   const choose=document.createElement("button");
   choose.type="button";choose.className="btn ghost";choose.dataset.marketPicker="";
   if (!exact) choose.dataset.marketVenue="kraken:spot";
@@ -22,7 +22,7 @@
   if(exact){
     panel.querySelector("h2").textContent="Historical Liquidity Heatmap · "+exact.product;
     panel.querySelector(".tool-note:last-child").textContent=
-      "Реальные снимки стакана выбранной биржи, до 15 уровней на сторону. Сбор начинается при просмотре, примерно один снимок за 10–15 секунд. До 180 снимков и одного часа в памяти сервера; после перезапуска история начинается заново. Пустые интервалы не заполняются. Линия показывает середину стакана, не цену сделки.";
+      "«Сейчас»: до 15 уровней на сторону, сбор при просмотре, до часа в памяти сервера. «История 6ч»: сохранённые снимки и временное дополнение для поддерживаемых пар. Пропуски остаются пустыми, середина стакана не означает цену сделки.";
     parent.querySelector(".catalog-depth")?.after(panel);
   } else if (parent.matches(".content")) parent.append(panel);
   else (parent.querySelector(".liq-main > .card") || parent).after(panel);
@@ -35,9 +35,28 @@
   const field = (id) => panel.querySelector("#" + id);
   const modes=document.createElement("div");
   modes.className="tool-toolbar";
-  modes.innerHTML='<button id="heatArchive" class="btn ghost" type="button" aria-pressed="false">История 6ч</button><button id="heatNow" class="btn ghost" type="button" aria-pressed="true">Сейчас</button><span id="heatArchiveInfo" class="tool-note" role="status"></span>';
+  modes.innerHTML='<button id="heatArchive" class="btn ghost" type="button" aria-pressed="false">История 6ч</button><button id="heatNow" class="btn ghost" type="button" aria-pressed="true">Сейчас</button><button id="heatArchiveCsv" class="btn ghost" type="button" hidden>CSV архива</button><span id="heatArchiveInfo" class="tool-note" role="status"></span>';
   panel.querySelector("#heatStatus").before(modes);
-  const archiveBtn=field("heatArchive"), liveBtn=field("heatNow"), archiveInfo=field("heatArchiveInfo");
+  const archiveBtn=field("heatArchive"), liveBtn=field("heatNow"), archiveInfo=field("heatArchiveInfo"),csv=field("heatArchiveCsv");
+  const viewportCount={live:Number(field("heatWindow").value),archive:240};
+  field("heatWindow").max=exact?180:240;
+  function elapsed(ms) {
+    if(!Number.isFinite(ms)||ms<0)return "—";
+    const min=Math.floor(ms/60000);
+    return min<1?"< 1 мин":min<60?min+" мин":Math.floor(min/60)+" ч "+min%60+" мин";
+  }
+  function summarize(d) {
+    const c=d.coverage, src=d.sources, time=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+    if(!c||!src)return "Архив: "+d.rows.length+" снимков · "+time(d.rows[0].time)+"–"+time(d.rows.at(-1).time)+". Пропуски не заполняются.";
+    const chunks=[
+      "Снимки: "+src.github.count+" сохранено + "+src.runtime.count+" временно",
+      c.binsWithObservation+"/"+c.totalBins+" интервалов по 10 мин со снимком",
+      "последний в "+time(c.latestAt)+" ("+elapsed(c.latestAgeMs)+" назад)",
+      "макс. пропуск "+elapsed(c.maxGapMs),
+    ];
+    if(src.github.status==="stale"||src.github.status==="unavailable")chunks.push("архив GitHub сейчас недоступен");
+    return chunks.join(" · ")+".";
+  }
   let previous=null, mode="live", preferred=null, archiveGeneration=0, archiveTimer=0, drawFrame=0, resumeArchive=null;
   function scheduleDraw() {
     if (drawFrame || document.hidden) return;
@@ -54,8 +73,16 @@
   }
   function activate(value) {
     if(value==="archive"&&!previous?.rows.length)return;
-    if(mode!==value) field("heatOffset").value=0;
+    if(mode!==value) {
+      const range=field("heatWindow");
+      viewportCount[mode]=Number(range.value);
+      range.max=value==="archive"?240:exact?180:240;
+      range.value=viewportCount[value];
+      field("heatOffset").value=0;
+    }
     mode=value;
+    csv.hidden=mode!=="archive";
+    csv.disabled=!previous?.rows.length;
     archiveBtn.setAttribute("aria-pressed",String(mode==="archive"));
     liveBtn.setAttribute("aria-pressed",String(mode==="live"));
     field("heatStatus").hidden=mode==="archive";
@@ -65,6 +92,25 @@
   }
   archiveBtn.onclick=()=>{preferred="archive";activate("archive");};
   liveBtn.onclick=()=>{preferred="live";activate("live");};
+  csv.onclick=()=>{
+    if(mode!=="archive"||!previous?.rows.length)return;
+    const out=["timestamp_utc,source,side,price,base_size,mid"];
+    for(const row of previous.rows) {
+      if(!Number.isFinite(row.time)||!Number.isFinite(row.mid))continue;
+      const t=new Date(row.time);
+      if(!Number.isFinite(t.getTime()))continue;
+      const origin=row.source==="github"?"github":row.source==="runtime"?"runtime":"unknown";
+      for(const side of ["bids","asks"])for(const level of row[side]||[]) {
+        if(Number.isFinite(level.price)&&Number.isFinite(level.size))
+          out.push([t.toISOString(),origin,side,level.price,level.size,row.mid].join(","));
+      }
+    }
+    const link=document.createElement("a"), object=URL.createObjectURL(new Blob([out.join("\n")+"\n"],{type:"text/csv;charset=utf-8"}));
+    link.href=object;
+    link.download="market-pulse-depth-"+new Date().toISOString().slice(0,10)+".csv";
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(object),1000);
+  };
   function loadArchive(params) {
     clearTimeout(archiveTimer);
     const key=++archiveGeneration;
@@ -72,6 +118,7 @@
     preferred=null;
     archiveBtn.disabled=true;
     activate("live");
+    viewportCount.archive=240;
     archiveInfo.textContent="Проверяем архив…";
     let busy=false;
     async function refresh() {
@@ -82,11 +129,12 @@
         if(!r.ok)throw Error("archive");
         const d=await r.json();
         if(key!==archiveGeneration)return;
+        if(!Array.isArray(d.rows))throw Error("archive");
         previous=d;
         archiveBtn.disabled=!d.rows.length;
         if(d.rows.length){
-          const time=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
-          archiveInfo.textContent="Архив: "+d.rows.length+" снимков · "+time(d.rows[0].time)+"–"+time(d.rows.at(-1).time)+". Пропуски не заполняются.";
+          const summary=summarize(d);
+          if(archiveInfo.textContent!==summary)archiveInfo.textContent=summary;
           if(preferred!=="live")activate("archive");
         }else{
           activate("live");
@@ -96,7 +144,7 @@
         if(d.status==="not_collected"){resumeArchive=null;return;}
       }catch{
         if(key!==archiveGeneration)return;
-        archiveInfo.textContent="Архив временно недоступен.";
+        archiveInfo.textContent=previous?.rows.length ? "Не удалось обновить архив. Показаны последние полученные снимки." : "Архив временно недоступен.";
       }finally{busy=false;}
       if(key===archiveGeneration)archiveTimer=setTimeout(refresh,120000);
     }
@@ -119,7 +167,8 @@
         .getPropertyValue("--text")
         .trim(),
     };
-    const all=visibleRows(), frequency=mode==="archive" ? previous.intervalMs : liveStep;
+    const archiveMode=mode==="archive";
+    const all=visibleRows(), frequency=archiveMode ? previous.intervalMs : liveStep;
     const n = Math.min(240,+field("heatWindow").value),
       offset = +field("heatOffset").value,
       visible = all.slice(Math.max(0,all.length-offset-n),all.length-offset);
@@ -135,9 +184,9 @@
     const min = +field("heatMin").value,
       max = Math.max(...levels.map((x) => x.price * x.size)),
       intensity = +field("heatIntensity").value;
-    const archiveStart=Date.now()-6*3600000;
-    const start=mode==="archive" ? Math.min(archiveStart,visible[0].time) : visible[0].time;
-    const span=mode==="archive" ? Math.max(6*3600000,visible.at(-1).time-start) : Math.max(frequency,visible.at(-1).time-start);
+    const archiveEnd=previous?.coverage?.to??Date.now(), archiveStart=archiveEnd-(previous?.horizonMs??6*3600000);
+    const start=archiveMode ? archiveStart : visible[0].time;
+    const span=archiveMode ? archiveEnd-archiveStart : Math.max(frequency,visible.at(-1).time-start);
     const x = (t) =>
         50 +
         ((t-start)/span) *
@@ -159,31 +208,32 @@
           g.fillRect(
             x(s.time),
             y(l.price),
-            Math.min(
-              18,
-              ((width - 125) * frequency) /
-                span +
-                1,
-            ),
+            archiveMode ? 2 : Math.min(18,((width - 125) * frequency) / span + 1),
             3,
           );
         }
     }
-    g.strokeStyle = palette.strong;
-    g.lineWidth = 1.5;
-    g.beginPath();
-    let prev = null;
-    for (const s of visible) {
-      if (!prev || s.time - prev.time > frequency * (mode==="archive" ? 1.8 : exact ? 2 : 3)) g.moveTo(x(s.time), y(s.mid));
-      else g.lineTo(x(s.time), y(s.mid));
-      prev = s;
+    if(archiveMode) {
+      // One point per observed timestamp; do not visually fill an empty period.
+      g.fillStyle=palette.strong;
+      for(const s of visible) g.fillRect(x(s.time)-1,y(s.mid)-1,3,3);
+    } else {
+      g.strokeStyle = palette.strong;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      let prev = null;
+      for (const s of visible) {
+        if (!prev || s.time - prev.time > frequency * (exact ? 2 : 3)) g.moveTo(x(s.time), y(s.mid));
+        else g.lineTo(x(s.time), y(s.mid));
+        prev = s;
+      }
+      g.stroke();
     }
-    g.stroke();
     g.fillStyle = palette.text;
     g.font = "10px monospace";
     g.fillText(new Date(start).toLocaleTimeString(), 45, height - 8);
     g.fillText(
-      new Date(visible.at(-1).time).toLocaleTimeString(),
+      new Date(archiveMode?archiveEnd:visible.at(-1).time).toLocaleTimeString(),
       width - 145,
       height - 8,
     );

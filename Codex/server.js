@@ -2,6 +2,8 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const gzip = require('node:util').promisify(zlib.gzip);
 const {createMarketCache} = require('./market-snapshot-cache');
+const {createStaticAssetCache,matchesTag}=require('./static-asset-cache');
+const staticAssets=createStaticAssetCache();
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { liquidity } = require('./liquidity');
@@ -370,9 +372,20 @@ async function serveStatic(req, res, pathname) {
   const type = types[path.extname(file).toLowerCase()];
   if (!type) return false;
   try {
-    const content = await fs.readFile(file);
-    const immutable = /^(vendor|logos|fonts)[\\/]/.test(relative);
-    await send(req, res, 200, content, { 'Content-Type':type, 'Cache-Control': immutable ? 'public, max-age=86400' : 'no-cache' });
+    const entry=await staticAssets.read(file);
+    const immutable=/^(vendor|logos|fonts)[\\/]/.test(relative);
+    const headers={...baseHeaders,'Cache-Control':immutable?'public, max-age=86400':'no-cache',
+      'ETag':entry.etag,'Vary':'Accept-Encoding'};
+    if(matchesTag(req.headers['if-none-match'],entry.etag)){
+      res.writeHead(304,headers);res.end();return true;
+    }
+    const {content,coding}=await staticAssets.encode(entry,type,acceptsGzip(req.headers['accept-encoding']));
+    if(res.destroyed)return true;
+    headers['Content-Type']=type;
+    headers['Content-Length']=content.length;
+    if(coding)headers['Content-Encoding']=coding;
+    res.writeHead(200,headers);
+    res.end(req.method==='HEAD'?undefined:content);
     return true;
   } catch (error) {
     if (error.code === 'ENOENT' || error.code === 'EISDIR') return false;
@@ -434,7 +447,7 @@ const server = http.createServer(async (req, res) => {
           data=await (p.endsWith('volume-bridge') ? bridge.view(args) : bridge.outcome(args));
         }
         else if (p === '/api/lab/algo-search') data=await require('./exchanges/algo-pair-search').searchPairs(url.searchParams.get('venue'),url.searchParams.get('q'));
-        else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
+        else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot',url.searchParams);
         else if (p === '/api/lab/derivative-history') data=await require('./exchanges/derivative-history').derivativeHistory(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('kind'));
         else if (p === '/api/lab/instrument') data=await require('./exchanges/instrument').instrument(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/catalog-liquidations') {
@@ -569,6 +582,11 @@ if (require.main === module) {
   });
   server.listen(PORT, () => {
     console.log(`Market Pulse: http://localhost:${PORT}`);
+    try {
+      const {startArchiveSampler,stopArchiveSampler}=require('./exchanges/depth-archive');
+      startArchiveSampler();
+      server.once('close',stopArchiveSampler);
+    } catch {console.error('Liquidity archive sampler unavailable.');}
     if(!process.env.MP_PLANNER_PRO_SECRET || !process.env.MP_PLANNER_TELEGRAM_TOKEN)return;
     try {
       const telegram=require('./planner-telegram');

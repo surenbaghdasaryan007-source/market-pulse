@@ -444,9 +444,13 @@ function renderBrief(items) {
     return `<a class="brief-item" href="${escapeHTML(item.url)}" target="_blank" rel="noopener noreferrer"><span class="brief-meta"><span class="tag" translate="no">${escapeHTML(item.source)}</span><time>${escapeHTML(time)}</time></span><strong title="${escapeHTML(item.originalTitle || '')}">${escapeHTML(item.title)}</strong></a>`;
   }).join('') || '<p class="brief-empty">Новости временно недоступны. Откройте полный раздел или зайдите позже.</p>';
 }
+let newsBriefLoading=false;
 async function refreshBrief() {
+  if(newsBriefLoading)return;
+  newsBriefLoading=true;
+  $('#newsBriefStatus').textContent='Загружаем новости…';
   try {
-    const response = await fetch('/api/news', {cache:'no-store'});
+    const response = await fetch('/api/news', {cache:'no-store',signal:AbortSignal.timeout(16000)});
     if (!response.ok) throw new Error('Ошибка сервера');
     const data = await response.json();
     if (!Array.isArray(data.items)) throw new Error('Некорректный ответ');
@@ -462,7 +466,7 @@ async function refreshBrief() {
   } catch {
     renderBrief([]);
     $('#newsBriefStatus').textContent = 'Не удалось загрузить ленту';
-  }
+  } finally { newsBriefLoading=false; }
 }
 const impactRu = {High:'Высокая', Medium:'Средняя', Low:'Низкая'};
 function renderCalendarBrief(items) {
@@ -479,8 +483,9 @@ let calendarBriefLoading = false;
 async function refreshCalendarBrief() {
   if (calendarBriefLoading) return;
   calendarBriefLoading = true;
+  $('#calendarBriefStatus').textContent='Загружаем события…';
   try {
-    const response = await fetch('/api/calendar', {cache:'no-store'});
+    const response = await fetch('/api/calendar', {cache:'no-store',signal:AbortSignal.timeout(16000)});
     if (!response.ok) throw new Error('Календарь недоступен');
     const data = await response.json();
     if (!Array.isArray(data.items)) throw new Error('Некорректный ответ');
@@ -583,16 +588,23 @@ function describeRefresh() { $('#refreshDescription').textContent = Number(refre
 describeRefresh();
 refreshRate.addEventListener('change', () => { describeRefresh(); try { localStorage.setItem('mp-refresh-rate', refreshRate.value); } catch {} });
 const canFetch = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
+const nearOverview=new Set();
+function updateNearbyOverview(at=Date.now()) {
+  if(!canFetch())return;
+  const interval=Number(refreshRate.value);
+  if(nearOverview.has("derivatives") && (!derivativesState.lastAttempt ||
+      (interval>0 && at-derivativesState.lastAttempt>=interval)))refreshDerivatives();
+  if(nearOverview.has("brief") && (!lastBriefRefresh || at-lastBriefRefresh>=300000))refreshBriefs();
+}
 function marketTick() {
-  const interval = Number(refreshRate.value);
-  if (!canFetch() || !interval) return;
-  if (Date.now() - lastMarketAttempt >= interval) refresh();
-  if (Date.now() - derivativesState.lastAttempt >= interval) refreshDerivatives();
+  if (!canFetch()) return;
+  const interval = Number(refreshRate.value),at=Date.now();
+  if (interval && at-lastMarketAttempt>=interval)refresh();
+  updateNearbyOverview(at);
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') return;
   marketTick();
-  if (Date.now() - lastBriefRefresh >= 300000) refreshBriefs();
 });
 window.addEventListener('online', () => { marketTick(); $('.status').classList.remove('offline'); });
 window.addEventListener('offline', () => { $('#statusText').textContent = 'Нет сети'; $('.status').classList.add('offline'); });
@@ -625,10 +637,24 @@ if ('IntersectionObserver' in window) {
   }, {rootMargin:'400px'});
   chartObserver.observe($('#chartSection'));
 } else openChart();
-// Initial quotes get a head start on lower-priority overview widgets.
+// Quotes are the first request. Lower panels load on approach and do
+// not poll offscreen, even with the main page left open.
 const initialQuotes=refresh();
-Promise.race([initialQuotes,new Promise(resolve=>setTimeout(resolve,1200))]).then(()=>{
-  if(canFetch()){refreshDerivatives();refreshBriefs();}
-});
-setInterval(marketTick, 5000);
-setInterval(() => { if (canFetch()) refreshBriefs(); }, 300000);
+if("IntersectionObserver" in window) {
+  const panels=new Map([
+    [$('#derivativesSection'),"derivatives"],
+    [$('#calendarBrief').parentElement.parentElement,"brief"],
+  ]);
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      const group=panels.get(entry.target);
+      if(entry.isIntersecting)nearOverview.add(group);else nearOverview.delete(group);
+    }
+    updateNearbyOverview();
+  },{rootMargin:"170px"});
+  for(const panel of panels.keys())observer.observe(panel);
+} else {
+  nearOverview.add("derivatives");nearOverview.add("brief");
+  Promise.race([initialQuotes,new Promise(resolve=>setTimeout(resolve,1200))]).then(()=>updateNearbyOverview());
+}
+setInterval(marketTick,5000);
