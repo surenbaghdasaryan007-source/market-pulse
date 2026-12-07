@@ -10,8 +10,8 @@
         ["pro", "Market Pulse Pro", "/pro"],
         ["charts", "Графики", "/charts"],
         ["multichart", "Multichart", "/multichart"],
-        ["workspace", "Workspace", "/workspace"],
-        ["watchlists", "Smart Watchlist", "/watchlists"],
+        ["workspace", "Рабочее пространство", "/workspace"],
+        ["watchlists", "Watchlist", "/watchlists"],
         ["favorites", "Избранное", "/?favorites=1"],
       ],
     ],
@@ -27,9 +27,9 @@
         ["arbitrage", "Арбитраж", "/arbitrage"],
         ...[
           ["correlation", "Корреляции"],
-          ["strength", "Relative Strength"],
+          ["strength", "Относительная сила активов"],
           ["sessions", "Сессии"],
-          ["funding", "Funding Heatmap"],
+          ["funding", "Деривативы · Funding"],
           ["open-interest", "Open Interest"],
           ["volatility", "Волатильность"],
           ["multi-timeframe", "Multi-Timeframe"],
@@ -42,7 +42,6 @@
         ["liquidity", "Liquidity Heatmap", "/liquidity"],
         ["liquidations", "Liquidation Monitor", "/liquidations"],
         ["orderflow", "Order Flow", "/orderflow"],
-        ["netflow", "CEX Netflow · BTC", "/netflow"],
         ["whales", "Whale Tracker", "/whales"],
       ],
     ],
@@ -53,9 +52,9 @@
         ["alerts", "Уведомления", "/alerts"],
         ["journal", "Торговый журнал", "/journal"],
         ...[
-          ["risk", "Риск и позиция"],
+          ["risk", "Риск-менеджмент"],
           ["trade-check", "Проверка сделки"],
-          ["replay", "Market Replay"],
+          ["replay", "Тестирование стратегий"],
           ["backtest", "Backtesting"],
           ["paper", "Paper Trading"],
         ].map(([id, label]) => [id, label, "/" + id]),
@@ -72,6 +71,22 @@
       ],
     ],
   ];
+  // Keep existing routes, local storage and calculation modules. Only consolidate navigation.
+  const families = [
+    ["workspace", "multichart"],
+    ["watchlists", "favorites"],
+    ["funding", "open-interest", "derivatives"],
+    ["strength", "correlation"],
+    ["structure", "multi-timeframe"],
+    ["risk", "trade-check"],
+    ["replay", "backtest", "paper"],
+    ["settings", "data-health"],
+  ];
+  const items = groups.flatMap(g => g[1]);
+  const nested = new Set(families.flatMap(f => f.slice(1)));
+  const menuGroups = groups.map(([title, entries]) => [title, entries.filter(([id]) => !nested.has(id))]);
+  const menuItems = menuGroups.flatMap(g => g[1]);
+  const familyFor = id => (families.find(f => f.includes(id)) || []).map(key => items.find(item => item[0] === key)).filter(Boolean);
   const assets = ["BTC", "ETH", "SOL", "XRP", "DOGE"];
   const catalogVenues = ["kraken:spot", "hyperliquid:perp", ...["binance","bybit","bingx","okx","gate","mexc","bitget"].flatMap(x=>[x+":spot", x+":perp"])];
   const exactRoutes = new Set(["/charts","/structure","/multi-timeframe","/sessions","/replay","/backtest","/orderflow","/multichart","/risk","/trade-check","/trade-planner","/algo-radar","/volatility","/radar","/funding","/open-interest","/liquidity","/correlation","/strength","/alerts","/liquidations","/arbitrage","/intelligence","/whales"]);
@@ -89,7 +104,7 @@
   return {
     groups,
     assets, catalogVenues, exactRoutes, perpetualOnly, pair, pairHref,
-    items: groups.flatMap((g) => g[1]),
+    items, menuGroups, menuItems, familyFor,
     context(search) {
       const q = new URLSearchParams(search);
       return {

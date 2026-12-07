@@ -34,8 +34,6 @@
       <a class="nav-item" href="/news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5"/></svg><span>Новости</span></a>
       <span class="side-label">Рынки</span>
       <button class="nav-item" type="button" data-side="Криптовалюты"><span class="dot dot-crypto" aria-hidden="true"></span><span>Криптовалюты</span></button>
-      <button class="nav-item" type="button" data-side="Индексы"><span class="dot dot-index" aria-hidden="true"></span><span>Индексы США</span></button>
-      <button class="nav-item" type="button" data-side="Forex"><span class="dot dot-fx" aria-hidden="true"></span><span>Forex</span></button>
     </nav>
     <div class="side-bottom">
       <button class="search-trigger" type="button" data-open-palette><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Быстрый переход</span><kbd><span data-mod-key>⌘</span>K</kbd></button>
@@ -65,7 +63,7 @@
         <div class="hero-copy">
           <p class="eyebrow"><span id="today"></span></p>
           <h1 id="heroTitle">Пульс рынка</h1>
-          <p class="lede">Крипта, индексы США и валюты на одном экране. <span id="updateTime">Ожидание данных…</span></p>
+          <p class="lede">Криптовалютный рынок на одном экране. <span id="updateTime">Ожидание данных…</span></p>
         </div>
         <div class="breadth-card" aria-label="Настроение рынка">
           <div class="breadth-top"><span>Ширина рынка</span><small>все инструменты</small></div>
@@ -80,7 +78,7 @@
 
       <section class="card screener reveal-scroll" id="screenerSection" aria-labelledby="screenerTitle">
         <div class="card-head">
-          <div><h2 id="screenerTitle">Скринер <span class="count" id="totalCount">0</span></h2><p>На витрине — подборка Kraken, индексы и Forex. Полный криптокаталог — в «Все пары».</p></div>
+          <div><h2 id="screenerTitle">Скринер <span class="count" id="totalCount">0</span></h2><p>На витрине — подборка криптовалют Kraken. Полный криптокаталог — в «Все пары».</p></div>
           <div class="head-meta"><span class="live-dot" aria-hidden="true"></span><button type="button" class="btn ghost" id="marketCatalogToggle" aria-controls="marketCatalogMain" aria-expanded="false">Все пары</button><span id="refreshDescription">Автообновление: 1 мин</span></div>
         </div>
         <div id="marketCatalogMain" hidden></div>
@@ -88,8 +86,6 @@
           <div class="segmented tabs" role="tablist" aria-label="Рынок">
             <button class="tab active" role="tab" type="button" data-category="Все">Все</button>
             <button class="tab" role="tab" type="button" data-category="Криптовалюты">Крипта</button>
-            <button class="tab" role="tab" type="button" data-category="Индексы">Индексы</button>
-            <button class="tab" role="tab" type="button" data-category="Forex">Forex</button>
             <button class="tab" role="tab" type="button" data-category="Избранное">Избранное</button>
           </div>
           <div class="search-wrap">
@@ -171,7 +167,7 @@
 
       <section class="card derivatives reveal-scroll" id="derivativesSection" aria-labelledby="derivTitle">
         <div class="card-head">
-          <div><h2 id="derivTitle">Деривативы · Hyperliquid</h2><p>Бессрочные контракты одного источника, отдельно от спота Kraken. Нажмите на строку, чтобы открыть график.</p></div>
+          <div><h2 id="derivTitle">Деривативы · Hyperliquid</h2><p><a href="/funding">Funding Heatmap</a> · <a href="/open-interest">Open Interest</a></p><p>Бессрочные контракты одного источника, отдельно от спота Kraken. Нажмите на строку, чтобы открыть график.</p></div>
           <span class="pill-status" id="derivativesStatus" role="status">Загрузка…</span>
         </div>
         <div class="screener-tools">
@@ -208,7 +204,7 @@
         </section>
         <section class="card brief reveal-scroll" aria-labelledby="newsTitle">
           <div class="card-head">
-            <div><h2 id="newsTitle">Сейчас в мире</h2><p>Последние материалы CNBC, BBC и WTO</p></div>
+            <div><h2 id="newsTitle">Новости рынка</h2><p>Криптовалюты и важные макроэкономические события</p></div>
             <a class="link-arrow" href="/news">Все новости</a>
           </div>
           <div class="brief-list" id="newsBrief" aria-live="polite"><p class="brief-empty">Новости появятся при прокрутке.</p></div>

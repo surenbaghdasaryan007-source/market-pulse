@@ -185,7 +185,7 @@
   nav.prepend(pinned);
   function renderPins() {
     pinned.replaceChildren(
-      ...model.items
+      ...model.menuItems
         .filter(
           (i) =>
             pins.includes(i[0]) &&
@@ -197,7 +197,7 @@
   }
   renderPins();
   let after = nav.querySelector('a[href="/"]');
-  for (const id of ["charts", "multichart"]) {
+  for (const id of ["charts"]) {
     const item = model.items.find((i) => i[0] === id),
       existing = [...nav.querySelectorAll("a")].find(
         (a) => new URL(a.href).pathname === item[2],
@@ -213,22 +213,22 @@
   const marketLabel = [...nav.querySelectorAll(".side-label")].find(
     (e) => e.textContent === "Рынки",
   );
-  for (const [title, items] of model.groups.slice(1)) {
+  for (const [title, items] of model.menuGroups) {
     const missing = items.filter(
-      ([, , href]) =>
-        ![...nav.querySelectorAll("a")].some((a) => {
+      ([id, , href]) =>
+        !["overview", "favorites"].includes(id) && ![...nav.querySelectorAll("a")].some((a) => {
           const u = new URL(a.href);
           return u.pathname + u.hash === href;
         }),
     );
+    if (!missing.length) continue;
     const group = document.createElement("details");
     group.className = "restored-category";
     group.dataset.group = title;
-    const active = missing.some(
-      ([, , href]) =>
-        href === location.pathname + location.hash ||
-        (href === location.pathname && !location.hash),
-    );
+    const active = missing.some(([id]) => {
+      const candidates = model.familyFor(id);
+      return (candidates.length ? candidates : [model.items.find(i => i[0] === id)]).some(i => i && (i[2] === location.pathname + location.hash || i[2] === location.pathname));
+    });
     group.open = active || !closed.includes(title);
     const summary = document.createElement("summary");
     summary.className = "side-label";

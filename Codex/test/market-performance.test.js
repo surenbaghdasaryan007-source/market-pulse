@@ -49,7 +49,7 @@ test("cold market quotes are available even with a pending headline candle reque
     if(u.pathname.endsWith("/AssetPairs"))return Response.json({result:{XXBTZUSD:{altname:"XBTUSD"},XETHZUSD:{altname:"ETHUSD"}}});
     if(u.pathname.endsWith("/Ticker"))return Response.json({result:{XXBTZUSD:{c:["80000"],o:"79000"},XETHZUSD:{c:["3000"],o:"2950"}}});
     if(u.pathname.endsWith("/OHLC"))return new Promise(r=>pending.push(r));
-    if(u.hostname==="query1.finance.yahoo.com")return {ok:false,status:503};
+    if(u.hostname==="query1.finance.yahoo.com")throw Error("Unnecessary Yahoo request: "+u);
     throw Error("Unexpected network request "+u);
   };
   const {loadMarkets}=require("../server");

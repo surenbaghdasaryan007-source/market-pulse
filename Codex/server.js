@@ -15,16 +15,6 @@ const marketlight = createMarketlightService();
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, 'public');
-const instruments = [
-  ['^GSPC','S&P 500','Индексы','SPX'],['^DJI','Dow Jones','Индексы','DJI'],
-  ['^IXIC','Nasdaq Composite','Индексы','IXIC'],['^NDX','Nasdaq 100','Индексы','NDX'],
-  ['^RUT','Russell 2000','Индексы','RUT'],['^VIX','CBOE Volatility Index','Индексы','VIX'],
-  ['EURUSD=X','Euro / US Dollar','Forex','EUR/USD'],['GBPUSD=X','British Pound / US Dollar','Forex','GBP/USD'],
-  ['JPY=X','US Dollar / Japanese Yen','Forex','USD/JPY'],['CHF=X','US Dollar / Swiss Franc','Forex','USD/CHF'],
-  ['AUDUSD=X','Australian Dollar / US Dollar','Forex','AUD/USD'],['CAD=X','US Dollar / Canadian Dollar','Forex','USD/CAD'],
-  ['NZDUSD=X','New Zealand Dollar / US Dollar','Forex','NZD/USD'],['EURGBP=X','Euro / British Pound','Forex','EUR/GBP'],
-  ['EURJPY=X','Euro / Japanese Yen','Forex','EUR/JPY'],['GBPJPY=X','British Pound / Japanese Yen','Forex','GBP/JPY']
-];
 const cryptoFallback = [
   ['BTC-USD','Bitcoin','BTC','bitcoin'], ['ETH-USD','Ethereum','ETH','ethereum'],
   ['BNB-USD','BNB','BNB','binancecoin'], ['SOL-USD','Solana','SOL','solana'],
@@ -66,9 +56,9 @@ let newsPending = null;
 let calendarCache = null;
 let calendarPending = null;
 const newsFeeds = [
-  { name: 'CNBC', category: 'Экономика', url: 'https://www.cnbc.com/id/20910258/device/rss/rss.html' },
-  { name: 'BBC', category: 'Геополитика', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
-  { name: 'WTO', category: 'Мировая торговля', url: 'https://www.wto.org/library/rss/latest_news_e.xml' }
+  { name: 'CoinDesk', category: 'Крипто', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/' },
+  { name: 'Cointelegraph', category: 'Крипто', url: 'https://cointelegraph.com/rss' },
+  { name: 'CNBC', category: 'Макроэкономика', url: 'https://www.cnbc.com/id/20910258/device/rss/rss.html' }
 ];
 
 function decodeXml(value) {
@@ -98,10 +88,11 @@ async function loadNewsFeed(feed) {
     return { title: newsField(item, 'title'), description: newsField(item, 'description').slice(0, 240), url: safeLink, published: Number.isNaN(date.getTime()) ? null : date.toISOString(), source: feed.name, category: feed.category };
   }).filter(x => x?.title);
 }
+const { marketRelevantNews } = require('./news-relevance');
 async function news() {
   if (newsCache && Date.now() - newsCache.time < 300000) return newsCache.data;
   if (!newsPending) newsPending = Promise.allSettled(newsFeeds.map(loadNewsFeed)).then(results => {
-    const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []).sort((a,b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0));
+    const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(marketRelevantNews).sort((a,b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0));
     const errors = results.flatMap((r,i) => r.status === 'rejected' ? [newsFeeds[i].name] : []);
     const data = { items, errors, fetchedAt: new Date().toISOString() };
     newsCache = { time: Date.now(), data };
@@ -253,7 +244,7 @@ async function getQuote([ticker, name, category, symbol]) {
     source: 'Yahoo Finance', period: 'к пред. закрытию' };
 }
 async function loadMarkets() {
-  const [crypto, ...quotes] = await Promise.allSettled([getCrypto(), ...instruments.map(getQuote)]);
+  const [crypto] = await Promise.allSettled([getCrypto()]);
   let cryptoRows = crypto.status === 'fulfilled' ? crypto.value : [];
   if (crypto.status === 'rejected') {
     const fallback = await Promise.allSettled(cryptoFallback.map(async ([ticker, name, symbol, id]) => {
@@ -262,11 +253,9 @@ async function loadMarkets() {
     }));
     cryptoRows = fallback.filter(x => x.status === 'fulfilled').map(x => x.value);
   }
-  const rows = [...cryptoRows, ...quotes.filter(x => x.status === 'fulfilled').map(x => x.value)];
+  const rows = cryptoRows;
   const errors = [];
   if (crypto.status === 'rejected') errors.push(`Kraken: ${crypto.reason.message}; резервные котировки Yahoo Finance: ${cryptoRows.length} из ${cryptoFallback.length}`);
-  const failedQuotes = quotes.filter(x => x.status === 'rejected').length;
-  if (failedQuotes) errors.push(`Yahoo Finance: недоступно инструментов ${failedQuotes} из ${instruments.length}`);
   return { rows, errors, fetchedAt: new Date().toISOString() };
 }
 const marketSnapshot = createMarketCache({load:loadMarkets});
@@ -330,7 +319,7 @@ const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; char
   '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
 routes['/charts'] = 'charts.html';
-for(const route of ['algo-radar','volume-bridge','pro','trade-check','trade-planner','unlocks','netflow','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
+for(const route of ['algo-radar','volume-bridge','pro','trade-check','trade-planner','unlocks','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
@@ -472,7 +461,6 @@ const server = http.createServer(async (req, res) => {
         else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
         else if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
-        else if (p === '/api/lab/netflow') data = await require('./netflow-service').netflow(url.searchParams.get('address')||undefined);
         else if (p === '/api/lab/capabilities') data=require('./exchanges/source-capabilities').capabilities();
         else if (p === '/api/lab/health') data = {...hub.health(),algo:require('./exchanges/radar').health(),liveDepth:require('./exchanges/live-depth').health()};
         else if (p === '/api/lab/telegram-status') data = {configured:require('./telegram').configured()};
