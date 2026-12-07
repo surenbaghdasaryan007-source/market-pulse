@@ -376,3 +376,9 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 ### PRO first: opt-in Telegram monitoring
 - PRO opens on Telegram linking; manual analysis, scanner and historical tools remain available in a collapsed section. A dedicated bot receives only one-time private chat links and supports disconnect.
 - Shared bounded monitoring sends only after an independently closed confirmation, not on candidate detection. Optional durable dedup. No automatic orders, invented margin or delivery promise while free hosting sleeps. See PLANNER-TELEGRAM.md.
+
+### Lightweight first load, catalogue rankings and more liquidity observations
+- Lower overview widgets wait until the visitor approaches the derivatives or calendar/news panels. Their automatic refresh also pauses offscreen. Same controlled 390px run: 4 overview API requests before scrolling on the prior release, 1 on this release. Scrolling still loads all three panels.
+- Public static files share bounded in-process reads and gzip output; asset-only ETags allow 304 responses with no repeated body. No change to API cache or market-data freshness. Verified repeated app.js returned 304 with 0 body bytes instead of the gzip response (~15.6 kB).
+- Market ranking adds pagination across exact native instruments, minimum verified 24h turnover presets, ticker-only sort and shared bounded candle metrics including relative volume/BTC comparison where data supports it. Missing observations are not zero.
+- The six-hour depth view combines retained GitHub batches with validated live-server samples while the process is awake. It labels coverage and missing intervals, does not synthesize history, and does not claim that temporary observations survive restart.
