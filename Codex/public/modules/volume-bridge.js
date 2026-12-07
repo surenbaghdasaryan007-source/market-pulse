@@ -23,6 +23,10 @@ const signalLabel = {
   quiet:"Без локального всплеска, цена почти не изменилась", diverging:"Без локального всплеска, цена снижается",
   mixed:"Есть движение, первенство неясно",
 };
+const checkLink=(a,b)=>{
+  if(!a?.raw||!b?.raw||!a.quote||a.quote!==b.quote||a.key===b.key||a.key.split(":")[1]!==b.key.split(":")[1])return "";
+  return '<a href="/trade-check?'+esc(new URLSearchParams({venue:a.key,product:a.raw,compareVenue:b.key,compareProduct:b.raw}))+'">Сравнить стоимость сделки</a>';
+};
 const signalId = r => r.source.key+">"+r.target.key+"/"+r.base+"@"+r.flow?.time;
 const quoteVol=v=>v?.volume==null?"Объём недоступен":fmt(v.volume,2)+" "+esc(v.unit || "");
 const reactionText = (r,time) => {
@@ -114,6 +118,7 @@ export function mount() {
       const sourceName=marketLabel(r.source.key),targetName=marketLabel(r.target.key);
       const status=signalLabel[r.compare];
       const chartA=r.chartPair?.source??r.source,chartB=r.chartPair?.target??r.target;
+      const costLink=(event||r.base===focus)?checkLink(chartA,chartB):"";
       const day=r.day?.ranges?.map((x,i)=>x==null?"":marketLabel((i?chartB:chartA).key)+" "+fmt(x,1)+"%").filter(Boolean).join(" · ");
       const watched=!(live&&f);
       const second=r.reaction?.status==="ok"?reactionText(r.reaction,f?.time):r.peerError?"Данные биржи недоступны":reactionText(r.reaction,f?.time);
@@ -122,7 +127,8 @@ export function mount() {
         '<button type="button" data-vb-watch="'+esc(r.base)+'">'+esc(r.base)+'</button><br>'
           +[exactLink("/charts",chartA,marketLabel(chartA.key)+" · "+r.base+"/"+chartA.quote),
             exactLink("/charts",chartB,marketLabel(chartB.key)+" · "+r.base+"/"+chartB.quote)].filter(Boolean).join(" / ")
-          +(day?'<br>Диапазон 24ч: '+esc(day):""),
+          +(day?'<br>Диапазон 24ч: '+esc(day):"")
+          +(costLink?'<br>'+costLink:""),
         event?"<strong>"+esc(activeHeadline)+"</strong><br>"+percent(f.change)+" · "+fmt(f.ratio,1)+"× объёма · "+quoteVol(f)
           +(f.buyShare==null?"":"<br>Агрессивные покупки: "+fmt(f.buyShare,1)+"%")
           +"<br>"+exactLink("/liquidity",r.source,"Лента сделок · "+sourceName)
