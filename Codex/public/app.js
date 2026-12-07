@@ -5,7 +5,7 @@ function loadFavorites() {
   catch { return new Set(); }
 }
 const ALT_CATEGORY = 'Активные альткоины';
-const CATEGORIES = ['Все', 'Криптовалюты', 'Индексы', 'Forex', 'Избранное', ALT_CATEGORY];
+const CATEGORIES = ['Все', 'Криптовалюты', 'Избранное', ALT_CATEGORY];
 const state = { rows: [], filtered: [], category: 'Все', favorites: loadFavorites(), loading: true, cryptoExpanded: false, krakenOnly: false, preset: 'all', flash: new Map(), firstPaint: true };
 const chartState = { exchange: 'BINANCE', pair: 'BTCUSDT' };
 const STABLE = new Set(['USDT', 'USDC', 'DAI', 'USDE', 'PYUSD', 'FDUSD']);
@@ -83,8 +83,8 @@ function openMarketPair(pair) {
 const summaryCards = [
   {id:'bitcoin', label:'Bitcoin', sub:'BTC / USD'},
   {id:'ethereum', label:'Ethereum', sub:'ETH / USD'},
-  {id:'^GSPC', label:'S&P 500', sub:'SPX · индекс'},
-  {id:'EURUSD=X', label:'EUR / USD', sub:'Forex'}
+  {id:'solana', label:'Solana', sub:'SOL / USD'},
+  {id:'ripple', label:'XRP', sub:'XRP / USD'}
 ];
 function summary() {
   const host = $('#summary');
@@ -280,7 +280,7 @@ async function refresh() {
       const before = previous.get(r.id);
       if (Number.isFinite(before) && Number.isFinite(r.price) && before !== r.price) state.flash.set(r.id, r.price > before ? 'up' : 'down');
     }
-    state.rows = data.rows;
+    state.rows = data.rows.filter(r => r.category === 'Криптовалюты');
     state.loading = false;
     $('#statusText').textContent = data.stale ? 'Последние котировки' : data.errors.length ? 'Частичные данные' : 'В сети';
     $('.status').classList.toggle('warning', !!data.stale || data.errors.length > 0);

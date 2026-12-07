@@ -148,6 +148,25 @@ document.addEventListener("click", (e) => {
 });
 const history = store.get("recent-assets", []).filter((x) => x !== ctx.asset);
 if(!qualified)store.set("recent-assets", [ctx.asset, ...history].slice(0, 12));
+// Related tools remain separate routes to avoid starting multiple feeds at once.
+const family = MPNav.familyFor(route);
+if (family.length) {
+  const names = {workspace:"Workspace",multichart:"Multichart",watchlists:"Watchlist",favorites:"Избранное",funding:"Funding", "open-interest":"Open Interest",derivatives:"Обзор Hyperliquid",strength:"Relative Strength",correlation:"Корреляции",structure:"Smart Money", "multi-timeframe":"Multi-Timeframe",risk:"Риск и позиция","trade-check":"Проверка сделки",replay:"Market Replay",backtest:"Backtesting",paper:"Paper Trading",settings:"Настройки","data-health":"Data Health"};
+  const tabs = document.createElement("nav");
+  tabs.className = "asset-actions";
+  tabs.setAttribute("aria-label", "Инструменты раздела");
+  for (const [id,label,path] of family) {
+    const a = document.createElement("a");
+    a.textContent = names[id] || label;
+    a.href = path.includes("#") || path.includes("?") ? path : qualified && MPNav.exactRoutes.has(path) && (!MPNav.perpetualOnly.has(path) || ctx.venue.endsWith(":perp")) ? MPNav.pairHref(path,ctx,{timeframe:ctx.timeframe}) : link(path,qualified ? undefined : ctx.asset,qualified ? {venue:"",product:""} : {});
+    if (id === route) { a.setAttribute("aria-current","page"); a.classList.add("active"); }
+    tabs.append(a);
+  }
+  const panel = document.createElement("div");
+  panel.className = "card context-card";
+  panel.append(tabs);
+  content.before(panel);
+}
 async function boot() {
   try {
     if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.exchange))
