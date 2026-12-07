@@ -17,12 +17,14 @@ const rotation = [...FIRST,...MARKETS.filter(row=>!preferred.has(JSON.stringify(
 const id=(venue,product)=>venue.replace(":","-")+"_"+product;
 const markets=new Map(MARKETS.map(([venue,product])=>[JSON.stringify([venue,product]),id(venue,product)]));
 const {snapshot, CLOUD_MARKETS}=require("./depth-sample");
-function trim(rows,now,limit=60) {
+const {VENUES,validProduct}=require("./depth-native-sample");
+const ROTATION_HORIZON=48*60*60*1000;
+function trim(rows,now,limit=60,horizon=HORIZON) {
   if(!Array.isArray(rows)) return [];
   const entries=new Map();
   for(const x of rows.slice(-Math.max(100,limit))) {
     const s=snapshot(x?.time,x?.bids,x?.asks);
-    if(s&&s.time>=now-HORIZON&&s.time<=now+1000)entries.set(s.time,s);
+    if(s&&s.time>=now-horizon&&s.time<=now+1000)entries.set(s.time,s);
   }
   return [...entries.values()].sort((a,b)=>a.time-b.time).slice(-limit);
 }
@@ -97,31 +99,42 @@ function createArchiveSampler({sample=sampleOfficial,now=Date.now,concurrency=3,
   return {start,stop,collect,read};
 }
 
-function coverage(rows,now) {
-  const from=now-HORIZON,to=now,oldest=rows[0]?.time??null,latest=rows.at(-1)?.time??null;
+function coverage(rows,now,horizon=HORIZON,interval=INTERVAL) {
+  const from=now-horizon,to=now,oldest=rows[0]?.time??null,latest=rows.at(-1)?.time??null;
   let interior=0;
   for(let i=1;i<rows.length;i++)interior=Math.max(interior,rows[i].time-rows[i-1].time);
-  const leading=oldest===null?HORIZON:Math.max(0,oldest-from), trailing=latest===null?HORIZON:Math.max(0,now-latest);
+  const leading=oldest===null?horizon:Math.max(0,oldest-from), trailing=latest===null?horizon:Math.max(0,now-latest);
   const bins=new Set(rows.filter(r=>r.time>=from&&r.time<=to).map(r=>
-    Math.min(HORIZON/INTERVAL-1,Math.floor((r.time-from)/INTERVAL))));
+    Math.min(horizon/interval-1,Math.floor((r.time-from)/interval))));
   return {from,to,oldestAt:oldest,latestAt:latest,latestAgeMs:latest===null?null:trailing,
     observedWindowMs:oldest===null?0:latest-oldest,maxGapMs:Math.max(leading,trailing,interior),
     maxInteriorGapMs:interior,leadingGapMs:leading,trailingGapMs:trailing,
-    binsWithObservation:bins.size,totalBins:HORIZON/INTERVAL,binMs:INTERVAL};
+    binsWithObservation:bins.size,totalBins:horizon/interval,binMs:interval};
 }
 
 function createArchive({fetchImpl=fetch,now=Date.now,local,
-  cloudUrl=process.env.MP_DEPTH_CLOUD_URL,cloudToken=process.env.MP_DEPTH_CLOUD_TOKEN}={}) {
+  cloudUrl=process.env.MP_DEPTH_CLOUD_URL,cloudToken=process.env.MP_DEPTH_CLOUD_TOKEN,
+  rotation=process.env.MP_DEPTH_ROTATION==="1"}={}) {
   let endpoint;
   try {const u=new URL(cloudUrl);if(u.protocol==="https:"&&u.hostname.endsWith(".workers.dev")&&!u.username&&!u.password)endpoint=new URL("/v1/depth",u);}
   catch {}
   const cloudMarkets=new Set(CLOUD_MARKETS.map(([v,p])=>id(v,p)));
   const cloudCache=new Map(),cloudPending=new Map();
+  let rotationMinute=-1,rotationReads=0;
+  const notCollected={status:"not_collected",rows:[]};
   function cloud(key,venue,product) {
-    if(!endpoint||!cloudToken||!cloudMarkets.has(key))return null;
+    const fast=cloudMarkets.has(key);
+    if(!endpoint||!cloudToken||(!fast&&!rotation))return null;
+    const mode=fast?"minute":"rotation",horizon=fast?HORIZON:ROTATION_HORIZON,limit=fast?361:8;
     const previous=cloudCache.get(key);
     if(previous&&now()-previous.at<45_000)return previous;
     if(cloudPending.has(key))return cloudPending.get(key);
+    if(!fast) {
+      const minute=Math.floor(now()/60000);
+      if(minute!==rotationMinute){rotationMinute=minute;rotationReads=0;}
+      if(rotationReads>=40||cloudPending.size>=8)return previous??{status:"unavailable",rows:[],mode};
+      rotationReads++;
+    }
     const task=(async()=>{
       const url=new URL(endpoint);
       url.search=new URLSearchParams({venue,product});
@@ -131,15 +144,17 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
           headers:{authorization:"Bearer "+cloudToken,accept:"application/json"}});
         if(!r.ok)throw Error("archive");
         const body=await r.json();
-        if(body.version!==1||body.venue!==venue||body.product!==product||body.intervalMs!==60000||!Array.isArray(body.rows)||body.rows.length>361)
+        if(body.version!==1||body.venue!==venue||body.product!==product||!Array.isArray(body.rows)||body.rows.length>limit||
+          (fast?body.intervalMs!==60000:body.mode!=="rotation"||body.intervalMs!==null||body.horizonMs!==horizon))
           throw Error("archive");
-        const rows=trim(body.rows,now(),361);
-        value={status:rows.length?"ok":"warming",rows,lastReadAt:now()};
+        const rows=trim(body.rows,now(),limit,horizon);
+        value={status:rows.length?"ok":"warming",rows,lastReadAt:now(),mode};
       } catch {
-        const rows=trim(previous?.rows,now(),361);
-        value={status:rows.length?"stale":"unavailable",rows,lastReadAt:previous?.lastReadAt??null};
+        const rows=trim(previous?.rows,now(),limit,horizon);
+        value={status:rows.length?"stale":"unavailable",rows,lastReadAt:previous?.lastReadAt??null,mode};
       }
       value.at=now();
+      if(cloudCache.size>=500&&!cloudCache.has(key))cloudCache.delete(cloudCache.keys().next().value);
       cloudCache.set(key,value);
       return value;
     })().finally(()=>cloudPending.delete(key));
@@ -180,9 +195,11 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
     return task;
   }
   return async function archive(venue,product) {
-    const key=markets.get(JSON.stringify([venue,product]));
-    if(!key)return {status:"not_collected",rows:[],intervalMs:INTERVAL,horizonMs:HORIZON};
-    const [remote,cf]=await Promise.all([durable(key,venue,product),cloud(key,venue,product)]), at=now();
+    if(!VENUES.includes(venue)||!validProduct(product))return {...notCollected,intervalMs:INTERVAL,horizonMs:HORIZON};
+    const oldKey=markets.get(JSON.stringify([venue,product])),key=id(venue,product);
+    if(!oldKey&&!(rotation&&endpoint&&cloudToken))return {...notCollected,intervalMs:INTERVAL,horizonMs:HORIZON};
+    const [remote,cf]=await Promise.all([oldKey?durable(oldKey,venue,product):notCollected,cloud(key,venue,product)]), at=now();
+    const circulating=cf?.mode==="rotation",horizon=circulating?ROTATION_HORIZON:HORIZON;
     const current=local?.read(venue,product,at)??{rows:[],active:false,status:"dormant"};
     const entries=new Map();
     for(const r of current.rows.slice(-MAX_LOCAL_ROWS)) {
@@ -190,7 +207,7 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
       if(real&&real.time>=at-HORIZON&&real.time<=at+1000)entries.set(real.time,{...real,source:"runtime"});
     }
     for(const r of trim(remote.rows,at))entries.set(r.time,{...r,source:"github"});
-    for(const r of trim(cf?.rows,at,361))entries.set(r.time,{...r,source:"cloudflare"});
+    for(const r of trim(cf?.rows,at,361,horizon))entries.set(r.time,{...r,source:"cloudflare"});
     const rows=[...entries.values()].sort((a,b)=>a.time-b.time);
     const describe=label=>{
       const tagged=rows.filter(r=>r.source===label);
@@ -200,11 +217,12 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
     if(github.status==="ok"&&!github.count)github.status="warming";
     const runtime={...describe("runtime"),status:current.status,active:current.active,
       intervalMs:current.intervalMs??LOCAL_INTERVAL,lastAttemptAt:current.lastAttemptAt??null};
-    const cloudflare=cf?{...describe("cloudflare"),status:cf.status,lastReadAt:cf.lastReadAt,intervalMs:60000}:null;
+    const cloudflare=cf?{...describe("cloudflare"),status:cf.status,lastReadAt:cf.lastReadAt,
+      intervalMs:circulating?null:60000,...(circulating?{mode:"rotation"}:{})}:null;
     const states=[github.status,cloudflare?.status];
     const status=rows.length ? (states.includes("ok")?"ok":"partial"):states.includes("warming")?"warming":"unavailable";
-    return {status,rows,intervalMs:cloudflare?60000:INTERVAL,horizonMs:HORIZON,coverage:coverage(rows,at),
-      sources:{github,runtime,...(cloudflare?{cloudflare}:{})}};
+    return {status,rows,intervalMs:cloudflare?cloudflare.intervalMs:INTERVAL,horizonMs:horizon,
+      coverage:coverage(rows,at,horizon,circulating?60*60000:INTERVAL),sources:{github,runtime,...(cloudflare?{cloudflare}:{})}};
   };
 }
 const sampler=createArchiveSampler();

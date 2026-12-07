@@ -26,3 +26,21 @@ exchange book. The bounded Worker is not a continuously streamed replay.
    Confirm cron-generated records in successive minute slots, and after six
    hours check the count (up to 360 per pair), latest time and maximum gap.
    Empty early windows are expected; do not claim past coverage.
+
+## Catalog-wide rotation
+
+The catalog refresh publishes venue-specific files on `depth-universe-data`.
+It uses exchange catalogs first and the same exact production screener catalog
+as a fallback. The collection Worker does not rely on Render being awake.
+Apply `0002_universe.sql` to the existing D1 database before deploying.
+Set `ROTATION_ENABLED=1` on the Worker and, only after verifying real rotation
+writes, `MP_DEPTH_ROTATION=1` on Render. Optional `ROTATION_BATCH` controls
+samples attempted per minute (default 12, bounded 36). Leave the existing
+minute collection and legacy archive intact.
+
+Pairs are visited in venue rounds, skipping completed venues until the next
+round. Retention for rotating pairs uses at most eight six-hour buckets per
+instrument, overwritten only by newer valid snapshots. The archive shows only
+snapshots actually collected in the last 48 hours, not a 48-hour replay.
+It does not imply each pair already has a sample: exchanges may deny requests,
+publish no usable order book, or be temporarily offline.

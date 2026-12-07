@@ -50,10 +50,11 @@
     if(!c||!src)return "Архив: "+d.rows.length+" снимков · "+time(d.rows[0].time)+"–"+time(d.rows.at(-1).time)+". Пропуски не заполняются.";
     const chunks=[
       "Снимки: "+(src.cloudflare?src.cloudflare.count+" Cloudflare + ":"")+src.github.count+" GitHub + "+src.runtime.count+" временно",
-      c.binsWithObservation+"/"+c.totalBins+" интервалов по 10 мин со снимком",
+      c.binsWithObservation+"/"+c.totalBins+" интервалов по "+elapsed(c.binMs)+" со снимком",
       "последний в "+time(c.latestAt)+" ("+elapsed(c.latestAgeMs)+" назад)",
       "макс. пропуск "+elapsed(c.maxGapMs),
     ];
+    if(src.cloudflare?.mode==="rotation")chunks.push("сбор по очереди, не каждую минуту");
     if(["stale","unavailable"].includes(src.cloudflare?.status))chunks.push("архив Cloudflare сейчас недоступен");
     if(src.github.status==="stale"||src.github.status==="unavailable")chunks.push("архив GitHub сейчас недоступен");
     return chunks.join(" · ")+".";
@@ -118,6 +119,7 @@
     previous=null;
     preferred=null;
     archiveBtn.disabled=true;
+    archiveBtn.textContent="История 6ч";
     activate("live");
     viewportCount.archive=240;
     archiveInfo.textContent="Проверяем архив…";
@@ -132,6 +134,7 @@
         if(key!==archiveGeneration)return;
         if(!Array.isArray(d.rows))throw Error("archive");
         previous=d;
+        archiveBtn.textContent=d.sources?.cloudflare?.mode==="rotation"?"Архив до 48ч":"История 6ч";
         archiveBtn.disabled=!d.rows.length;
         if(d.rows.length){
           const summary=summarize(d);
@@ -140,7 +143,7 @@
         }else{
           activate("live");
           archiveInfo.textContent=d.status==="not_collected" ? "Эта пара пока не собирается в фоне." :
-            d.status==="warming" ? "Фоновый архив накапливается." : "Архив временно недоступен.";
+            d.status==="warming" ? (d.sources?.cloudflare?.mode==="rotation"?"Пара в очереди фонового сбора. Первый снимок ещё не получен.":"Фоновый архив накапливается.") : "Архив временно недоступен.";
         }
         if(d.status==="not_collected"){resumeArchive=null;return;}
       }catch{
