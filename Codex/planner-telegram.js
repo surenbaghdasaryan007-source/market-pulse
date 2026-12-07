@@ -114,12 +114,17 @@ function sqliteStore(file,botBinding) {
 }
 
 function createPlannerTelegram({env=process.env,now=seconds,telegram,random=randomBytes}={}) {
-  const token=env.MP_PLANNER_TELEGRAM_TOKEN||"", bot=env.MP_PLANNER_TELEGRAM_BOT||"";
-  const secret=env.MP_PLANNER_TELEGRAM_WEBHOOK_SECRET||"", dbPath=env.MP_PLANNER_TELEGRAM_DB||"";
-  const rawOrigin=env.MP_PLANNER_TELEGRAM_PUBLIC_URL||"", allowedOrigin=origin(rawOrigin);
+  const trim=k=>typeof env[k]==="string"?env[k].trim():"";
+  const token=trim("MP_PLANNER_TELEGRAM_TOKEN").replace(/^(["'`])([^"'`]+)\1$/,"$2").trim().replace(/^bot(?=[1-9][0-9]+:)/,""),
+    bot=trim("MP_PLANNER_TELEGRAM_BOT").replace(/^@/,"");
+  const secret=trim("MP_PLANNER_TELEGRAM_WEBHOOK_SECRET"),dbPath=trim("MP_PLANNER_TELEGRAM_DB");
+  const rawOrigin=trim("MP_PLANNER_TELEGRAM_PUBLIC_URL"),allowedOrigin=origin(rawOrigin);
   const manual=env.MP_PLANNER_TELEGRAM_MANUAL_WEBHOOK==="1";
-  const configured=/^[1-9][0-9]{3,18}:[A-Za-z0-9_-]{20,150}$/.test(token) &&
-    /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(bot) && /^[A-Za-z0-9_-]{16,256}$/.test(secret);
+  const configIssue=!token?"Токен бота не задан в Render":
+    !/^[1-9][0-9]{3,18}:[A-Za-z0-9_-]{20,150}$/.test(token)?"MP_PLANNER_TELEGRAM_TOKEN: нужен полный токен из BotFather, включая номер бота и двоеточие":
+    !/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(bot)?"MP_PLANNER_TELEGRAM_BOT: нужно имя бота":
+    !/^[A-Za-z0-9_-]{16,256}$/.test(secret)?"Секрет вебхука не задан или имеет неверный формат":null;
+  const configured=configIssue===null;
   const secretHash=configured?Buffer.from(hash(secret),"hex"):null;
   let store,storageError=false,lastPurge=-Infinity, ready=false, setup;
   if(configured) {
@@ -144,7 +149,7 @@ function createPlannerTelegram({env=process.env,now=seconds,telegram,random=rand
   function status(subject) {
     const base={configured,ready:configured && ready && !!store,connected:false,linked:false,pending:false,
       storage:!configured?null:dbPath?"sqlite":"memory"};
-    if(!configured)return {...base,reason:"Доставка в Telegram не настроена"};
+    if(!configured)return {...base,reason:configIssue};
     if(storageError)return {...base,reason:"Хранилище Telegram недоступно"};
     if(!ready || !subjectOK(subject))return {...base,...(!ready?{reason:setupError}:{})};
     return secured(()=>{
@@ -235,10 +240,15 @@ function createPlannerTelegram({env=process.env,now=seconds,telegram,random=rand
       const r=await fetch("https://api.telegram.org/bot"+token+"/"+method,{
         method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{}),
         signal:AbortSignal.timeout(7000),redirect:"error"});
+      if(method==="getMe" && (r.status===401 || r.status===404))
+        throw Object.assign(new Error("Bot token rejected"),{botTokenRejected:true});
       const data=await r.json();
       if(!r.ok || data?.ok!==true)throw Error();
       return data.result;
-    } catch {throw apiError("Telegram: запрос не подтверждён",502);}
+    } catch(e) {
+      if(e?.botTokenRejected)throw e;
+      throw apiError("Telegram: запрос не подтверждён",502);
+    }
   }
   async function send(chatId,text,expected) {
     requireReady();
@@ -288,7 +298,11 @@ function createPlannerTelegram({env=process.env,now=seconds,telegram,random=rand
           }
         }
         ready=true;setupError=null;return true;
-      } catch {setupError="Telegram не подтвердил webhook";return false;}
+      } catch(e) {
+        setupError=e?.botTokenRejected?"Telegram отклонил токен. Нужен действующий токен этого бота из BotFather":
+          "Telegram не подтвердил webhook";
+        return false;
+      }
     })().finally(()=>{setup=null;});
     return setup;
   }
