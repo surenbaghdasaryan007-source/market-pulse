@@ -372,3 +372,7 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 - PRO historical checks show gross results and keep the conservative replay assumptions. No rate overrides are required in the UI; the exact-market scanner shows confirmed data coverage and setup levels.
 - Exact Gate perpetual contract statistics now add fresh open interest and 5-minute observed liquidations with units from the exchange. Missing or stale readings on other venues remain distinct from a measured zero.
 - One of the three input jobs is reserved for direct analysis; scanner jobs queue briefly and share requests with matching direct analysis.
+
+### PRO first: opt-in Telegram monitoring
+- PRO opens on Telegram linking; manual analysis, scanner and historical tools remain available in a collapsed section. A dedicated bot receives only one-time private chat links and supports disconnect.
+- Shared bounded monitoring sends only after an independently closed confirmation, not on candidate detection. Optional durable dedup. No automatic orders, invented margin or delivery promise while free hosting sleeps. See PLANNER-TELEGRAM.md.

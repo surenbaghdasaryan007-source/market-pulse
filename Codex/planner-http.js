@@ -67,7 +67,21 @@ function options(q,needsProduct=true) {
   return {venue,product,style,minRR:numeric(q,"minRR",2,1,5)};
 }
 async function route(req,url,readBody) {
-  const pathname=url.pathname,q=url.searchParams,subject=access.session(req);
+  const pathname=url.pathname,q=url.searchParams,entitlement=access.entitlement(req),subject=entitlement?.subject;
+  if(pathname===prefix+"/telegram") {
+    if(!subject)throw fail(403,"Подключение Telegram доступно только в PRO.");
+    const tg=require("./planner-telegram");
+    const withStatus=d=>({...d,active:d.ready===true&&d.linked===true,markets:require("./exchanges/planner-telegram-monitor").markets});
+    if(req.method==="GET")return {data:withStatus(await tg.status(subject))};
+    if(req.method!=="POST")throw fail(405,"Метод не поддерживается");
+    if(!sameOrigin(req)||!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||""))
+      throw fail(403,"Изменить подключение можно только со страницы планировщика.");
+    let action;
+    try {action=JSON.parse(await readBody(req,1024)).action;}catch {throw fail(400,"Неверный запрос Telegram.");}
+    if(action==="connect")return {data:withStatus(await tg.connect(subject,entitlement.expiresAt))};
+    if(action==="disconnect"){await tg.disconnect(subject);return {data:withStatus(await tg.status(subject))};}
+    throw fail(400,"Неизвестное действие Telegram.");
+  }
   if(pathname===prefix+"/access") {
     if(req.method==="GET")return {data:{pro:!!subject,enabled:access.enabled}};
     if(req.method!=="POST")throw fail(405,"Метод не поддерживается");

@@ -391,6 +391,19 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, {...baseHeaders, Location:'/trade-planner?'+target, 'Cache-Control':'no-store'});
       return res.end();
     }
+    if (p === '/api/planner-telegram/webhook') {
+      if (req.method!=='POST') return sendJSON(req,res,405,{ok:false});
+      try {
+        const tg=require('./planner-telegram');
+        if(!tg.authorized(req.headers))return sendJSON(req,res,403,{ok:false});
+        if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))
+          return sendJSON(req,res,415,{ok:false});
+        let update;
+        try {update=JSON.parse(await readBody(req,16384));}catch {return sendJSON(req,res,400,{ok:false});}
+        await tg.webhook(req.headers,update);
+        return sendJSON(req,res,200,{ok:true});
+      } catch {return sendJSON(req,res,503,{ok:false});}
+    }
     if (p === '/api/lab/trade-planner' || p.startsWith('/api/lab/trade-planner/')) {
       try {
         const {data,cookie}=await require('./planner-http').route(req,url,readBody);
@@ -554,6 +567,30 @@ if (require.main === module) {
     else console.error(error);
     process.exit(1);
   });
-  server.listen(PORT, () => console.log(`Market Pulse: http://localhost:${PORT}`));
+  server.listen(PORT, () => {
+    console.log(`Market Pulse: http://localhost:${PORT}`);
+    if(!process.env.MP_PLANNER_PRO_SECRET || !process.env.MP_PLANNER_TELEGRAM_TOKEN)return;
+    try {
+      const telegram=require('./planner-telegram');
+      const {createMonitor}=require('./exchanges/planner-telegram-monitor');
+      const origin=process.env.MP_PLANNER_TELEGRAM_PUBLIC_URL||'https://market-pulse-o3i2.onrender.com';
+      const monitor=createMonitor({telegram,origin});
+      let timer, closed=false;
+      async function register(attempt=0) {
+        let ready=false;
+        try { ready=await telegram.ensureWebhook(origin); } catch {}
+        if(closed||ready)return;
+        if(attempt<3) {
+          timer=setTimeout(()=>register(attempt+1),30_000*2**attempt);
+          timer.unref?.();
+        } else console.error('Planner Telegram: webhook registration unavailable.');
+      }
+      if(telegram.status().configured) {
+        register();
+        monitor.start();
+        server.once('close',()=>{closed=true;clearTimeout(timer);monitor.stop();});
+      }
+    } catch { console.error('Planner Telegram: monitoring unavailable.'); }
+  });
 }
 module.exports = { server, loadMarkets };
