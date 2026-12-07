@@ -403,3 +403,6 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
   does not imply minute history or continuous replay. Full coverage depends on
   both public catalog and book availability. Measure attempts, samples, maximum
   gaps and D1 quotas before increasing the batch size.
+
+### Volume Bridge — two-way volatile-altcoin lens
+The connector ranks common stable-quote listings using bulk ticker ranges and short observed price changes relative to BTC where available. Both markets must have at least 100k 24h quote turnover (estimated only when an adapter explicitly provides base turnover); reported spreads above 40 bps are excluded. BTC, ETH, XRP, DOGE and TRX are omitted from automatic picks but remain searchable. Up to 12 rotating shortlist members plus two pinned pairs get exact native minute bars. A rising impulse needs +0.8% on the minute, 3× the prior 20 closed minutes and at least 25k quote turnover or indicative equivalent. The opposite side is aligned to the same closed minute; unavailable volume is not a quiet market. No inference of account, position, transfers, intent or same-minute first mover. The old directed API remains compatible; UI uses two-way mode.

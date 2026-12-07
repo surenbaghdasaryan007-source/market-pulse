@@ -1,6 +1,7 @@
 "use strict";
 const universe = require("./universe");
 const { minute } = require("./volume-bridge-core");
+const cross = require("./cross-volume");
 const outcomes = require("./volume-outcomes");
 const stable = ["USDT", "USD", "USDC"];
 const leaseMs = 35_000, groupCap = 3, rowCap = 12, pinCap = 2;
@@ -9,6 +10,8 @@ const validAsset = value => typeof value === "string" && /^[A-Z0-9]{2,22}$/.test
 const slotId = m => m.key + "/" + m.raw;
 const publicMarket = m => ({key:m.key,raw:m.raw,quote:m.quote});
 const identity = p => ({base:p.base,source:publicMarket(p.source),target:publicMarket(p.target)});
+const flipped = p => ({base:p.base,source:p.target,target:p.source});
+const eventId = (p,time) => p.base+"@"+time;
 const validPrice = n => Number.isFinite(n) && n > 0;
 function uniqueMarkets(key, rows) {
   const result = new Map(), ambiguous = new Set();
@@ -60,11 +63,12 @@ function describe(rows, time, asOf) {
     baseline,ratio,trades,floorMethod:floor==null?null:row.volumeKind==="base"?"base-at-min-endpoint":"reported-quote",buyShare,pressure:buyShare===null?null:buyShare>=60?"buy":buyShare<=40?"sell":"mixed",
     spike:ratio>=3 && Number.isFinite(floor) && floor>=25_000 && (trades===null || trades>=20)};
 }
-function chooseFlow(sample, now) {
+function chooseFlow(sample, now, risingOnly=false) {
   if (!sample || now-sample.asOf>staleAfterMs) return null;
   const expected = Math.floor(now/minute)*minute, {rows,asOf}=sample;
   const current=describe(rows,expected,asOf), previous=describe(rows,expected-minute,asOf);
-  return current?.spike?current:previous?.spike?previous:current||previous;
+  const isEvent=risingOnly?cross.rising:f=>f?.spike;
+  return isEvent(current)?current:isEvent(previous)?previous:current||previous;
 }
 function reaction(sample, signal, now, archived=false) {
   const empty = status => ({status,change:null,time:signal?.time??null,volume:null,unit:null,volumeKind:null,ratio:null});
@@ -75,7 +79,7 @@ function reaction(sample, signal, now, archived=false) {
   const target = describe(sample.rows,signal.time,sample.asOf);
   if (!target) return empty("unaligned");
   return {status:"ok",change:target.change,time:target.time,volume:target.volume,
-    unit:target.unit,volumeKind:target.volumeKind,ratio:target.ratio};
+    unit:target.unit,volumeKind:target.volumeKind,ratio:target.ratio,spike:target.spike,pressure:target.pressure};
 }
 function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.refreshMarkets,now=Date.now,auto=true}={}) {
   const groups=new Map(), journals=new Map(), samples=new Map(), attempts=new Map(), pending=new Set(), venueNext=new Map(), errors=new Map();
@@ -111,10 +115,22 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
     if (t < g.nextCatalog) return;
     g.nextCatalog=t+60_000;
     g.loading=(async()=>{
-      const [a,b]=await Promise.all([refresh(g.source),refreshMarkets(g.target)]);
+      const [a,b]=await Promise.all([refresh(g.source),g.both?refresh(g.target):refreshMarkets(g.target)]);
       g.issues=[a.markets.error && g.source+": "+a.markets.error,b.markets.error && g.target+": "+b.markets.error].filter(Boolean);
+      if(g.both) {
+        g.issues.push(...[a.quotes?.error && g.source+": "+a.quotes.error,b.quotes?.error && g.target+": "+b.quotes.error].filter(Boolean));
+        if(a.markets.error||b.markets.error) return;
+      }
       g.catalogue=matchMarkets(g.source,a.markets.error?new Map():a.markets.rows,
         g.target,b.markets.error?new Map():b.markets.rows);
+      if(g.both) {
+        const latest=cross.rank(g.catalogue,a.quotes,b.quotes,g.prices,t,rowCap);
+        g.day=latest.day;g.eligible=latest.eligible;g.priced=latest.priced;
+        if(!g.prices || latest.snapshot.at.some((at,i)=>at!==g.prices.at[i]))
+          g.prices=latest.snapshot;
+        g.selected=latest.selected;
+        return;
+      }
       const score = p => {
         const q=a.quotes.rows.get(p.source.raw);
         return Number.isFinite(q?.volume) ? q.volume : 0;
@@ -125,14 +141,17 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
       .finally(()=>{g.loading=null;});
     return g.loading;
   }
+  function journalId(g,p,time) {
+    return (g.both&&p.source.key!==g.source?"reverse:":"")+eventId(p,time);
+  }
   function remember(g,p,t) {
     const s=samples.get(slotId(p.source));
     if (!s || t-s.asOf>staleAfterMs) return;
     const stamp=Math.floor(t/minute)*minute;
     for (const time of [stamp,stamp-minute]) {
       const flow=describe(s.rows,time,s.asOf);
-      if (!flow?.spike) continue;
-      const id=p.base+"@"+time, existing=g.history.get(id);
+      if (!(g.both?cross.rising(flow):flow?.spike)) continue;
+      const id=journalId(g,p,time), existing=g.history.get(id);
       // Never overwrite the identity of a signal when a catalogue changes.
       if (existing && (slotId(existing.target)!==slotId(p.target) || slotId(existing.source)!==slotId(p.source))) continue;
       if (existing?.flow.forming===false && flow.forming) continue;
@@ -166,7 +185,10 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
         errors.delete(id);
         const observedAt=now();
         for (const pool of groups.values())
-          for(const p of members(pool)) if(slotId(p.source)===id)remember(pool,p,observedAt);
+          for(const p of members(pool)) {
+            if(slotId(p.source)===id) remember(pool,p,observedAt);
+            else if(pool.both&&slotId(p.target)===id) remember(pool,flipped(p),observedAt);
+          }
       }).catch(e=>{
         const message=String(e.message||e).slice(0,150);
         errors.delete(id);errors.set(id,{asOf:t,message});
@@ -185,22 +207,37 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
   }
   function outputStatus(g,p,t) {
     const src=samples.get(slotId(p.source));
-    const flow=chooseFlow(src,t), taggedError=errors.get(slotId(p.source));
-    const logged=flow && g.history.get(p.base+"@"+flow.time);
+    const flow=chooseFlow(src,t,g.both), taggedError=errors.get(slotId(p.source));
+    const logged=flow && g.history.get(journalId(g,p,flow.time));
     const firstSeen=logged && slotId(logged.source)===slotId(p.source) && slotId(logged.target)===slotId(p.target)
       ? logged.firstSeen : null;
     // For a quiet forming source window use the last complete target minute.
     // A real spike and every journal entry keep the exactly aligned minute.
-    const previous=flow?.forming && !flow.spike;
+    const previous=flow?.forming && !(g.both?cross.rising(flow):flow.spike);
     const reference=previous?{time:flow.time-minute}:flow;
     const compared=targetStatus(p,reference,t);
     return {...identity(p),checkedAt:src?.asOf??null,flow,reaction:previous?{...compared,previous:true}:compared,firstSeen,
       stale:!!src&&t-src.asOf>staleAfterMs,
       error:taggedError ? p.source.key+": "+taggedError.message : src && !flow ? "Нет свежего окна источника" : null};
   }
+  function bothRow(g,p,t) {
+    const a=outputStatus(g,p,t),b=outputStatus(g,flipped(p),t);
+    const qualified=r=>cross.rising(r.flow)&&!r.stale&&!r.error;
+    const aa=qualified(a),bb=qualified(b), together=aa&&bb&&a.flow.time===b.flow.time;
+    // If dates differ, surface the newer qualified observation. If both qualify
+    // in the same minute, candle timing cannot tell who traded first.
+    const r=bb&&(!aa||b.flow.time>a.flow.time)?b:a;
+    const event=aa||bb;
+    const compare=event?cross.comparison(r.flow,r.reaction):"watching";
+    return {...r, event, compare:together?"both-up":compare, simultaneous:together,
+      peerCheckedAt:samples.get(slotId(r.target))?.asOf??null,
+      otherFlow:(r===a?b:a).flow,peerError:(r===a?b:a).error,
+      chartPair:identity(p), day:g.day?.get(p.base)??null};
+  }
   async function view(q) {
-    const t=now(), {source,target}=pairOf(q), id=source+">"+target;
-    const empty=(status,errors)=>({at:t,source,target,coverage:0,scanning:0,cap:rowCap+pinCap,staleAfterMs,focus:null,errors,rows:[],matches:[],history:[],status});
+    const t=now(), {source,target}=pairOf(q), both=q.get("both")==="1";
+    const id=(both?"both:":"")+source+">"+target;
+    const empty=(status,errors)=>({at:t,source,target,coverage:0,scanning:0,cap:rowCap+pinCap,staleAfterMs,focus:null,errors,rows:[],matches:[],history:[],status,both,eligible:0,priced:0});
     if(source===target || !allowed(source) || !allowed(target)) return empty("invalid",["Выберите два разных поддерживаемых рынка"]);
     prune(t);
     let g=groups.get(id);
@@ -208,7 +245,7 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
       if(groups.size>=groupCap) return empty("busy",["Монитор занят: ограничение на одновременные комбинации"]);
       let journal=journals.get(id);
       if(!journal){journal={touch:t,history:new Map()};journals.set(id,journal);}
-      g={source,target,touch:t,nextCatalog:0,catalogue:new Map(),selected:[],pins:new Map(),history:journal.history,issues:[]};
+      g={source,target,both,touch:t,nextCatalog:0,catalogue:new Map(),selected:[],pins:new Map(),history:journal.history,issues:[]};
       groups.set(id,g);
     }
     g.touch=t;journals.get(id).touch=t;init();
@@ -220,22 +257,29 @@ function createBridge({adapter,refresh=universe.refresh,refreshMarkets=universe.
     const pattern=(q.get("q")||"").trim().toUpperCase().replace(/[\s/_-]+/g,"").slice(0,40);
     const matches=pattern?[...g.catalogue.values()].filter(p=>[p.base,p.source.raw,p.target.raw].some(id=>id.replace(/[\s/_-]+/g,"").includes(pattern)))
       .sort((a,b)=>(b.base===pattern)-(a.base===pattern)||a.base.localeCompare(b.base)).slice(0,12).map(identity):[];
-    const rows=members(g).map(p=>outputStatus(g,p,t)).sort((a,b)=>(b.flow?.ratio??-1)-(a.flow?.ratio??-1));
-    const history=[...g.history.values()].sort((a,b)=>b.firstSeen-a.firstSeen).slice(0,30).map(r=>({
-      ...identity(r),flow:r.flow,firstSeen:r.firstSeen,checkedAt:r.checkedAt,
-      reaction:targetStatus(r,r.flow,t,true),stale:t-r.checkedAt>staleAfterMs,error:null,
-    }));
-    return {at:t,source,target,coverage:g.catalogue.size,scanning:rows.length,cap:rowCap+pinCap,staleAfterMs,
+    const rows=members(g).map(p=>both?bothRow(g,p,t):outputStatus(g,p,t))
+      .sort((a,b)=>both?(Number(b.event)-Number(a.event)||
+        (b.event?(b.flow.change-a.flow.change):(b.day?.rank??-1)-(a.day?.rank??-1))):
+        (b.flow?.ratio??-1)-(a.flow?.ratio??-1));
+    const history=[...g.history.values()].sort((a,b)=>b.firstSeen-a.firstSeen).slice(0,30).map(r=>{
+      const reaction=targetStatus(r,r.flow,t,true);
+      return {...identity(r),flow:r.flow,firstSeen:r.firstSeen,checkedAt:r.checkedAt,
+        reaction,compare:both?cross.comparison(r.flow,reaction):null,
+        event:true,stale:t-r.checkedAt>staleAfterMs,error:null};
+    });
+    return {at:t,source,target,both,eligible:g.eligible??0,priced:g.priced??0,coverage:g.catalogue.size,scanning:rows.length,cap:rowCap+pinCap,staleAfterMs,
       focus:watch?(g.selected.includes(watch)||g.pins.has(watch)?"watching":g.catalogue.has(watch)?"busy":"not-found"):null,
       errors:g.issues,rows,matches,history,status:g.catalogue.size?"ok":"unavailable"};
   }
   function outcome(q) {
     const {source,target}=pairOf(q),t=now();
     if(source===target||!allowed(source)||!allowed(target)) return {status:"invalid"};
-    const journal=journals.get(source+">"+target);
+    const both=q.get("both")==="1", prefix=both?"both:":"";
+    const journal=journals.get(prefix+source+">"+target);
+    const reverse=both?journals.get(prefix+target+">"+source):null;
     const res=outcomes.outcome(q,id=>{
-      const r=journal?.history.get(id);
-      return r?{...r,spot:r.target.raw,perp:null}:null;
+      const r=journal?.history.get(id)||reverse?.history.get("reverse:"+id);
+      return r&&r.source.key===source&&r.target.key===target?{...r,spot:r.target.raw,perp:null}:null;
     },(_type,symbol)=>{
       const s=samples.get(target+"/"+symbol);
       return s?{asOf:s.asOf,bars:s.rows}:null;
