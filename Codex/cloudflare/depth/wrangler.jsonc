@@ -1,0 +1,12 @@
+{
+  "name": "market-pulse-depth",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-07",
+  "triggers": {"crons": ["* * * * *"]},
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "market-pulse-depth",
+    // Replace this local-only ID with the ID from D1 before a remote deploy.
+    "database_id": "00000000-0000-0000-0000-000000000000"
+  }]
+}

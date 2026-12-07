@@ -38,7 +38,7 @@
   modes.innerHTML='<button id="heatArchive" class="btn ghost" type="button" aria-pressed="false">История 6ч</button><button id="heatNow" class="btn ghost" type="button" aria-pressed="true">Сейчас</button><button id="heatArchiveCsv" class="btn ghost" type="button" hidden>CSV архива</button><span id="heatArchiveInfo" class="tool-note" role="status"></span>';
   panel.querySelector("#heatStatus").before(modes);
   const archiveBtn=field("heatArchive"), liveBtn=field("heatNow"), archiveInfo=field("heatArchiveInfo"),csv=field("heatArchiveCsv");
-  const viewportCount={live:Number(field("heatWindow").value),archive:240};
+  const viewportCount={live:Number(field("heatWindow").value),archive:500};
   field("heatWindow").max=exact?180:240;
   function elapsed(ms) {
     if(!Number.isFinite(ms)||ms<0)return "—";
@@ -49,11 +49,12 @@
     const c=d.coverage, src=d.sources, time=t=>new Date(t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
     if(!c||!src)return "Архив: "+d.rows.length+" снимков · "+time(d.rows[0].time)+"–"+time(d.rows.at(-1).time)+". Пропуски не заполняются.";
     const chunks=[
-      "Снимки: "+src.github.count+" сохранено + "+src.runtime.count+" временно",
+      "Снимки: "+(src.cloudflare?src.cloudflare.count+" Cloudflare + ":"")+src.github.count+" GitHub + "+src.runtime.count+" временно",
       c.binsWithObservation+"/"+c.totalBins+" интервалов по 10 мин со снимком",
       "последний в "+time(c.latestAt)+" ("+elapsed(c.latestAgeMs)+" назад)",
       "макс. пропуск "+elapsed(c.maxGapMs),
     ];
+    if(["stale","unavailable"].includes(src.cloudflare?.status))chunks.push("архив Cloudflare сейчас недоступен");
     if(src.github.status==="stale"||src.github.status==="unavailable")chunks.push("архив GitHub сейчас недоступен");
     return chunks.join(" · ")+".";
   }
@@ -76,7 +77,7 @@
     if(mode!==value) {
       const range=field("heatWindow");
       viewportCount[mode]=Number(range.value);
-      range.max=value==="archive"?240:exact?180:240;
+      range.max=value==="archive"?500:exact?180:240;
       range.value=viewportCount[value];
       field("heatOffset").value=0;
     }
@@ -99,7 +100,7 @@
       if(!Number.isFinite(row.time)||!Number.isFinite(row.mid))continue;
       const t=new Date(row.time);
       if(!Number.isFinite(t.getTime()))continue;
-      const origin=row.source==="github"?"github":row.source==="runtime"?"runtime":"unknown";
+      const origin=["github","runtime","cloudflare"].includes(row.source)?row.source:"unknown";
       for(const side of ["bids","asks"])for(const level of row[side]||[]) {
         if(Number.isFinite(level.price)&&Number.isFinite(level.size))
           out.push([t.toISOString(),origin,side,level.price,level.size,row.mid].join(","));
