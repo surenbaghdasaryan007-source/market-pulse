@@ -2,7 +2,7 @@
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.TradeCheckCore = factory();
 })(globalThis, () => {
-  const MAX_AGE_MS = 30000;
+  const MAX_AGE_MS = 30000, MAX_COMPARISON_SKEW_MS = 5000;
   const finitePositive = value => Number.isFinite(value) && value > 0;
   const bad = (code, extra) => ({ok:false,code,...extra});
   const timeMs = stamp => finitePositive(stamp) ? (stamp >= 1e12 ? stamp : stamp*1000) : null;
@@ -70,5 +70,27 @@
       entrySlipPct,exitSlipPct,grossCost,grossPct:grossCost/notional*100,fees,netCost,
       netPct:netCost===null?null:netCost/notional*100,breakeven};
   }
-  return {estimate,inspectBook,MAX_AGE_MS};
+  function compare(a, b, {now=Date.now()}={}) {
+    if (!a?.out?.ok || !b?.out?.ok) return bad("COMPARE_DATA");
+    const A=a.book, B=b.book;
+    if (!A || !B || A.key===B.key || !["spot","perp"].includes(A.key?.split(":")[1]) ||
+        A.key.split(":")[1]!==B.key?.split(":")[1] ||
+        typeof A.base!=="string" || !A.base || A.base!==B.base ||
+        typeof A.quote!=="string" || !A.quote || A.quote!==B.quote) return bad("COMPARE_MARKET");
+    for (const result of [a,b]) {
+      const fresh=inspectBook(result.book,{venue:result.book.key,product:result.book.raw},now);
+      if (!fresh.ok) return bad(fresh.code);
+    }
+    // No cross-book ranking if receipt or declared observations were far apart.
+    if (Math.abs(A.at-B.at)>MAX_COMPARISON_SKEW_MS ||
+        Math.abs(a.out.stamp-b.out.stamp)>MAX_COMPARISON_SKEW_MS) return bad("COMPARE_TIME");
+    const allIn=a.out.netCost!==null&&b.out.netCost!==null;
+    const metric=allIn?"netCost":"grossCost";
+    const [one,two]=[a.out[metric],b.out[metric]];
+    if(![one,two].every(x=>Number.isFinite(x)&&x>=0))return bad("COMPARE_DATA");
+    const delta=Math.abs(one-two);
+    const epsilon=1e-8*Math.max(1,one,two);
+    return {ok:true,allIn,quote:A.quote,delta,winner:delta<=epsilon?null:one<two?0:1};
+  }
+  return {estimate,inspectBook,compare,MAX_AGE_MS,MAX_COMPARISON_SKEW_MS};
 });

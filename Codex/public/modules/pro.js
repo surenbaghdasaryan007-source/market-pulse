@@ -13,8 +13,8 @@ export function mount() {
     </section>
     <section class="tool-panel">
       <h2>2. Сколько съест вход?</h2>
-      <p>Укажи пару, направление, размер и свою комиссию. Оценим цену исполнения и издержки по текущим уровням стакана, а не по красивой цене на графике.</p>
-      <div class="tool-toolbar"><a class="btn" href="/trade-check">Проверить сделку</a></div>
+      <p>Проверь одинаковый размер позиции на двух биржах. Сравни спред, проскальзывание и стоимость входа и сразу выхода по видимым уровням стакана.</p>
+      <div class="tool-toolbar"><a class="btn" href="/trade-check?venue=binance%3Aspot&amp;product=ZECUSDT&amp;compareVenue=bingx%3Aspot&amp;compareProduct=ZEC-USDT">Сравнить на примере ZEC</a></div>
     </section>
     <section class="tool-panel">
       <h2>3. Что было после всплеска?</h2>

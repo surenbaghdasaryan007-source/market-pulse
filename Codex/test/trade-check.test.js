@@ -76,3 +76,34 @@ test("never reports a full estimate when only one or neither side fills",()=>{
   approximate(x.open.quote,202);
   approximate(x.open.base,1+101/103);
 });
+
+test("two exact books compare the same size, with separate fees that can reverse the result",()=>{
+  const {compare}=require("../public/trade-check-core");
+  const other={venue:"binance:perp",product:"BTCUSDT"};
+  const A=book(), B=book({key:other.venue,raw:other.product,at:now-80,bids:[level(98.95,2),level(97,1)],asks:[level(101.02,2),level(103,1)]});
+  const result=(b,p,feePct)=>({book:b,out:estimate(b,args({pair:p,feePct}))});
+  const noFees=compare(result(A,pair,null),result(B,other,.02),{now});
+  assert.equal(noFees.ok,true);
+  assert.equal(noFees.allIn,false);
+  assert.equal(noFees.winner,1);
+  const withFees=compare(result(A,pair,0),result(B,other,1.2),{now});
+  assert.equal(withFees.allIn,true);
+  assert.equal(withFees.winner,0);
+  assert.equal(compare(result(A,pair,0),result({...A,key:other.venue,raw:other.product},other,0),{now}).winner,null);
+});
+
+test("cost comparison declines unequal quote, market type, ticker, stale or asynchronous books",()=>{
+  const {compare}=require("../public/trade-check-core");
+  const side=(b,p=pair)=>({book:b,out:estimate(b,args({pair:p}))});
+  const other={venue:"okx:perp",product:"BTC-USDT-SWAP"};
+  const B=book({key:other.venue,raw:other.product});
+  assert.equal(compare(side(book()),side(B,other),{now}).ok,true);
+  assert.equal(compare(side(book()),side({...B,base:"1000BTC"},other),{now}).code,"COMPARE_MARKET");
+  assert.equal(compare(side(book()),side({...B,quote:"USDC"},other),{now}).code,"COMPARE_MARKET");
+  const spot={venue:"okx:spot",product:"BTC-USDT"};
+  assert.equal(compare(side(book()),side({...B,key:spot.venue,raw:spot.product},spot),{now}).code,"COMPARE_MARKET");
+  assert.equal(compare(side(book()),side({...B,time:now-8000},other),{now}).code,"COMPARE_TIME");
+  assert.equal(compare(side(book()),side({...B,time:null,at:now-7000},other),{now}).code,"COMPARE_TIME");
+  assert.equal(compare(side(book()),side(B,other),{now:now+31000}).code,"STALE");
+  assert.equal(compare(side(book()),side({...B,bids:[level(99,.001)]},other),{now}).code,"COMPARE_DATA");
+});
