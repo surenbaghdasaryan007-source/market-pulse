@@ -18,6 +18,8 @@
   // One silhouette per section, with the same currentColor stroke as the shell.
   const paths = Object.freeze({
     overview: "M3 4h18v16H3zM3 9h18M9 9v11",
+    pro: "M3 18h18M5 14l4-5 4 3 6-7M15 5h4v4",
+    "trade-check": "M5 4h14v16H5zM8 9l1 1 2-2m2 1h3M8 15l1 1 2-2m2 1h3",
     charts: "M5 3v4m0 8v6M3 7h4v8H3zM12 2v3m0 6v8m-2-14h4v6h-4zM19 6v6m0 6v4m-2-10h4v6h-4z",
     multichart: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
     workspace: "M3 7h18v14H3zM8 7V4h8v3M3 12l9 3 9-3M12 13v4",

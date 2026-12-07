@@ -110,13 +110,13 @@ if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.excha
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar", "volume-bridge"].includes(route)) {
+if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar", "volume-bridge", "pro", "trade-check"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }
 if (["arbitrage", "liquidations", "whales"].includes(route))
   $("#contextExchange").parentElement.hidden = true;
-if(qualified){
+if(qualified && route!=="trade-check"){
   $("#assetActions").hidden=false;
   $("#assetActions").innerHTML=esc(ctx.venue+" · "+ctx.product)+" "+[["/charts","График"],["/structure","SMC"],["/multi-timeframe","Таймфреймы"],["/sessions","Сессии"],["/orderflow","Order Flow"],["/multichart","Multichart"],["/risk","Риск"],["/replay","Replay"],["/backtest","Backtest"],["/algo-radar","Algo Radar"]].map(([p,t])=>'<a href="'+esc(link(p))+'">'+t+'</a>').join("");
 }else $("#assetActions").innerHTML = actions();

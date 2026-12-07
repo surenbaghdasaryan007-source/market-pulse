@@ -7,6 +7,7 @@
       "Рабочее пространство",
       [
         ["overview", "Обзор рынка", "/"],
+        ["pro", "Market Pulse Pro", "/pro"],
         ["charts", "Графики", "/charts"],
         ["multichart", "Multichart", "/multichart"],
         ["workspace", "Workspace", "/workspace"],
@@ -52,6 +53,7 @@
         ["journal", "Торговый журнал", "/journal"],
         ...[
           ["risk", "Риск и позиция"],
+          ["trade-check", "Проверка сделки"],
           ["replay", "Market Replay"],
           ["backtest", "Backtesting"],
           ["paper", "Paper Trading"],
@@ -71,7 +73,7 @@
   ];
   const assets = ["BTC", "ETH", "SOL", "XRP", "DOGE"];
   const catalogVenues = ["kraken:spot", "hyperliquid:perp", ...["binance","bybit","bingx","okx","gate","mexc","bitget"].flatMap(x=>[x+":spot", x+":perp"])];
-  const exactRoutes = new Set(["/charts","/structure","/multi-timeframe","/sessions","/replay","/backtest","/orderflow","/multichart","/risk","/algo-radar","/volatility","/radar","/funding","/open-interest","/liquidity","/correlation","/strength","/alerts","/liquidations","/arbitrage","/intelligence","/whales"]);
+  const exactRoutes = new Set(["/charts","/structure","/multi-timeframe","/sessions","/replay","/backtest","/orderflow","/multichart","/risk","/trade-check","/algo-radar","/volatility","/radar","/funding","/open-interest","/liquidity","/correlation","/strength","/alerts","/liquidations","/arbitrage","/intelligence","/whales"]);
   const perpetualOnly = new Set(["/funding","/open-interest"]);
   function pair(venue, product) {
     return catalogVenues.includes(venue) && typeof product === "string" &&
