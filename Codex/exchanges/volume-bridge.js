@@ -3,19 +3,21 @@ const {refresh,refreshMarkets,venue}=require("./universe");
 const {request}=require("../data-hub");
 const {setTimeout:delay}=require("node:timers/promises");
 const {minute,binanceBar,bingxBar,indexBars,summarize,comparison,bridgePairs}=require("./volume-bridge-core");
+const outcomes=require("./volume-outcomes");
 const interval=8_000, activeCap=18, pinCap=4, ageLimit=55_000;
 const records=new Map(), pins=new Map(), attempts=new Map(), health=new Map(), recent=new Map();
+const outcomeBooks=new Map();
 let catalogue=new Map(), shortlist=[], touch=0, nextAt=0, lastSelect=0, lastCatalog=0, working=null, timer;
 const bn="https://data-api.binance.vision/api/v3/klines";
 const bx="https://open-api.bingx.com/openApi/";
-async function source(kind,id,asOf) {
+async function source(kind,id,asOf,lookback=5) {
   const pause=health.get(kind);
   if (pause && pause.until>asOf) throw Error("Источник временно на паузе");
   try {
     const data= await request(kind==="binance"
       ? bn+"?symbol="+encodeURIComponent(id)+"&interval=1m&limit=23"
       : bx+(kind==="spot"?"spot/v2/market/kline":"swap/v3/quote/klines")
-        +"?symbol="+encodeURIComponent(id)+"&interval=1m&limit=5");
+        +"?symbol="+encodeURIComponent(id)+"&interval=1m&limit="+lookback);
     if (kind!=="binance" && Number(data.code)!==0) throw Error("BingX API "+data.code);
     const rows=kind==="binance"?data:data.data;
     if (!Array.isArray(rows) || !rows.length) throw Error("Пустой ответ источника");
@@ -47,10 +49,14 @@ async function markets(now) {
 }
 async function scan(pair) {
   const asOf=Date.now();
+  // Reuse the scanner's requests. Only instruments with a recorded signal
+  // need a longer response; opening the outcome panel adds no API traffic.
+  const hasOutcome=[...recent.values()].some(r=>r.base===pair.base && asOf-r.flow.time<=outcomes.retention);
+  const lookback=hasOutcome ? 33 : 5;
   const [a,b,c]=await Promise.allSettled([
     source("binance",pair.binance,asOf),
-    pair.spot?source("spot",pair.spot,asOf):null,
-    pair.perp?source("perp",pair.perp,asOf):null,
+    pair.spot?source("spot",pair.spot,asOf,lookback):null,
+    pair.perp?source("perp",pair.perp,asOf,lookback):null,
   ]);
   const now=Date.now(), t=Math.floor(asOf/minute)*minute;
   const current=a.status==="fulfilled"?summarize(a.value,t,asOf):null;
@@ -69,9 +75,23 @@ async function scan(pair) {
     error:a.status==="rejected"?a.reason.message:!flow?"Нет свежего минутного окна":null,
     spotReaction:reaction(b,pair.spot,comparisonWindow),perpReaction:reaction(c,pair.perp,comparisonWindow)};
   records.set(pair.base,result);
-  for(const anomaly of [current,closed].filter(f=>f?.spike)) {
+  const anomalies=[current,closed].filter(f=>f?.spike);
+  if (hasOutcome || anomalies.length) for (const [type, result] of [["spot",b],["perp",c]]) {
+    if (result.status!=="fulfilled" || !result.value || !pair[type]) continue;
+    const key=type+":"+pair[type], previous=outcomeBooks.get(key);
+    // Limit to already-closed minutes at request start, then join older
+    // observations so a later sparse response never erases prior evidence.
+    const fresh=new Map([...result.value].filter(([time])=>time+minute<=asOf && asOf-time<=outcomes.retention+2*minute));
+    for (const [time, row] of previous?.bars || [])
+      if (asOf-time<=outcomes.retention+2*minute && !fresh.has(time)) fresh.set(time,row);
+    outcomeBooks.delete(key);
+    outcomeBooks.set(key,{asOf,bars:fresh});
+  }
+  while (outcomeBooks.size>96) outcomeBooks.delete(outcomeBooks.keys().next().value);
+  for(const anomaly of anomalies) {
     const id=pair.base+"@"+anomaly.time, prior=recent.get(id);
-    recent.set(id,{...pair,flow:anomaly, firstSeen:prior?.firstSeen??now,
+    recent.set(id,{...pair,spot:prior ? prior.spot : pair.spot,perp:prior ? prior.perp : pair.perp,
+      flow:anomaly, firstSeen:prior?.firstSeen??now,
       updatedAt:now,spotReaction:reaction(b,pair.spot,anomaly),perpReaction:reaction(c,pair.perp,anomaly)});
   }
 }
@@ -85,6 +105,7 @@ function run() {
     const selection=[...new Set([...pins.keys(),...shortlist.map(p=>p.base)])];
     const active=new Set(selection);
     for (const map of [records,attempts]) for(const k of map.keys()) if(!active.has(k)) map.delete(k);
+    for(const [k,r] of outcomeBooks) if(now-r.asOf>outcomes.retention)outcomeBooks.delete(k);
     for (const [k,r] of recent) if (now-r.flow.time>30*minute) recent.delete(k);
     while(recent.size>160) recent.delete(recent.keys().next().value);
     const batch=selection.sort((a,b)=>(attempts.get(a)||0)-(attempts.get(b)||0)).slice(0,5);
@@ -126,4 +147,7 @@ async function view(query) {
     errors,rows,matches,history:[...recent.values()].filter(r=>now-r.flow.time<=30*minute)
       .sort((a,b)=>b.firstSeen-a.firstSeen).slice(0,30)};
 }
-module.exports={view};
+function outcome(query) {
+  return outcomes.outcome(query,id=>recent.get(id),(type,symbol)=>outcomeBooks.get(type+":"+symbol));
+}
+module.exports={view,outcome};
