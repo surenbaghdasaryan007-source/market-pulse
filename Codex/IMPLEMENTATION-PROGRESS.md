@@ -345,3 +345,9 @@ The Events and Active Algorithms search offers exact catalog contracts for expli
 - Trade check uses the exact public quote- or USDT perpetual-market book, sweeps both sides for the same base quantity, uses the user's explicit fee and declines unsafe or incomplete estimates. This is separate from the existing manual Position & Risk model.
 - Volume spike review computes +1/+5/+15-minute changes from the first new minute after first observation, only on exact BingX instruments and continuous closed bars. Reuses the scanner, shows pending or unavailable windows, is not a trade result, and is limited to the on-demand in-memory journal.
 - Research and pilot criteria are in PRO-PRODUCT-RESEARCH.md. The product hypothesis remains untested with paying users.
+
+### Choose any integrated exchange on either side of the volume bridge
+- Two independent source/reaction selectors cover Binance, Bybit, BingX, OKX, Gate.io, MEXC, Bitget, Kraken and Hyperliquid (16 integrated market types). Spot and perpetual contracts are distinct. The selected direction survives refresh and can be shared in a URL.
+- Each row uses two exact venue symbols from current catalogues. Same stable quote is preferred; if matched on USD/USDT/USDC, both quote currencies stay visible and volumes are never pooled or compared as absolute values across currencies. Missing, unclosed, stale and unavailable data display different states.
+- Compare the target's movement and its own relative volume, independent of the source ratio; aggressor data is shown only where reported. Click through to the originating trade tape (not pending orders), both charts, and the exact target's cost check.
+- Observed events and review windows are scoped to the chosen direction; a prior journal is never treated as evidence for a different exchange pair. The bounded shared sampler replaces none of the other terminal streams. Not every venue exposes all candle fields or grants public access in every environment.

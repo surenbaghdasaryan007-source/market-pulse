@@ -395,8 +395,12 @@ const server = http.createServer(async (req, res) => {
           const u=require('./exchanges/universe'),key=url.searchParams.get('venue')||'kraken:spot';
           await u.refresh(key); data=u.page(key,url.searchParams);
         } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));
-        else if (p === '/api/lab/volume-bridge') data=await require('./exchanges/volume-bridge').view(url.searchParams);
-        else if (p === '/api/lab/volume-outcome') data=await require('./exchanges/volume-bridge').outcome(url.searchParams);
+        else if (p === '/api/lab/volume-bridge' || p === '/api/lab/volume-outcome') {
+          const args=url.searchParams;
+          const chosen=args.has('source')||args.has('target');
+          const bridge=chosen?require('./exchanges/multi-volume-bridge'):require('./exchanges/volume-bridge');
+          data=await (p.endsWith('volume-bridge') ? bridge.view(args) : bridge.outcome(args));
+        }
         else if (p === '/api/lab/algo-search') data=await require('./exchanges/algo-pair-search').searchPairs(url.searchParams.get('venue'),url.searchParams.get('q'));
         else if (p === '/api/lab/rankings') data=await require('./exchanges/rankings').rankings(url.searchParams.get('venue')||'kraken:spot');
         else if (p === '/api/lab/derivative-history') data=await require('./exchanges/derivative-history').derivativeHistory(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('kind'));
