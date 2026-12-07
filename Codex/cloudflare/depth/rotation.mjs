@@ -3,6 +3,14 @@ import base from "../../exchanges/depth-sample.js";
 const {VENUES,validProduct,sampleMarket}=native;
 const mins=60_000, group=360*mins;
 export const ROTATION_WINDOW=8*group;
+const seeded=typeof __ARCHIVE_CATALOG_SEED__==="undefined"?{}:__ARCHIVE_CATALOG_SEED__;
+async function seedFor(venue) {
+  const encoded=seeded[venue];
+  if(!encoded)return null;
+  const bytes=Uint8Array.from(atob(encoded),x=>x.charCodeAt(0));
+  const plain=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(plain).json();
+}
 const dataRoot="https://raw.githubusercontent.com/surenbaghdasaryan007-source/market-pulse/depth-universe-data/";
 const pilot=new Set(base.CLOUD_MARKETS.map(([v,p])=>v+"\n"+p));
 export const isPilot=(venue,product)=>pilot.has(venue+"\n"+product);
@@ -45,7 +53,14 @@ export async function rotate(db,scheduledAt,{limit=12,fetchImpl=fetch,observe=sa
     const r=await fetchImpl(dataRoot+venue.replace(":","-")+".json",{signal:AbortSignal.timeout(5000),redirect:"error"});
     if(!r.ok)throw Error("Catalog HTTP "+r.status);
     page=select(await r.json(),venue,last,batchSize(String(limit)));
-  }catch{manifestStatus="unavailable";}
+  }catch(e){
+    console.warn("Depth catalog read",venue,String(e?.message??e).slice(0,120));
+    manifestStatus="unavailable";
+    try{
+      const fallback=await seedFor(venue);
+      if(fallback){page=select(fallback,venue,last,batchSize(String(limit)));manifestStatus="seed";}
+    }catch{}
+  }
   const commands=[],counts={venue,attempted:page.chosen.length,written:0,failed:0,manifestStatus};
   for(let j=0;j<page.chosen.length;j+=6){
     await Promise.all(page.chosen.slice(j,j+6).map(async ([product,multiplier])=>{
@@ -55,7 +70,7 @@ export async function rotate(db,scheduledAt,{limit=12,fetchImpl=fetch,observe=sa
         commands.push(db.prepare("INSERT INTO universe_depth(venue,product,bucket,slot,observed,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(venue,product,bucket) DO UPDATE SET slot=excluded.slot,observed=excluded.observed,payload=excluded.payload WHERE excluded.slot>universe_depth.slot")
           .bind(venue,product,Math.floor(slot/group)%8,slot,row.time,JSON.stringify(row)));
         counts.written++;
-      }catch{counts.failed++;}
+      }catch(e){counts.failed++;if(!counts.error)counts.error=String(e?.message??e).slice(0,100);}
     }));
   }
   const update="INSERT INTO universe_cursor(name,venue_index,product,slot,round,done) VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET venue_index=excluded.venue_index,product=excluded.product,slot=excluded.slot,round=excluded.round,done=excluded.done WHERE excluded.slot>universe_cursor.slot";
