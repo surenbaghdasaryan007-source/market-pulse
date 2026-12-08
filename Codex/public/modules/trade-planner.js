@@ -64,6 +64,13 @@ const zoneStatus=s=>({active:"Активна",mitigated:"Протестиров�
 
 export async function mount() {
   const q=new URLSearchParams(location.search);
+  function takeInvite() {
+    const candidate=new URLSearchParams(location.hash.slice(1)).get("invite");
+    if(candidate===null) return null;
+    history.replaceState(null,"",location.pathname+location.search);
+    return candidate.length<=400 ? candidate : null;
+  }
+  const invite=takeInvite();
   const direct=MPNav.pair(q.get("venue"),q.get("product"));
   const validStyle=Object.hasOwn(styles,q.get("style"))?q.get("style"):"intraday";
   const validRR=Number(q.get("minRR"));
@@ -174,7 +181,8 @@ export async function mount() {
   style.onchange=()=>{currentStyle=style.value;clearResult();};
   rr.oninput=clearResult;
   let tgTimer, tgSeq=0, tgInFlight=false, tgPolls=0, tgUrl=null, tgExpiry=null;
-  let preference=q.get("mode");
+  if(invite) $("tpToken").value=invite;
+  let preference=invite?"pro":q.get("mode");
   function haltTelegramPoll(){
     clearTimeout(tgTimer);tgTimer=null;tgPolls=0;tgSeq++;tgInFlight=false;
   }
@@ -195,6 +203,13 @@ export async function mount() {
     if(proView&&access.pro)fetchTelegram();
   }
   mode.onchange=()=>setMode(mode.value,{replace:true});
+  window.addEventListener("hashchange",()=>{
+    const next=takeInvite();
+    if(next && !access.pro) {
+      $("tpToken").value=next;
+      setMode("pro",{replace:true});
+    }
+  });
   function setAccess(data){
     access={pro:data?.pro===true,enabled:data?.enabled===true};
     $("tpLogout").hidden=!access.pro;
@@ -207,7 +222,7 @@ export async function mount() {
       $("tpTGLink").removeAttribute("href");$("tpTGLink").hidden=true;
     }
     $("tpAccess").textContent=access.pro?"PRO доступен в этой сессии.":
-      access.enabled?"Бета без списаний. Введи личный код приглашения. Для повторного входа используй тот же код до окончания его срока.":
+      access.enabled?"Бета без списаний. Введи личный код приглашения. Для повторного входа открой личную ссылку или введи тот же код до окончания его срока.":
       "Доступ PRO сейчас не настроен. Обычный анализ работает без кода.";
   }
   async function getAccess(){
