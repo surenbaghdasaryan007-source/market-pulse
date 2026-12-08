@@ -25,3 +25,6 @@ Position & Risk uses balance, maximum risk, entry, stop, an optional target, and
 ## Deferred or partial
 
 No separately validated Absorption Reversal, algorithmic Accumulation/Distribution, Squeeze or independent trend continuation strategy; available verified context may explain quality only. No independent evidence for a predictive derivatives weight, 24/7 worker, long-history replay/walk-forward optimization, full paid plans or CVD/venue liquidations coverage. Existing SMC supports more structures than the planner can prioritize; do not treat unavailable or ignored structures as not occurring.
+
+### Приглашение в закрытую бету
+При настроенном серверном MP_PLANNER_PRO_SECRET команда `node scripts/issue-planner-pro.js tester_id 168 --link` выдаёт личную ссылку на семь дней. Назначайте отдельный постоянный идентификатор каждому участнику. Ссылка является секретом: передавайте её лично, не публикуйте в задачах и чатах группы. Участник открывает ссылку и нажимает «Активировать PRO». Она подходит для повторного входа до истечения срока. После истечения оператор может выдать новое приглашение для того же идентификатора. Изменение серверного секрета прекращает действие всех старых ссылок и сессий. Списаний нет.
