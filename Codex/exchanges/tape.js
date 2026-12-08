@@ -149,4 +149,4 @@ async function tape(key, raw) {
     rows: await load(key, m),
   }));
 }
-module.exports = { tape, fill, milliseconds };
+module.exports = { tape, fill, milliseconds, load };

@@ -47,5 +47,8 @@ async function collect(dir,adapters=venues,fallback=productionList) {
     }catch(e){console.warn(venue,"catalog unavailable; keeping last verified file:",e.message);}
   }));
 }
-if(require.main===module)collect(process.argv[2]).catch(e=>{console.error(e.message);process.exitCode=1;});
+if(require.main===module)collect(process.argv[2]).then(async()=>{
+  try{await require("./save-trade-heartbeat").save(process.argv[2]);}
+  catch(e){console.warn("Trade heartbeat skipped:",e.message);}
+}).catch(e=>{console.error(e.message);process.exitCode=1;});
 module.exports={manifest,collect,productionList};

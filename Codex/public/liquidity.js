@@ -10,6 +10,7 @@
     panel.setAttribute("aria-labelledby","bookTitle");
     host.replaceChildren(panel);
     const dom = TerminalOrderBook.mount(panel);
+    MPTradeHistory.mount(panel.querySelector("[data-dom-trades]"))(selected);
     const actions = document.createElement("div");
     actions.className = "dom-controls";
     actions.innerHTML = '<button class="btn ghost" id="liquidityAssetPicker" data-market-picker type="button" aria-label="Актив: выбрать торговую пару" aria-haspopup="dialog">Актив ▾</button><a class="btn ghost" href="/liquidity">К обзору</a>';
@@ -134,6 +135,9 @@
     return;
   }
   const dom = TerminalOrderBook.mount(document.querySelector("#terminalBook"));
+  const bookHistory=MPTradeHistory.mount(document.querySelector("#terminalBook [data-dom-trades]"));
+  const largeAnchor=document.querySelector("#tradesEmpty").parentElement;
+  const largeHistory=["kraken","hyperliquid"].map(exchange=>[exchange,MPTradeHistory.mount(largeAnchor)]);
   const $ = selector => document.querySelector(selector);
   const state = { data:null, asset:'BTC', venue:'hyperliquid', requestId:0, liquidationRequestId:0, liquidationDisplayedAsset:null, fetchError:false };
   const stream = { generation:0, socket:null, retry:null, ping:null, renderTimer:null, book:null, venue:null, lastUpdate:0, startedAt:0, attempts:0, tape:[] };
@@ -275,6 +279,7 @@
   }
   let lastTrades, fallbackTape=[];
   function renderBook() {
+    bookHistory(MPTradeHistory.legacy(state.venue,state.asset));
     const data = state.data?.venues?.[state.venue];
     const live = isLive(), quote = unit(state.venue);
     const book = live ? stream.book : data?.book;
@@ -331,6 +336,7 @@
   }
   function renderTrades() {
     const threshold = Number($('#tradeThreshold').value);
+    for(const [exchange,set] of largeHistory)set(MPTradeHistory.legacy(exchange,state.asset),threshold);
     const all = Object.entries(state.data?.venues || {}).flatMap(([venue, data]) => (data.trades || []).map(trade => ({...trade, venue, market:data.market})));
     const trades = all.filter(trade => trade.price * trade.size >= threshold).sort((a,b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)).slice(0,50);
     $('#largeTrades').innerHTML = trades.map(trade => {

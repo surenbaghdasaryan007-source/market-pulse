@@ -458,6 +458,8 @@ const server = http.createServer(async (req, res) => {
           data=depth.historySince(await depth.observe(url.searchParams.get('venue'),url.searchParams.get('product')),url.searchParams.get('since'));
         }
         else if (p === '/api/lab/depth') data=await require('./exchanges/depth').book(url.searchParams.get('venue'),url.searchParams.get('product'));
+        else if (p === '/api/lab/trade-recovery') data=await require('./exchanges/trade-recovery').instance().view(url.searchParams);
+        else if (p === '/api/lab/trade-heartbeat') data=require('./exchanges/trade-recovery').instance().checkpoint();
         else if (p === '/api/lab/tape') data=await require('./exchanges/tape').tape(url.searchParams.get('venue'),url.searchParams.get('product'));
         else if (p === '/api/lab/candles') data=await require('./exchanges/candles').candles(url.searchParams.get('venue'),url.searchParams.get('product'),url.searchParams.get('timeframe')||'1m');
         else if (p === '/api/lab/unlocks') data = await require('./unlocks-service').unlocks(Number(url.searchParams.get('year')||new Date().getUTCFullYear()));
@@ -575,6 +577,10 @@ if (require.main === module) {
       startArchiveSampler();
       server.once('close',stopArchiveSampler);
     } catch {console.error('Liquidity archive sampler unavailable.');}
+    try {
+      const recovery=require('./exchanges/trade-recovery').instance();
+      server.once('close',()=>recovery.close());
+    } catch(e) { console.error('Trade recovery:',e.message); }
     if(!process.env.MP_PLANNER_PRO_SECRET || !process.env.MP_PLANNER_TELEGRAM_TOKEN)return;
     try {
       const telegram=require('./planner-telegram');
