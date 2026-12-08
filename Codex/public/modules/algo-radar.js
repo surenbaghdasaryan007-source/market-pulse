@@ -1,3 +1,4 @@
+import "/trade-history.js";
 import { content, esc, fmt, table, row, api, store } from "/workbench.js";
 import { download } from "./pro-shared.js";
 import { walletPanel } from "./algo-wallet.js";
@@ -515,7 +516,13 @@ export async function mount() {
     warning.textContent=messages.join(" ");
     renderTape();
   }
+  function updateRecoveredTape(){
+    const node=$("arTapeRows");
+    node.recovery ||= MPTradeHistory.mount(node);
+    node.recovery(eventView() && priority ? {venue:key,product:priority} : null);
+  }
   function renderTape() {
+    updateRecoveredTape();
     const panel = $("arTape");
     panel.hidden = !eventView() || !priority;
     if (panel.hidden) return;

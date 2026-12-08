@@ -1,3 +1,4 @@
+import "/trade-history.js";
 import {
   content,
   ctx,
@@ -186,8 +187,10 @@ export async function mount() {
   timer = setInterval(()=>{if(!document.hidden)refresh();}, 30000);
   let stop = null,
     rows = [];
+  const setHistory=MPTradeHistory.mount(document.querySelector("#whaleTrades"));
   function tradeRender() {
     const min = +document.querySelector("#whaleTradeMin").value;
+    setHistory(qualified?{venue:ctx.venue,product:ctx.product}:MPTradeHistory.legacy(document.querySelector("#whaleTradeVenue").value,ctx.asset),min);
     document.querySelector("#whaleTrades").innerHTML = table(
       ["Время", "Биржа", "Агрессор", "Цена", "Размер", "≈ котировка"],
       rows
@@ -209,6 +212,7 @@ export async function mount() {
   function subscribe() {
     stop?.();
     rows = [];
+    tradeRender();
     stop = MPData.subscribe(
       {
         exchange: document.querySelector("#whaleTradeVenue").value,
@@ -242,7 +246,7 @@ export async function mount() {
     document.querySelector("#whaleTrades").before(status);
     tradeVenue.replaceChildren(new Option(ctx.venue,ctx.venue));
     tradeVenue.disabled=true;
-    refreshTape();
+    tradeRender();refreshTape();
     poll=setInterval(refreshTape,15000);
   }else{
     tradeVenue.onchange=subscribe;
