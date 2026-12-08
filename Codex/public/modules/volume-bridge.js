@@ -50,6 +50,7 @@ export function mount() {
     filter=["history","spikes"].includes(initial.get("view"))?initial.get("view"):"all",
     payload=null,generation=0,timer,inputTimer,marketTimer,outcome=null,outcomeGeneration=0,outcomeTimer,
     popup=false,first=true,seen=new Set();
+  const pendingRequests=new Map();
 
   content.innerHTML='<section class="tool-panel"><p>Выбери две биржи и найди пару. Сравни всплеск и реакцию за ту же минуту, затем открой сравнение стаканов в строке пары.</p>'
     +'<div class="tool-toolbar" id="vbMarkets"><label>Биржа 1 <select id="vbSource">'+options+'</select></label>'
@@ -137,7 +138,10 @@ export function mount() {
           +(r.otherFlow?.time===f.time?"<br>"+esc(targetName)+" · "+percent(r.otherFlow.change)+" · "+quoteVol(r.otherFlow):""),
         event?"<strong>"+esc(targetName)+"</strong><br>"+esc(status||"Реакция уточняется")+"<br>"+second
           +"<br>"+exactLink("/liquidity",r.target,"Лента сделок · "+targetName)
-          :watched&&r.peerError?esc(targetName)+": данные недоступны":"Пока нет роста со всплеском",
+          :r.peerError?esc(targetName)+": биржа не ответила"
+          :r.stale?"Данные устарели. Ждём новую минуту."
+          :r.error?"Данные источника недоступны"
+          :!f?"Ждём измерения объёма":"Пока нет роста со всплеском",
         live&&f?esc(clock(f.time)+(f.forming?" · минута ещё идёт":" · закрытая минута"))
           +(canAnalyze?'<br><button type="button" data-vb-analyze="'+esc(r.base)+'" data-minute="'+esc(f.time)
             +'" data-source="'+esc(r.source.key)+'" data-target="'+esc(r.target.key)+'">Разбор</button>':""):"—",
@@ -207,7 +211,12 @@ export function mount() {
       return;
     }
     try {
-      const d=await api("/api/lab/volume-bridge?"+new URLSearchParams({source,target,both:"1",watch:focus,q:$("vbSearch").value}));
+      const key=new URLSearchParams({source,target,both:"1",watch:focus,q:$("vbSearch").value}).toString();
+      if(!pendingRequests.has(key)){
+        const request=api("/api/lab/volume-bridge?"+key).finally(()=>pendingRequests.delete(key));
+        pendingRequests.set(key,request);
+      }
+      const d=await pendingRequests.get(key);
       if(seq!==generation)return;
       payload=d;render();
     } catch(e) {
