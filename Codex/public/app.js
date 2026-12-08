@@ -602,12 +602,16 @@ function marketTick() {
   if (interval && at-lastMarketAttempt>=interval)refresh();
   updateNearbyOverview(at);
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') return;
+let marketTimer = null;
+function syncMarketTimer() {
+  clearInterval(marketTimer); marketTimer = null;
+  if (!canFetch()) return;
   marketTick();
-});
-window.addEventListener('online', () => { marketTick(); $('.status').classList.remove('offline'); });
-window.addEventListener('offline', () => { $('#statusText').textContent = 'Нет сети'; $('.status').classList.add('offline'); });
+  marketTimer = setInterval(marketTick, 5000);
+}
+document.addEventListener('visibilitychange', syncMarketTimer);
+window.addEventListener('online', () => { syncMarketTimer(); $('.status').classList.remove('offline'); });
+window.addEventListener('offline', () => { syncMarketTimer(); $('#statusText').textContent = 'Нет сети'; $('.status').classList.add('offline'); });
 
 /* ---------- Command palette: instruments ---------- */
 MP.palette?.register(() => [
@@ -657,4 +661,4 @@ if("IntersectionObserver" in window) {
   nearOverview.add("derivatives");nearOverview.add("brief");
   Promise.race([initialQuotes,new Promise(resolve=>setTimeout(resolve,1200))]).then(()=>updateNearbyOverview());
 }
-setInterval(marketTick,5000);
+syncMarketTimer();

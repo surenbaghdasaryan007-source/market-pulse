@@ -79,19 +79,27 @@
   }
 
   /* ---------- Segmented controls with a liquid thumb ---------- */
+  const thumbTargets = new WeakMap();
   function syncThumb(group, animate) {
     const thumb = group.querySelector('.segmented-thumb');
     const active = group.querySelector('.active, [aria-checked="true"], [aria-selected="true"]');
     if (!thumb) return;
-    if (!active || active.offsetParent === null) { thumb.style.opacity = '0'; return; }
+    if (!active || active.offsetParent === null) {
+      thumbTargets.delete(thumb);
+      gsap?.killTweensOf(thumb);
+      thumb.style.opacity = '0'; return;
+    }
     const g = group.getBoundingClientRect(), a = active.getBoundingClientRect();
     if (!g.width) return;
     const target = { x:a.left - g.left, y:a.top - g.top, width:a.width, height:a.height, opacity:1 };
+    const previous = thumbTargets.get(thumb);
+    if (animate && previous && Object.keys(target).every(key => previous[key] === target[key])) return;
+    thumbTargets.set(thumb, target);
     if (gsap && animate && !reduced.matches && thumb.dataset.ready) {
       gsap.killTweensOf(thumb);
       gsap.to(thumb, { ...target, duration:.55, ease:'elastic.out(1,.78)' });
       gsap.fromTo(thumb, { scaleY:1 }, { scaleY:.86, duration:.12, yoyo:true, repeat:1, ease:'power2.out' });
-    } else if (gsap) gsap.set(thumb, target);
+    } else if (gsap) { gsap.killTweensOf(thumb); gsap.set(thumb, { ...target, scaleY:1 }); }
     else Object.assign(thumb.style, { transform:`translate(${target.x}px,${target.y}px)`, width:`${target.width}px`, height:`${target.height}px`, opacity:'1' });
     thumb.dataset.ready = '1';
   }
@@ -105,13 +113,19 @@
       }
       if (!group.dataset.bound) {
         group.dataset.bound = '1';
-        new MutationObserver(() => syncThumb(group, true)).observe(group, { subtree:true, attributes:true, attributeFilter:['class', 'aria-checked', 'aria-selected'] });
+        new MutationObserver(records => {
+          if (records.some(record => record.target.getAttribute(record.attributeName) !== record.oldValue)) syncThumb(group, true);
+        }).observe(group, { subtree:true, attributes:true, attributeOldValue:true, attributeFilter:['class', 'aria-checked', 'aria-selected'] });
       }
       syncThumb(group, false);
     });
   }
   prepareSegmented();
-  addEventListener('resize', () => MP.syncSegmented(document, false));
+  let resizeFrame = null;
+  addEventListener('resize', () => {
+    if (resizeFrame !== null) return;
+    resizeFrame = requestAnimationFrame(() => { resizeFrame = null; MP.syncSegmented(document, false); });
+  });
   document.fonts?.ready.then(() => MP.syncSegmented(document, false));
 
   /* ---------- Sidebar collapse ---------- */
@@ -142,7 +156,14 @@
   if (clock) {
     const fmt = new Intl.DateTimeFormat('ru-RU', { hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'UTC', hourCycle:'h23' });
     const tick = () => { clock.textContent = fmt.format(new Date()); };
-    tick(); setInterval(tick, 1000);
+    let clockTimer = null;
+    function syncClock() {
+      clearInterval(clockTimer); clockTimer = null;
+      if (document.hidden) return;
+      tick(); clockTimer = setInterval(tick, 1000);
+    }
+    document.addEventListener('visibilitychange', syncClock);
+    syncClock();
   }
 
   /* ---------- Motion helpers ---------- */
