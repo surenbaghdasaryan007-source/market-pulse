@@ -51,7 +51,7 @@ export function mount() {
     payload=null,generation=0,timer,inputTimer,marketTimer,outcome=null,outcomeGeneration=0,outcomeTimer,
     popup=false,first=true,seen=new Set();
 
-  content.innerHTML='<section class="tool-panel"><p>Выбери два рынка. Сканер ищет всплески в обе стороны и показывает, где виден рост с объёмом, а где есть только реакция цены.</p>'
+  content.innerHTML='<section class="tool-panel"><p>Выбери две биржи и найди пару. Сравни всплеск и реакцию за ту же минуту, затем открой сравнение стаканов в строке пары.</p>'
     +'<div class="tool-toolbar" id="vbMarkets"><label>Биржа 1 <select id="vbSource">'+options+'</select></label>'
     +'<label>Биржа 2 <select id="vbTarget">'+options+'</select></label><button type="button" id="vbSwap">Поменять местами</button></div>'
     +'<form class="tool-toolbar" id="vbSearchForm"><label>Монета или пара <input id="vbSearch" type="search" maxlength="24" placeholder="Например, ZEC" autocomplete="off"></label><button>Найти</button></form>'
@@ -148,9 +148,11 @@ export function mount() {
       +'<div class="vb-cards">'+rows.map(c=>'<article class="vb-card">'+c.map((v,i)=>i===0?
         '<div>'+v+'</div>':'<div><small>'+headings[i]+'</small><br>'+v+'</div>').join("")+'</article>').join("")+'</div>':"";
     $("vbRows").innerHTML=items.length?markup:
-      '<p class="tool-note">'+(filter==="history"?"В журнале пока нет всплесков.":
+      '<p class="tool-note">'+(d.errors.length || d.status==="unavailable" ? "Биржа не ответила или не дала сопоставимых данных. Проверяем ещё раз.":
+        d.rows.some(r=>r.stale)&&!ready?"Данные устарели. Ждём свежую закрытую минуту.":
+        filter==="history"?"В журнале пока нет всплесков.":
         !d.scanning?"Пока нет пар, прошедших автоматический отбор, или данных недостаточно. Можно найти любую общую пару вручную.":
-        filter==="spikes"?"Среди проверенных пар сейчас нет роста со всплеском. Чтобы посмотреть, что проверяет сканер, выбери «Волатильные пары в работе».":"Ждём первые замеры с выбранных бирж.")+'</p>';
+        filter==="spikes"&&ready?"Среди проверенных пар сейчас нет роста со всплеском. Чтобы посмотреть, что проверяет сканер, выбери «Волатильные пары в работе».":"Ждём первые замеры с выбранных бирж.")+'</p>';
     if(popup&&!first) {
       const latest=d.history.find(r=>!seen.has(signalId(r))&&Date.now()-r.firstSeen<45000);
       if(latest) {
