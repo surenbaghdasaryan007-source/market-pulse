@@ -46,3 +46,13 @@ test("Telegram consent may use the signed grant lifetime, but never extends brow
   now+=12*3600;
   assert.equal(a.entitlement(request),null);
 });
+
+test("two invitations retain distinct identities across a server restart and support re-entry",()=>{
+  const before=createAccess(key),after=createAccess(key);
+  const codes=["pilot_alpha","pilot_beta"].map(id=>before.issue(id,168));
+  const cookie=code=>before.exchange(code).split(";")[0];
+  const subject=code=>after.session({headers:{cookie:cookie(code)}});
+  assert.deepEqual(codes.map(subject),["pilot_alpha","pilot_beta"]);
+  assert.equal(after.session({headers:{cookie:after.logout().split(";")[0]}}),null);
+  assert.equal(after.session({headers:{cookie:after.exchange(codes[0]).split(";")[0]}}),"pilot_alpha");
+});

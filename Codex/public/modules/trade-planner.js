@@ -99,6 +99,7 @@ export async function mount() {
     <p class="tool-note">Уведомление не открывает сделку и не рассчитывает твою маржу. Для размера позиции есть калькулятор в сообщении. Если подтверждения нет, бот молчит.</p>
     <p class="tool-note">Сканер работает, пока сервер сайта активен. На бесплатном хостинге сервер может уснуть, поэтому доставка 24/7 не гарантирована.</p>
     <p id="tpAccess" class="tool-status" role="status">Проверяем доступ…</p>
+    <button id="tpLogout" type="button" class="btn ghost" hidden>Выйти из Pro</button>
     <form id="tpAccessForm" class="tool-toolbar" hidden>
       <label>Код доступа <input id="tpToken" type="password" autocomplete="off" maxlength="512" required></label>
       <button type="submit" class="btn ghost">Активировать PRO</button>
@@ -196,6 +197,7 @@ export async function mount() {
   mode.onchange=()=>setMode(mode.value,{replace:true});
   function setAccess(data){
     access={pro:data?.pro===true,enabled:data?.enabled===true};
+    $("tpLogout").hidden=!access.pro;
     $("tpAccessForm").hidden=!access.enabled||access.pro;
     $("tpTelegram").hidden=!access.pro;
     $("tpProControls").hidden=!access.pro;
@@ -205,7 +207,7 @@ export async function mount() {
       $("tpTGLink").removeAttribute("href");$("tpTGLink").hidden=true;
     }
     $("tpAccess").textContent=access.pro?"PRO доступен в этой сессии.":
-      access.enabled?"Для подключения нужен код доступа PRO. Обычный анализ без кода доступен в переключателе выше.":
+      access.enabled?"Бета без списаний. Введи личный код приглашения. Для повторного входа используй тот же код до окончания его срока.":
       "Доступ PRO сейчас не настроен. Обычный анализ работает без кода.";
   }
   async function getAccess(){
@@ -217,6 +219,14 @@ export async function mount() {
       $("tpAccess").textContent="Не удалось проверить PRO. Можно переключиться на обычный анализ.";
     }
   }
+  $("tpLogout").onclick=async()=>{
+    $("tpLogout").disabled=true;
+    try {
+      await api("/api/lab/trade-planner/access",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"})});
+      location.reload();
+    } catch { $("tpAccess").textContent="Не удалось выйти. Попробуй ещё раз."; }
+    finally { $("tpLogout").disabled=false; }
+  };
   $("tpAccessForm").onsubmit=async e=>{
     e.preventDefault();const field=$("tpToken"),button=e.currentTarget.querySelector("button");
     const token=field.value;field.value="";button.disabled=true;

@@ -88,9 +88,10 @@ async function route(req,url,readBody) {
     if(!sameOrigin(req)||!/^application\/json(?:;|$)/i.test(req.headers["content-type"]||""))
       throw fail(403,"Запрос входа должен быть отправлен с этой страницы.");
     if(!access.enabled)throw fail(503,"Выпуск кодов PRO на этом сервере не подключён.");
-    let token;
-    try{token=JSON.parse(await readBody(req,4096)).token;}catch{throw fail(400,"Не удалось прочитать код доступа.");}
-    const cookie=access.exchange(token);
+    let body;
+    try{body=JSON.parse(await readBody(req,4096));}catch{throw fail(400,"Не удалось прочитать код доступа.");}
+    if (body?.action==="logout") return {data:{pro:false,enabled:true},cookie:access.logout()};
+    const cookie=access.exchange(body?.token);
     if(!cookie)throw fail(403,"Код PRO неверен или просрочен.");
     return {data:{pro:true,enabled:true},cookie};
   }
