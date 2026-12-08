@@ -63,3 +63,20 @@ test("MEXC splits saturated time windows without dropping fills sharing a millis
   const clipped=await page("mexc:spot",m,now,now,{},async()=>Array(1000).fill(v));
   assert.ok(clipped.partial);assert.equal(clipped.next,null);
 });
+
+
+test("adjacent Gate windows preserve fractional millisecond trade timestamps",async()=>{
+  const end=now+3600000, boundary=now+1;
+  const gateTrade=(id,time)=>({id,price:"100",amount:"2",side:"buy",create_time_ms:String(time)});
+  const newer=await page("gate:spot",m,now,end,{},async()=>[
+    gateTrade("12",boundary+0.5),gateTrade("11",boundary)
+  ]);
+  assert.equal(newer.next.end,boundary);
+  const older=await page("gate:spot",m,now,end,newer.next,async()=>[
+    gateTrade("11",boundary),gateTrade("10",boundary-0.5)
+  ]);
+  assert.equal(older.next,null);
+  const merged=new Map([...newer.rows,...older.rows].map(t=>[t.id,t]));
+  assert.deepEqual([...merged.keys()],["12","11","10"]);
+  assert.equal(merged.get("10").time,boundary-0.5);
+});

@@ -102,8 +102,9 @@ async function page(key, market, start, end, cursor = {}, get = read, recent = l
       throw Error("Биржа не продвинула курсор в прошлое");
     const boundary=exchange==="okx"?start:lower;
     if(trades.length===LIMIT && last?.time>=boundary && last.id!=null) next={end:upper,id:last.id};
-    else if(exchange!=="okx" && lower>start) next={end:lower-1};
-    // Hourly windows use inclusive vendor parameters. Emit each instant once.
+    else if(exchange!=="okx" && lower>start) next={end:lower};
+    // Adjacent windows meet at the boundary. Native trade IDs deduplicate
+    // the shared instant and preserve sub-millisecond Gate timestamps.
     if(exchange!=="okx") rows=rows.filter(v=>!v || (v.time>=lower && v.time<=upper));
   } else {
     rows=await recent(key,market);
