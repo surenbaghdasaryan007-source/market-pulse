@@ -4,6 +4,7 @@ export function mount() {
   content.innerHTML = `<section class="tool-panel">
     <h2>От всплеска до проверки сделки</h2>
     <p>Найди необычную активность, оцени стоимость входа и проверь, что рынок сделал дальше. Без ключей биржи и без отправки ордеров.</p>
+    <a class="btn" href="/volume-bridge?source=binance%3Aspot&amp;target=bingx%3Aspot&amp;watch=ZEC">Пройти на примере ZEC · живые данные</a>
   </section>
   <div class="tool-grid">
     <section class="tool-panel">
@@ -27,5 +28,5 @@ export function mount() {
       <div class="tool-toolbar"><a class="btn" href="/trade-planner">Открыть AI Trade Planner</a></div>
     </section>
   </div>
-  <p class="tool-note">Базовый планировщик доступен бесплатно. Расширенные функции планировщика требуют доступа PRO. Расчёты не являются сделками, прогнозами или обещаниями прибыли.</p>`;
+  <p class="tool-note">Бесплатно: скринер, график с рисунками и сравнение стаканов. Закрытая бета Pro по приглашению, без списаний: сканер сценариев и проверка сценария на истории в планировщике. Расчёты не являются сделками, прогнозами или обещаниями прибыли.</p>`;
 }
