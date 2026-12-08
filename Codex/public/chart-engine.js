@@ -43,6 +43,7 @@
       area = false,
       overview = false,
       storageKey = "",
+      legacyKeys = [],
       onHover = () => {},
     } = {},
   ) {
@@ -65,7 +66,7 @@
       pastDrawings = [],
       futureDrawings = [],
       magnet = false,
-      editPoint = null,
+      selected = null,
       drawingSeries = [],
       indicatorSeries = [],
       panes = [],
@@ -162,10 +163,18 @@
     };
     if (storageKey)
       try {
-        const d = JSON.parse(localStorage.getItem(storageKey) || "[]");
+        const stored = localStorage.getItem(storageKey);
+        let d = stored === null ? [] : JSON.parse(stored);
+        if (stored === null) {
+          for (const key of legacyKeys) {
+            try {
+              const old = JSON.parse(localStorage.getItem(key));
+              if (Array.isArray(old)) d.push(...old);
+            } catch {}
+          }
+        }
         if (Array.isArray(d))
           drawings = d
-            .slice(-40)
             .filter(
               (v) =>
                 [
@@ -176,13 +185,13 @@
                   "rectangle",
                   "fibonacci",
                   "measure",
-                ].includes(v.type) &&
+                ].includes(v?.type) &&
                 Array.isArray(v.points) &&
                 v.points.length > 0 &&
                 v.points.length <= 2 &&
                 v.points.every(
                   (p) =>
-                    Number.isFinite(p.time) &&
+                    Number.isFinite(p?.time) &&
                     Number.isFinite(p.price) &&
                     p.time > 0 &&
                     p.price > 0,
@@ -232,21 +241,7 @@
       }
       drawingSeries = [];
       for (const d of drawings) {
-        if (d.type === "horizontal") {
-          const pl = series().createPriceLine({
-            price: d.points[0].price,
-            color: colors.accent,
-            lineWidth: 1,
-            lineStyle: 2,
-            axisLabelVisible: true,
-            title: "Уровень",
-          });
-          drawingSeries.push({ priceLine: pl });
-        } else if (
-          ["trend", "ray", "measure"].includes(d.type) &&
-          d.points.length === 2 &&
-          d.points[0].time !== d.points[1].time
-        ) {
+        if (d.type === "measure" && d.points.length === 2 && d.points[0].time !== d.points[1].time) {
           const s = chart.addLineSeries({
             color: d.type === "measure" ? "#E0BD77" : colors.accent,
             lineWidth: 2,
@@ -256,19 +251,6 @@
             autoscaleInfoProvider: () => null,
           });
           let points = [...d.points];
-          if (d.type === "ray") {
-            const [a, b] = points.sort((a, b) => a.time - b.time),
-              t = Math.max(b.time, candles.at(-1)?.time || b.time);
-            points = [
-              a,
-              {
-                time: t,
-                price:
-                  a.price +
-                  ((b.price - a.price) * (t - a.time)) / (b.time - a.time),
-              },
-            ];
-          }
           s.setData(
             points
               .sort((a, b) => a.time - b.time)
@@ -293,42 +275,7 @@
       futureDrawings = [];
     }
     function drawingClick(p) {
-      if (tool === "edit" && p.point && typeof p.time === "number") {
-        if (editPoint) {
-          const price = series().coordinateToPrice(p.point.y);
-          if (
-            price > 0 &&
-            !(
-              drawings[editPoint.d].points.length === 2 &&
-              drawings[editPoint.d].points[1 - editPoint.p].time === p.time
-            )
-          ) {
-            checkpoint();
-            drawings[editPoint.d].points[editPoint.p] = { time: p.time, price };
-            draw();
-            changed();
-          }
-          editPoint = null;
-          return;
-        }
-        let distance = 16;
-        for (let d = 0; d < drawings.length; d++)
-          for (let j = 0; j < drawings[d].points.length; j++) {
-            const point = drawings[d].points[j],
-              x = xAt(point.time),
-              y = series().priceToCoordinate(point.price),
-              dist =
-                x !== null && y !== null
-                  ? Math.hypot(p.point.x - x, p.point.y - y)
-                  : Infinity;
-            if (dist < distance) {
-              distance = dist;
-              editPoint = { d, p: j };
-            }
-          }
-        return;
-      }
-      if (tool === "cursor" || !p.point || typeof p.time !== "number") return;
+      if (["cursor", "edit"].includes(tool) || !p.point || typeof p.time !== "number") return;
       let price = series().coordinateToPrice(p.point.y);
       const candle = candles.find((c) => c.time === p.time);
       if (magnet && candle)
@@ -344,7 +291,7 @@
         }
         checkpoint();
         drawings.push({ type: tool, points: draft });
-        drawings = drawings.slice(-40);
+        selectDrawing(drawings.at(-1));
         draft = [];
         draw();
         changed();
@@ -353,7 +300,7 @@
     }
     // Native pointer-up avoids browser double-click coalescing between two anchors.
     const onDrawingPointer = (e) => {
-      if (tool === "cursor") return;
+      if (["cursor", "edit"].includes(tool)) return;
       const r = main.getBoundingClientRect(),
         point = { x: e.clientX - r.left, y: e.clientY - r.top };
       if (
@@ -555,6 +502,99 @@
     overlay.setAttribute("aria-hidden", "true");
     main.style.position = "relative";
     main.append(overlay);
+    const editable = new Set(["trend", "ray", "rectangle", "horizontal"]);
+    const svgNS = "http://www.w3.org/2000/svg";
+    const handles = document.createElementNS ? document.createElementNS(svgNS, "svg") : null;
+    if (handles) {
+      handles.style.cssText = "position:absolute;inset:0;pointer-events:none;touch-action:none;z-index:3;overflow:hidden";
+      main.append(handles);
+      handles.addEventListener("touchstart", e=>{
+        if(e.target.dataset.index!==undefined && !drawings[Number(e.target.dataset.index)]?.locked) e.preventDefault();
+      }, {passive:false});
+    }
+    function selectDrawing(d) {
+      selected = d;
+      host.dispatchEvent(new CustomEvent("drawingselection", {detail:d ? {
+        color:d.color || colors.accent, width:d.width || 2, dash:d.dash || "solid", locked:!!d.locked
+      } : null}));
+      scheduleSMC();
+    }
+    function renderDrawings(w,h) {
+      if (!handles) return;
+      if (!drawings.length && !handles.childElementCount) return;
+      handles.style.width=w+"px"; handles.style.height=h+"px";
+      handles.setAttribute("width", w);
+      handles.setAttribute("height", h);
+      const fragment = document.createDocumentFragment();
+      function shape(tag, attrs, index, anchor, interactive) {
+        const node = document.createElementNS(svgNS, tag);
+        for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
+        if (interactive && ["cursor","edit"].includes(tool)) {
+          node.dataset.index = index; node.dataset.anchor = anchor;
+          node.style.pointerEvents = tag === "circle" ? "all" : "stroke";
+          node.style.touchAction = "none";
+        }
+        fragment.append(node);
+      }
+      drawings.forEach((d,i) => {
+        const pts = d.points.map(p => [xAt(p.time), series().priceToCoordinate(p.price)]);
+        if (!pts.flat().every(Number.isFinite)) return;
+        const [x,y] = pts[0], [bx,by] = pts[1] || pts[0];
+        let tag="line", coords={x1:x,y1:y,x2:bx,y2:by};
+        if (d.type==="vertical") coords={x1:x,x2:x,y1:0,y2:h};
+        if (d.type==="horizontal") coords={x1:0,x2:w,y1:y,y2:y};
+        if (d.type==="rectangle") { tag="rect"; coords={x:Math.min(x,bx),y:Math.min(y,by),width:Math.abs(bx-x),height:Math.abs(by-y)}; }
+        if (d.type==="ray" && bx!==x) { const edge=bx>x?w:0; coords.x2=edge; coords.y2=y+(by-y)*(edge-x)/(bx-x); }
+        const color=d.color || colors.accent;
+        if(editable.has(d.type)) shape(tag,{...coords,stroke:color,fill:tag==="rect"?color:"none","fill-opacity":0.08,"stroke-width":d.width||2,"stroke-dasharray":({dash:"8 5",dot:"2 4"})[d.dash]||"none"},i,-1,false);
+        shape(tag,{...coords,fill:"none",stroke:"transparent","stroke-width":22},i,-1,true);
+        if (selected===d) pts.forEach(([cx,cy],j)=>{
+          shape("circle",{cx,cy,r:5,stroke:color,fill:colors.bg},i,j,false);
+          shape("circle",{cx,cy,r:16,fill:"transparent",stroke:"none"},i,j,true);
+        });
+      });
+      handles.replaceChildren(fragment);
+    }
+    let drag;
+    function anchorAt(e,snap) {
+      const r=main.getBoundingClientRect();
+      const time=chart.timeScale().coordinateToTime(e.clientX-r.left);
+      let price=series().coordinateToPrice(e.clientY-r.top);
+      if (typeof time!=="number" || !(price>0)) return null;
+      const c=snap && magnet && candles.find(v=>v.time===time);
+      if (c) price=[c.open,c.high,c.low,c.close].reduce((a,b)=>Math.abs(a-price)<Math.abs(b-price)?a:b);
+      return {time,price};
+    }
+    function finishDrag(e,cancel=false) {
+      if (!drag || drag.id!==e.pointerId) return;
+      if (cancel) selected.points=drag.points;
+      else if (drag.moved) {
+        pastDrawings.push(drag.before); pastDrawings=pastDrawings.slice(-40); futureDrawings=[]; changed();
+      }
+      drag=null; scheduleSMC(); e.stopPropagation();
+    }
+    main.addEventListener("pointerdown",e=>{
+      if (!handles || !handles.contains(e.target) || e.target.dataset.index===undefined || drag) return;
+      const d=drawings[Number(e.target.dataset.index)], start=anchorAt(e,false);
+      if (!d || !start) return;
+      selectDrawing(d);
+      if (d.locked) return;
+      drag={id:e.pointerId,start,anchor:Number(e.target.dataset.anchor),points:d.points.map(p=>({...p})),before:JSON.stringify(drawings),x:e.clientX,y:e.clientY};
+      main.setPointerCapture(e.pointerId);e.stopPropagation();e.preventDefault();
+    },true);
+    main.addEventListener("pointermove",e=>{
+      if (!drag || drag.id!==e.pointerId || !selected) return;
+      if (!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4) return;
+      const dest=anchorAt(e,true); if (!dest) return;
+      const next=drag.points.map((p,i)=>drag.anchor===i?dest:drag.anchor>=0?p:{
+        time:p.time+dest.time-drag.start.time,price:p.price+dest.price-drag.start.price
+      });
+      if(next.some(p=>p.price<=0||p.time<=0)||(next.length===2&&next[0].time===next[1].time)) return;
+      selected.points=next;drag.moved=true;scheduleSMC();e.stopPropagation();
+    },true);
+    main.addEventListener("pointerup",e=>finishDrag(e),true);
+    main.addEventListener("pointercancel",e=>finishDrag(e,true),true);
+    main.addEventListener("lostpointercapture",e=>finishDrag(e,true));
     const tooltip = document.createElement("div");
     tooltip.className = "mp-smc-tooltip";
     tooltip.hidden = true;
@@ -618,10 +658,12 @@
       const w = main.clientWidth - 72,
         h = main.clientHeight - 24,
         dpr = devicePixelRatio || 1;
-      overlay.width = Math.max(1, Math.round(main.clientWidth * dpr));
-      overlay.height = Math.max(1, Math.round(main.clientHeight * dpr));
+      renderDrawings(w,h);
+      const width=Math.max(1, Math.round(main.clientWidth * dpr)), height=Math.max(1, Math.round(main.clientHeight * dpr));
+      if(overlay.width!==width) overlay.width=width;
+      if(overlay.height!==height) overlay.height=height;
       const g = overlay.getContext("2d");
-      g.scale(dpr, dpr);
+      if(g.setTransform) g.setTransform(dpr,0,0,dpr,0,0); else g.scale(dpr,dpr);
       g.clearRect(0, 0, main.clientWidth, main.clientHeight);
       g.save();
       g.beginPath();
@@ -649,22 +691,6 @@
           g.stroke();
           g.setLineDash([]);
         }
-        if (b && x2 !== null && y2 !== null && d.type === "rectangle") {
-          g.globalAlpha = 0.1;
-          g.fillRect(
-            Math.min(x1, x2),
-            Math.min(y1, y2),
-            Math.abs(x2 - x1),
-            Math.abs(y2 - y1),
-          );
-          g.globalAlpha = 0.8;
-          g.strokeRect(
-            Math.min(x1, x2),
-            Math.min(y1, y2),
-            Math.abs(x2 - x1),
-            Math.abs(y2 - y1),
-          );
-        }
         if (b && x2 !== null && d.type === "fibonacci")
           for (const level of [0, 0.236, 0.382, 0.5, 0.618, 0.705, 0.786, 1]) {
             const price = b.price + (a.price - b.price) * level,
@@ -680,7 +706,7 @@
       g.globalAlpha = 1;
       g.font = "500 10px Inter,sans-serif";
       const labels = [];
-      for (const e of lastStructures.slice(-40)) {
+      for (const e of lastStructures) {
         const a = xAt(e.originTime || e.time),
           end =
             e.endTime ||
@@ -730,10 +756,10 @@
         const edgeOpacity = isSmc ? (inactive ? 0.21 : 0.38) : 0.65;
         const levelOpacity = isSmc ? (inactive ? 0.31 : 0.58) : 0.8;
         if (zone) {
-          g.globalAlpha = fillOpacity;
+          g.globalAlpha = fillOpacity / (e.secondary || e.related?.length ? 3 : 1);
           g.fillRect(left, y, Math.max(2, right - left), height);
           g.globalAlpha = edgeOpacity;
-          g.strokeRect(left, y, Math.max(2, right - left), height);
+          if (!e.secondary) g.strokeRect(left, y, Math.max(2, right - left), height);
         } else {
           g.globalAlpha = levelOpacity;
           g.setLineDash(reference || e.type === "Liquidity Sweep" ? [3, 4] : []);
@@ -759,16 +785,17 @@
         const label =
           (smcShortLabels[e.type] || e.type) +
           (e.timeframe ? " [" + e.timeframe + "]" : "") +
+          (e.related?.length ? " +" + e.related.length : "") +
           (e.fillPct > 0 ? " " + Math.round(e.fillPct) + "%" : "");
         const width = g.measureText(label).width;
-        if (width + 6 <= w) {
+        if (!e.secondary && width + 6 <= w) {
           const tx = Math.max(3, Math.min(w - width - 3, left + 4));
           const ty = Math.max(12, Math.min(h - 3, y + (zone ? 12 : -4)));
           // Draw labels after all outlines and fills. Prefer recent, active
           // labels when clusters share a row; the older geometry stays visible.
           labels.push({ label, x: tx, y: ty, width, color, isSmc, inactive });
         }
-        hitboxes.push({
+        if (!e.secondary) hitboxes.push({
           left: Math.max(0, left),
           right: Math.max(left + 30, right),
           top: Math.max(0, y - 14),
@@ -801,11 +828,12 @@
         smcFrame = requestAnimationFrame(paintStructures);
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleSMC);
-    chart.subscribeCrosshairMove(scheduleSMC);
+
     const smcResize = new ResizeObserver(scheduleSMC);
     smcResize.observe(main);
-    main.addEventListener("pointermove", (e) => {
-      scheduleSMC();
+    function showZone(e) {
+      if(e.buttons) scheduleSMC();
+      if(drag || handles?.contains(e.target)) { tooltip.hidden=true;return; }
       const w = main.clientWidth - 72,
         h = main.clientHeight - 24;
       const r = main.getBoundingClientRect(),
@@ -819,6 +847,8 @@
         const v = hit.event;
         tooltip.textContent = v.algo ? [v.type,v.reason,v.lifecycle].join("\n") : [
           v.type + (v.timeframe ? " [" + v.timeframe + "]" : ""),
+          v.status === "active" && v.lifecycle !== "Fully Mitigated" ? "Активна" : "Закрыта",
+          ...(v.related || []).map(z=>z.type+" · "+fmt(z.low)+" – "+fmt(z.high)+" · "+(z.timeframe||v.timeframe||"")+" · "+(z.status==="active"?"активна":"закрыта")),
           v.reason,
           fmt(v.low) + " – " + fmt(v.high),
           new Date(v.time * 1000).toLocaleString(),
@@ -833,7 +863,9 @@
         tooltip.style.left = Math.max(0, Math.min(w - 260, x + 12)) + "px";
         tooltip.style.top = Math.max(0, Math.min(h - 150, y + 12)) + "px";
       }
-    });
+    }
+    main.addEventListener("pointermove",showZone);
+    main.addEventListener("click",showZone);
     main.addEventListener("pointerleave", () => {
       tooltip.hidden = true;
     });
@@ -888,10 +920,16 @@
         chart.subscribeClick(fn);
         return () => chart.unsubscribeClick(fn);
       },
-      screenshot() {
+      async screenshot() {
         const result = chart.takeScreenshot(),
           g = result.getContext("2d");
         g.drawImage(overlay, 0, 0, result.width, result.height);
+        if (handles && handles.childElementCount) {
+          const image=new Image();
+          image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(handles));
+          await image.decode();
+          g.drawImage(image,0,0,image.naturalWidth * result.width / main.clientWidth,image.naturalHeight * result.height / main.clientHeight);
+        }
         return result.toDataURL("image/png");
       },
       syncRange(range) {
@@ -916,12 +954,12 @@
       setTool(next) {
         tool = next;
         draft = [];
-        editPoint = null;
+        scheduleSMC();
         main.style.cursor = next === "cursor" ? "crosshair" : "cell";
         chart.applyOptions({
           handleScroll: {
-            pressedMouseMove: next === "cursor",
-            horzTouchDrag: next === "cursor",
+            pressedMouseMove: ["cursor","edit"].includes(next),
+            horzTouchDrag: ["cursor","edit"].includes(next),
             vertTouchDrag: false,
           },
         });
@@ -929,15 +967,22 @@
       magnet(value) {
         magnet = !!value;
       },
+      editDrawing(patch) {
+        if (!selected || (selected.locked && !("locked" in patch))) return;
+        checkpoint(); Object.assign(selected,patch); changed(); selectDrawing(selected);
+      },
+      removeDrawing() {
+        if (!selected || selected.locked) return;
+        checkpoint(); drawings=drawings.filter(d=>d!==selected); selectDrawing(null); draw(); changed();
+      },
       undo() {
-        futureDrawings.push(JSON.stringify(drawings));
-        if (pastDrawings.length) drawings = JSON.parse(pastDrawings.pop());
-        else drawings.pop();
-        draw();
-        changed();
+        if (!pastDrawings.length) return;
+        selectDrawing(null); futureDrawings.push(JSON.stringify(drawings));
+        drawings = JSON.parse(pastDrawings.pop()); draw(); changed();
       },
       redo() {
         if (!futureDrawings.length) return;
+        selectDrawing(null);
         pastDrawings.push(JSON.stringify(drawings));
         drawings = JSON.parse(futureDrawings.pop());
         draw();
