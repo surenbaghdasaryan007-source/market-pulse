@@ -40,6 +40,25 @@ async function page(key, market, start, end, cursor = {}, get = read, recent = l
       next = {start:lower,id:String(BigInt(trades.at(-1).a)+1n)};
     else if (upper < end) next = {start:upper+1};
     rows=rows.filter(v=>!v || v.time>=lower && v.time<=upper);
+  } else if (exchange === "mexc" && spot) {
+    // MEXC can omit aggregate IDs. Split saturated time windows before storing
+    // them, so adjacent pages never share a millisecond.
+    const lower=cursor.start ?? start, upper=cursor.end ?? Math.min(end,lower+HOUR-1);
+    const trades=await get(endpoint("https://api.mexc.com/api/v3/aggTrades",{
+      symbol:raw,startTime:lower,endTime:upper,limit:1000
+    }));
+    if(!Array.isArray(trades) || trades.some(v=>!Number.isFinite(+v.T) || +v.T<lower || +v.T>upper))
+      throw Error("MEXC не подтвердила запрошенный интервал");
+    partial=cursor.partial||"";
+    if(trades.length>=1000 && upper>lower){
+      rows=[];
+      next={start:lower,end:lower+Math.floor((upper-lower)/2),partial};
+    }else{
+      if(trades.length>=1000)partial="MEXC достигла лимита одной миллисекунды; покрытие неполное.";
+      rows=trades.map((v,i)=>row(v.a??("window-"+lower+"-"+i),v.p,v.q,
+        v.m===true?"sell":v.m===false?"buy":null,+v.T,true));
+      if(upper<end)next={start:upper+1,partial};
+    }
   } else if (exchange === "bingx" && !spot) {
     const params={symbol:raw,timestamp:Date.now(),limit:100};
     if(cursor.before)params.fromId=String(BigInt(cursor.before)>99n?BigInt(cursor.before)-99n:0n);

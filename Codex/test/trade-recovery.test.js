@@ -52,3 +52,14 @@ test("restart restores the gap with a shared job, idempotent pages, threshold an
   assert.ok(seen.every(([,start,end])=>start===last&&end===clock));
   two.close();db.close();
 });
+
+test("MEXC splits saturated time windows without dropping fills sharing a millisecond",async()=>{
+  const v={p:"11",q:"2",T:now,m:false};
+  const full=await page("mexc:spot",m,now,now+2,{},async()=>Array(1000).fill(v));
+  assert.deepEqual(full.rows,[]);assert.deepEqual(full.next,{start:now,end:now+1,partial:""});
+  const part=await page("mexc:spot",m,now,now+2,full.next,async()=>[v,v]);
+  assert.notEqual(part.rows[0].id,part.rows[1].id);
+  assert.equal(part.next.start,now+2);
+  const clipped=await page("mexc:spot",m,now,now,{},async()=>Array(1000).fill(v));
+  assert.ok(clipped.partial);assert.equal(clipped.next,null);
+});

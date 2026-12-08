@@ -45,7 +45,7 @@
         status.textContent=time(data.start)+" — "+time(data.end)+" · начало: "+data.anchorSource+". "+
           (running?"Загружаем страницы биржи. ":data.state==="finished"?"Страницы истории обработаны. ":
             data.state==="error"?"Загрузка прервана. ":"Неполная история. ")+(data.note||"")+
-          (data.venue.startsWith("binance:")?" Binance объединяет исполнения одной заявки по одной цене.":"");
+          ((data.venue.startsWith("binance:") || data.venue==="mexc:spot")?" Биржа объединяет исполнения одной заявки по одной цене.":"");
         prev.hidden=offset===0;next.hidden=offset+data.rows.length>=data.count;
         retry.hidden=data.state!=="error";
         body.replaceChildren(...data.rows.map(t=>{
