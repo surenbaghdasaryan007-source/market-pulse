@@ -253,7 +253,7 @@
   let structureEnabled = [];
   try {
     structureEnabled = JSON.parse(
-      localStorage.getItem("mp-chart-structures") || "[]",
+      localStorage.getItem("mp-chart-structures") || '["FVG","Order Block","BOS","CHoCH","Liquidity Sweep","Equilibrium"]',
     );
   } catch {}
   if (StructureCore.types.includes(query.get("event")))
@@ -275,6 +275,21 @@
       .join("") +
     `</div><div class="tool-toolbar"><label>Режим <select id="smcPreset">${["Custom", "Minimal", "Intraday", "Scalping", "Swing", "Advanced"].map((x) => "<option>" + x + "</option>").join("")}</select></label><label>Скрыть заполненные <input id="smcHideFilled" type="checkbox" checked></label><label>Заливка зон <input id="smcOpacity" type="range" min=".03" max=".15" step=".01" value=".07"></label><label>Цвет OB <input id="smcColor" type="color" value="#8b5cf6"></label><label>Старший TF <select id="smcHTF"><option>15m</option><option>30m</option><option>1H</option><option>4H</option><option>12H</option><option>1D</option><option>1W</option></select></label><button id="smcLoadHTF" type="button">Добавить HTF</button><button id="smcClearHTF" type="button">Убрать HTF</button><span id="smcHTFStatus"></span><label><input id="sessionOverlay" type="checkbox">Trading Sessions (≤1H)</label></div>`;
   $("#pulseTools").append(structureDetails);
+  const displayMode=document.createElement("select");
+  displayMode.setAttribute("aria-label","Плотность разметки");
+  displayMode.add(new Option("Чисто","clean")); displayMode.add(new Option("Все зоны","all"));
+  structureDetails.querySelector("summary").after(displayMode);
+  const families={"FVG / IMB":["FVG","Inverse FVG"],"OB":["Order Block","Breaker Block","Rejection Block"],
+    "Структура":["BOS","CHoCH","MSS"],"Ликвидность":["Liquidity Sweep","Equal Highs","Equal Lows","BSL","SSL"],
+    "Равновесие":["Equilibrium","Premium","Discount"]};
+  const familyBar=document.createElement("div");familyBar.className="tool-toolbar";displayMode.after(familyBar);
+  for (const [label,types] of Object.entries(families)) {
+    const button=document.createElement("button");button.type="button";button.textContent=label;
+    const boxes=[...structureDetails.querySelectorAll("[data-smc]")].filter(x=>types.includes(x.dataset.smc));
+    const sync=()=>button.setAttribute("aria-pressed",String(boxes.some(x=>x.checked)));
+    button.onclick=()=>{const enabled=!boxes.some(x=>x.checked);boxes.forEach(x=>x.checked=enabled);structureDetails.dispatchEvent(new Event("change"));};
+    structureDetails.addEventListener("change",sync);sync();familyBar.append(button);
+  }
   let htfEvents = [];
   const smcPresets = {
     Minimal: ["BOS", "CHoCH", "FVG"],
@@ -312,6 +327,7 @@
   try {
     smcPrefs = JSON.parse(localStorage.getItem("mp-smc-display") || "{}");
   } catch {}
+  displayMode.value=smcPrefs.mode==="all"?"all":"clean";
   $("#smcOpacity").value = smcPrefs.opacity ?? 0.07;
   $("#smcColor").value = smcPrefs.color || "#8b5cf6";
   $("#smcHideFilled").checked = smcPrefs.hideFilled !== false;
@@ -414,11 +430,33 @@
           .filter(
             (e) =>
               structureEnabled.includes(e.type) &&
-              e.status === "active" &&
-              (!$("#smcHideFilled").checked ||
+              (displayMode.value==="all" || e.status === "active") &&
+              ((!$("#smcHideFilled").checked && displayMode.value==="all") ||
                 e.lifecycle !== "Fully Mitigated"),
           )
       : [];
+    const currentPrice=engine.candles.at(-1)?.close;
+    const distance=e=>Math.max(0,e.low-currentPrice,currentPrice-e.high);
+    events.sort((a,b)=>distance(a)-distance(b)||b.time-a.time);
+    const visible=[],gaps=new Set();
+    for(const e of events) {
+      if (["FVG","IMB"].includes(e.type)) {
+        const key=JSON.stringify([e.direction,e.low,e.high,e.originTime||e.time,e.timeframe]);
+        if(gaps.has(key))continue;
+        gaps.add(key);
+      }
+      visible.push({...e});
+      if(displayMode.value==="clean" && visible.length===5) break;
+    }
+    const leaders=[];
+    for(const e of visible) {
+      if(e.high<=e.low)continue;
+      const end=z=>z.endTime||z.invalidatedAt||z.mitigatedAt||Infinity;
+      const group=leaders.find(z=>z.low<e.high&&e.low<z.high&&(z.originTime||z.time)<=end(e)&&(e.originTime||e.time)<=end(z));
+      if(group){(group.related ||= []).push(e);e.secondary=true;}
+      else leaders.push(e);
+    }
+    events.splice(0,events.length,...visible);
     if ($("#sessionOverlay").checked && seconds <= 3600) {
       const closed = engine.candles.filter(
         (c) => c.time + seconds <= Date.now() / 1000,
@@ -485,6 +523,7 @@
       JSON.stringify({
         opacity: +$("#smcOpacity").value,
         color: $("#smcColor").value,
+        mode: displayMode.value,
         hideFilled: $("#smcHideFilled").checked,
         sessions: $("#sessionOverlay").checked,
       }),
@@ -589,6 +628,22 @@
   drawingExtra.innerHTML =
     '<button data-tool="vertical">Вертикаль</button><button data-tool="ray">Луч</button><button data-tool="rectangle">Зона</button><button data-tool="fibonacci">Fibonacci</button><button data-tool="edit">Редактировать точки</button><button id="drawingRedo">Redo</button><label><input id="drawingMagnet" type="checkbox">Magnet OHLC</label>';
   $("#chartToolsDetails .analysis-controls").append(drawingExtra);
+  const selection=document.createElement("fieldset");
+  selection.className="tool-toolbar"; selection.disabled=true;
+  selection.innerHTML='<legend>Выбранный объект · на этом устройстве</legend><label>Цвет <input type="color" value="#38bdf8"></label><label>Толщина <select><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label><label>Стиль <select><option value="solid">Линия</option><option value="dash">Штрихи</option><option value="dot">Точки</option></select></label><label><input type="checkbox"> Заблокировать</label><button type="button">Удалить</button>';
+  drawingExtra.after(selection);
+  const [color,width,dash,lock,remove]=selection.querySelectorAll("input,select,button");
+  color.onchange=()=>engine?.editDrawing({color:color.value});
+  width.onchange=()=>engine?.editDrawing({width:Number(width.value)});
+  dash.onchange=()=>engine?.editDrawing({dash:dash.value});
+  lock.onchange=()=>engine?.editDrawing({locked:lock.checked});
+  remove.onclick=()=>engine?.removeDrawing();
+  $("#terminalCanvas").addEventListener("drawingselection",({detail})=>{
+    selection.disabled=!detail;
+    if (!detail) return;
+    color.value=detail.color; width.value=detail.width; dash.value=detail.dash; lock.checked=detail.locked;
+    for(const element of [color,width,dash,remove]) element.disabled=detail.locked;
+  });
   $("#drawingRedo").onclick = () => engine?.redo();
   $("#drawingMagnet").onchange = (e) => engine?.magnet(e.target.checked);
   $("#chartToolsDetails .analysis-controls").append(extra);
@@ -650,10 +705,10 @@
       $("#chartOlder").disabled = false;
     }
   };
-  $("#chartPNG").onclick = () => {
+  $("#chartPNG").onclick = async () => {
     if (!engine) return;
     const a = document.createElement("a");
-    a.href = engine.screenshot();
+    a.href = await engine.screenshot();
     a.download = "market-pulse-" + state.symbol + ".png";
     a.click();
   };
@@ -735,8 +790,14 @@
     try {
       await MPChart.load();
       if (token !== generation) return;
+      selection.disabled=true;
       engine = MPChart.create(host, {
-        storageKey: `mp-draw:${catalog ? venue : state.exchange}:${state.symbol}:${state.timeframe}`,
+        storageKey: "mp-draw:v2:" + JSON.stringify([catalog ? venue : state.exchange + ":spot", state.symbol]),
+        legacyKeys: allowedTF.flatMap(tf => {
+          const keys = [`mp-draw:${catalog ? venue : state.exchange + ":spot"}:${state.symbol}:${tf}`];
+          if (!catalog || venue.endsWith(":spot")) keys.push(`mp-draw:${state.exchange}:${state.symbol}:${tf}`);
+          return keys;
+        }),
         onHover: readout,
       });
       engine.magnet($("#drawingMagnet").checked);
