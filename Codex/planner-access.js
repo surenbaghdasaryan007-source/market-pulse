@@ -44,7 +44,8 @@ function createAccess(secret,{clock=()=>Math.floor(Date.now()/1000)}={}) {
     return claim ? {subject:claim.sub,expiresAt:claim.grantExp??claim.exp} : null;
   }
   function session(req) {return entitlement(req)?.subject??null;}
-  return {enabled,issue,exchange,session,entitlement};
+  const logout=()=>COOKIE+"=; Max-Age=0; Path=/api/lab/trade-planner; HttpOnly; Secure; SameSite=Strict";
+  return {enabled,issue,exchange,session,entitlement,logout};
 }
 function sameOrigin(req) {
   if(["cross-site","same-site"].includes(req.headers["sec-fetch-site"]))return false;
