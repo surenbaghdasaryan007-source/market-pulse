@@ -81,6 +81,7 @@ export async function signIn(reload){
 }
 export async function markets(){
   content.innerHTML='<section class="tool-panel"><p>Выбери пары для проверки за последние 24 часа. История восстанавливается по закрытым минутным свечам, когда ты открываешь страницу.</p><div id="productLogin"></div><div id="marketForm"></div><p id="marketStatus" role="status"></p></section><div id="marketHistory"></div>';
+  const draft=new URLSearchParams(location.search);
   let generation=0;
   async function showHistory(){
     const seq=++generation;$("marketHistory").replaceChildren();$("marketStatus").textContent="Загружаем историю…";
@@ -91,9 +92,16 @@ export async function markets(){
   await signIn(async()=>{
     generation++;$("marketForm").replaceChildren();$("marketHistory").replaceChildren();
     try{
-      const [catalog,saved]=await Promise.all([api(root+"catalog"),api(root+"profile")]),s=saved.profile||catalog.defaults;
+      const [catalog,saved]=await Promise.all([api(root+"catalog"),api(root+"profile")]);
+      const source=draft.get("source"),target=draft.get("target"),base=draft.get("base");
+      const fromCheck=Object.hasOwn(catalog.names,source)&&Object.hasOwn(catalog.names,target)&&source!==target&&catalog.bases.includes(base);
+      let s=saved.profile||catalog.defaults;
+      if(fromCheck){
+        const same=saved.profile&&s.source===source&&s.target===target;
+        s={source,target,bases:same?[...new Set([...s.bases,base])]:[base],threshold:s.threshold};
+      }
       $("marketStatus").textContent="";
-      $("marketForm").innerHTML=`<form id="marketsForm"><div class="tool-toolbar">${venues(s)}</div><fieldset><legend>Пары к USDT</legend>
+      $("marketForm").innerHTML=`<form id="marketsForm">${fromCheck?`<p id="draftMarket">Из Trade Check: ${base}/USDT · ${names[source]} → ${names[target]}. ${saved.profile&&saved.profile.source!==source?"При сохранении эта связка заменит предыдущую.":""}</p>`:""}<div class="tool-toolbar">${venues(s)}</div><fieldset><legend>Пары к USDT</legend>
         ${catalog.bases.map(b=>`<label><input type="checkbox" name="base" value="${b}" ${s.bases.includes(b)?"checked":""}> ${b}</label>`).join(" ")}</fieldset>
         <div class="tool-toolbar"><label>Порог объёма, × к медиане <input type="number" name="threshold" value="${s.threshold}" min="2" max="100" required></label>
         <button class="btn">Сохранить связку</button></div></form>
@@ -101,10 +109,14 @@ export async function markets(){
       const form=$("marketsForm");pairSelectors(form);
       form.onsubmit=async e=>{
         e.preventDefault();const f=new FormData(form),button=form.querySelector("button");button.disabled=true;
-        try{await api(root+"profile",jsonPost({source:f.get("source"),target:f.get("target"),bases:f.getAll("base"),threshold:Number(f.get("threshold"))}));await showHistory();}
+        try{await api(root+"profile",jsonPost({source:f.get("source"),target:f.get("target"),bases:f.getAll("base"),threshold:Number(f.get("threshold"))}));
+          history.replaceState(null,"","/my-markets");
+          $("draftMarket")?.remove();
+          for(const k of ["source","target","base"])draft.delete(k);
+          await showHistory();}
         catch(err){$("marketStatus").textContent=err.message;}finally{button.disabled=false;}
       };
-      if(saved.profile)await showHistory();
+      if(saved.profile&&!fromCheck)await showHistory();
     }catch(e){$("marketStatus").textContent=e.message;}
   });
 }

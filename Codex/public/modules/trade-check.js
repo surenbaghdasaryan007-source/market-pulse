@@ -55,6 +55,11 @@ export async function mount() {
   const peer=MPNav.pair(params.get("compareVenue"),params.get("compareProduct"));
   const comparison=Boolean(qualified&&peer&&peer.venue!==pair.venue&&peer.venue.split(":")[1]===pair.venue.split(":")[1]);
   const badComparison=!comparison&&(params.has("compareVenue")||params.has("compareProduct"));
+  const pilotVenues=["binance:spot","bingx:spot"];
+  const pilotProduct=(venue,base)=>base+(venue==="binance:spot"?"USDT":"-USDT");
+  const saveBase=comparison&&pilotVenues.includes(pair.venue)&&pilotVenues.includes(peer.venue)
+    &&["ZEC","BTC","ETH"].find(base=>pilotProduct(pair.venue,base)===pair.product&&pilotProduct(peer.venue,base)===peer.product);
+  const saveHref=saveBase?"/my-markets?"+new URLSearchParams({source:pair.venue,target:peer.venue,base:saveBase}):null;
   const spot=pair.venue.endsWith(":spot");
   const quotePrompt=comparison?"Одинаковый номинал на каждой бирже":"Размер позиции в валюте котировки";
   content.innerHTML=`<section class="tool-panel"><h2>${comparison?"Сравнение стоимости сделки":esc(marketName(pair)+" · "+pair.product)}</h2>
@@ -73,6 +78,7 @@ export async function mount() {
   </section>
   <p id="tradeCheckStatus" class="tool-status" role="status">${badComparison?"Для сравнения выбери разные биржи с одним типом рынка. ":""}Введите размер. Получим ${comparison?"два снимка стакана":"свежий снимок стакана"}.</p>
   <div id="tradeCheckResult"></div>
+  ${saveHref?`<div class="tool-toolbar"><a href="${esc(saveHref)}">Сохранить эту связку в «Моих рынках»</a></div>`:""}
   <p class="tool-note">Модель: рыночный вход и немедленный обратный выход для того же количества на одном снимке. Реальное исполнение может отличаться. Шаги, минимальный ордер, funding, заём, налоги и ликвидации не включены.</p>`;
   const form=content.querySelector("#tradeCheckForm"),reply=content.querySelector("#tradeCheckResult");
   const status=content.querySelector("#tradeCheckStatus"),btn=form.querySelector("button[type=submit]");
