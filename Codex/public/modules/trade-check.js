@@ -119,7 +119,7 @@ export async function mount() {
         try{
           const started=Number(sessionStorage.getItem("mp-route-start")),elapsed=Date.now()-started;
           if(started>0&&elapsed>=0&&elapsed<3600000){
-            status.textContent+=" От открытия главной: "+(elapsed/1000).toFixed(1)+" с.";
+            status.textContent+=" С начала загрузки главной страницы (без заставки Render): "+(elapsed/1000).toFixed(1)+" с.";
             sessionStorage.removeItem("mp-route-start");
           }
         }catch{}
