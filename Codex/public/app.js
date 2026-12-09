@@ -1,4 +1,4 @@
-// Opt-in timing starts at navigation, including the first server response.
+// A host-provided wake page can precede this document and reset timeOrigin.
 if(new URLSearchParams(location.search).get("measure")==="1"){
   try{sessionStorage.setItem("mp-route-start",String(performance.timeOrigin));}catch{}
 }
