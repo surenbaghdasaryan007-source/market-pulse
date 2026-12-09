@@ -92,8 +92,9 @@ export function actions(asset = ctx.asset) {
 }
 const route = location.pathname.slice(1),
   item = MPNav.items.find((i) => i[0] === route);
-document.title = (item?.[1] || "Инструменты") + " — Market Pulse";
-$("#pageTitle").textContent = item?.[1] || "Инструменты";
+const pageName=item?.[1] || ({"my-markets":"Мои рынки","spike-review":"Разбор всплеска"})[route] || "Инструменты";
+document.title = pageName + " — Market Pulse";
+$("#pageTitle").textContent = pageName;
 const capabilities = {
   radar: ["kraken", "binance", "bybit", "hyperliquid"],
   structure: ["kraken", "binance", "bybit"],
@@ -110,7 +111,7 @@ if (!qualified && capabilities[route] && !capabilities[route].includes(ctx.excha
   option.disabled = true;
   $("#contextExchange").append(option);
 }
-if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar", "volume-bridge", "pro", "trade-check", "trade-scenarios", "trade-planner"].includes(route)) {
+if (qualified || ["journal", "settings", "unlocks", "netflow", "algo-radar", "volume-bridge", "my-markets", "spike-review", "pro", "trade-check", "trade-scenarios", "trade-planner"].includes(route)) {
   $("#contextControls").hidden = true;
   $("#assetActions").hidden = true;
 }

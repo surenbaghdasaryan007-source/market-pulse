@@ -3,7 +3,15 @@ const {createAccess,sameOrigin}=require("./planner-access");
 const {venues}=require("./exchanges/adapters");
 const {Worker}=require("node:worker_threads");
 const path=require("node:path");
-const access=createAccess(process.env.MP_PLANNER_PRO_SECRET);
+function configuredAccounts(){
+  try{
+    const rows=JSON.parse(process.env.MP_PRODUCT_ACCOUNTS||"{}");
+    if(rows&&typeof rows==="object"&&!Array.isArray(rows))return rows;
+  }catch{}
+  console.error("MP_PRODUCT_ACCOUNTS: invalid account configuration");
+  return {};
+}
+const access=createAccess(process.env.MP_PLANNER_PRO_SECRET,{accounts:configuredAccounts()});
 const prefix="/api/lab/trade-planner";
 const styles=new Set(["scalping","intraday","swing"]);
 const fail=(status,message)=>Object.assign(Error(message),{status});
@@ -68,6 +76,7 @@ function options(q,needsProduct=true) {
 }
 async function route(req,url,readBody) {
   const pathname=url.pathname,q=url.searchParams,entitlement=access.entitlement(req),subject=entitlement?.subject;
+  if(pathname.startsWith(prefix+"/products/"))return require("./market-products").route(req,url,readBody,access);
   if(pathname===prefix+"/telegram") {
     if(!subject)throw fail(403,"Подключение Telegram доступно только в PRO.");
     const tg=require("./planner-telegram");
@@ -93,7 +102,7 @@ async function route(req,url,readBody) {
     if (body?.action==="logout") return {data:{pro:false,enabled:true},cookie:access.logout()};
     const cookie=access.exchange(body?.token);
     if(!cookie)throw fail(403,"Код PRO неверен или просрочен.");
-    return {data:{pro:true,enabled:true},cookie};
+    return {data:{pro:!!access.session({headers:{cookie:cookie.split(";")[0]}}),enabled:true},cookie};
   }
   if(req.method!=="GET")throw fail(405,"Метод не поддерживается");
   if(![prefix,prefix+"/track",prefix+"/opportunities",prefix+"/backtest"].includes(pathname))

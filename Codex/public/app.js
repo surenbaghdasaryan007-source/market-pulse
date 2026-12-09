@@ -1,3 +1,7 @@
+// Opt-in timing starts at navigation, including the first server response.
+if(new URLSearchParams(location.search).get("measure")==="1"){
+  try{sessionStorage.setItem("mp-route-start",String(performance.timeOrigin));}catch{}
+}
 const $ = s => document.querySelector(s);
 const MP = window.MP || {};
 function loadFavorites() {

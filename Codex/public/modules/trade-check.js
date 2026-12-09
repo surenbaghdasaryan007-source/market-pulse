@@ -109,6 +109,15 @@ export async function mount() {
       reply.innerHTML=(summary?`<section class="tool-panel"><strong>${summary}</strong></section>`:"")+
         `<div class="${comparison?"tool-grid":""}">${results.map(r=>singleCard(r,comparison)).join("")}</div>`;
       status.textContent=results.every(r=>r.out.ok)?"Расчёт по снимкам стакана.":"Данные одного из рынков недоступны или неполны.";
+      if(comparison&&results.every(r=>r.out.ok)){
+        try{
+          const started=Number(sessionStorage.getItem("mp-route-start")),elapsed=Date.now()-started;
+          if(started>0&&elapsed>=0&&elapsed<3600000){
+            status.textContent+=" От открытия главной: "+(elapsed/1000).toFixed(1)+" с.";
+            sessionStorage.removeItem("mp-route-start");
+          }
+        }catch{}
+      }
       const stamps=results.filter(r=>r.out.ok).map(r=>r.out.stamp);
       if(stamps.length)expires=setTimeout(()=>clear("Снимки устарели. Обновите расчёт."),Math.max(0,Math.min(...stamps)+TradeCheckCore.MAX_AGE_MS-Date.now()));
     }catch{if(ticket===request)clear("Не удалось показать расчёт. Попробуйте обновить снимки.");}

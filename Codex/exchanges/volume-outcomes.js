@@ -54,4 +54,4 @@ function outcome(query, find, read, now = Date.now()) {
     return {status:"not-found"};
   return evaluate(record,now,read);
 }
-module.exports = {outcome,retention};
+module.exports = {outcome,retention,marketOutcome};

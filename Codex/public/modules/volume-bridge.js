@@ -42,7 +42,8 @@ const reactionText = (r,time) => {
   })[r?.status] || "—";
 };
 
-export function mount() {
+export async function mount() {
+  if(new URLSearchParams(location.search).get("quick")==="1")return (await import("/modules/market-products.js")).quick();
   const initial=new URLSearchParams(location.search), remembered=store.get("bridge-venues-v2",defaults)||defaults;
   const choose=(k,fallback)=>markets.includes(initial.get(k)??remembered[k])?(initial.get(k)??remembered[k]):fallback;
   let source=choose("source",defaults.source),target=choose("target",defaults.target),
