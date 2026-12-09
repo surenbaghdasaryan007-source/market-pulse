@@ -1,11 +1,12 @@
-import {content} from "/workbench.js";
+import {api,content,esc} from "/workbench.js";
 
-export function mount() {
+export async function mount() {
   content.innerHTML = `<section class="tool-panel">
     <h2>От всплеска до проверки сделки</h2>
     <p>Найди необычную активность, оцени стоимость входа и проверь, что рынок сделал дальше. Без ключей биржи и без отправки ордеров.</p>
     <a class="btn" href="/volume-bridge?source=binance%3Aspot&amp;target=bingx%3Aspot&amp;watch=ZEC">Пройти на примере ZEC · живые данные</a>
   </section>
+  <section id="mpCatalog" class="tool-panel" aria-label="Каталог продуктов"></section>
   <div class="tool-grid">
     <section class="tool-panel">
       <h2>1. Что сейчас происходит?</h2>
@@ -29,4 +30,8 @@ export function mount() {
     </section>
   </div>
   <p class="tool-note">Бесплатно: скринер, график с рисунками и сравнение стаканов. Закрытая бета Pro по приглашению, без списаний: сканер сценариев и проверка сценария на истории в планировщике. Расчёты не являются сделками, прогнозами или обещаниями прибыли.</p>`;
+  const catalog=await api("/api/lab/trade-planner/products/catalog");
+  document.querySelector("#mpCatalog").innerHTML="<h2>Продукты Market Pulse</h2>"+catalog.products.map(p=>
+    `<article><h3><a href="${esc(p.href)}">${esc(p.name)}</a></h3><p>${esc(p.description)}</p><p>${p.kind==="subscription"?"Подписка на период доступа":"Разовый доступ к одному материалу"}</p></article>`).join("")+
+    "<p>Закрытая бета по приглашениям. Цена и период списания пока не утверждены. Сейчас списаний и автопродления нет. Бета-доступ Pro заканчивается автоматически.</p>";
 }
