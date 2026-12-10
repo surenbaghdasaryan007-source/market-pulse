@@ -49,6 +49,7 @@
     alerts: "M6 9a6 6 0 1 1 12 0v5l2 3H4l2-3zm4 11a2 2 0 0 0 4 0",
     journal: "M6 3h13v18H6a2 2 0 0 1 0-4h13M6 3v14M9 7h6m-6 4h5",
     risk: "M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6zm0 5v5m0 3h.01",
+    practice: "M3 19h18M6 7v7m-2-5h4v3H4zm9-6v13m-2-10h4v6h-4zm8-2v10m-2-8h4v4h-4z",
     replay: "M4 10a8 8 0 1 1 1 8M4 5v5h5m2-2 5 4-5 4z",
     backtest: "M9 3h6m-5 0v7L5 18a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8m-5 3h.01",
     paper: "M5 3h10l4 4v14H5zM15 3v5h4M8 17l2-2 2 1 4-4",
@@ -91,6 +92,7 @@
   if (explicitPair) save("catalog-pair",explicitPair);
   const selectedPair = explicitPair || model.pair(lastPair.venue,lastPair.product);
   function hrefFor(href) {
+    if (href === "/practice") return href;
     if (selectedPair && model.exactRoutes.has(href) &&
         (!model.perpetualOnly.has(href) || selectedPair.venue.endsWith(":perp")))
       return model.pairHref(href,selectedPair,{timeframe:ctx.timeframe});

@@ -891,3 +891,9 @@
   #vbRows .vb-card small { color: var(--text-2); }
   #vbMarkets select { max-width: 100%; }
 }
+
+.practice-panel #practiceChart {height:clamp(300px,54vh,590px);margin-block:12px}
+.practice-panel .tool-toolbar h2 {margin:0;margin-inline-end:auto}
+.practice-panel button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
+.practice-panel [id="practiceTools"] button {min-height:36px}
+@media (pointer:coarse){.practice-panel button {min-height:44px}}

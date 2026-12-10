@@ -54,7 +54,8 @@
         ...[
           ["risk", "Риск-менеджмент"],
           ["trade-check", "Проверка сделки"],
-          ["replay", "Тестирование стратегий"],
+          ["practice", "Тестирование стратегий"],
+          ["replay", "Market Replay"],
           ["backtest", "Backtesting"],
           ["paper", "Paper Trading"],
         ].map(([id, label]) => [id, label, "/" + id]),
@@ -79,7 +80,7 @@
     ["strength", "correlation"],
     ["structure", "multi-timeframe"],
     ["risk", "trade-check"],
-    ["replay", "backtest", "paper"],
+    ["practice", "replay", "backtest", "paper"],
     ["settings", "data-health"],
   ];
   const items = groups.flatMap(g => g[1]);
