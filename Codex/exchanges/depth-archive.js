@@ -16,7 +16,7 @@ const preferred = new Set(FIRST.map(row=>JSON.stringify(row)));
 const rotation = [...FIRST,...MARKETS.filter(row=>!preferred.has(JSON.stringify(row)))];
 const id=(venue,product)=>venue.replace(":","-")+"_"+product;
 const markets=new Map(MARKETS.map(([venue,product])=>[JSON.stringify([venue,product]),id(venue,product)]));
-const {snapshot, CLOUD_MARKETS}=require("./depth-sample");
+const {snapshot, CLOUD_MARKETS, ZEC_MARKETS}=require("./depth-sample");
 const {VENUES,validProduct}=require("./depth-native-sample");
 const ROTATION_HORIZON=48*60*60*1000;
 function trim(rows,now,limit=60,horizon=HORIZON) {
@@ -124,8 +124,9 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
   const notCollected={status:"not_collected",rows:[]};
   function cloud(key,venue,product) {
     const fast=cloudMarkets.has(key);
+    const zec=rotation&&ZEC_MARKETS.some(([v,p])=>v===venue&&p===product);
     if(!endpoint||!cloudToken||(!fast&&!rotation))return null;
-    const mode=fast?"minute":"rotation",horizon=fast?HORIZON:ROTATION_HORIZON,limit=fast?361:8;
+    let mode=fast?"minute":"rotation";
     const previous=cloudCache.get(key);
     if(previous&&now()-previous.at<45_000)return previous;
     if(cloudPending.has(key))return cloudPending.get(key);
@@ -137,20 +138,25 @@ function createArchive({fetchImpl=fetch,now=Date.now,local,
     }
     const task=(async()=>{
       const url=new URL(endpoint);
-      url.search=new URLSearchParams({venue,product});
+      url.search=new URLSearchParams({venue,product,...(zec?{priority:"1"}:{})});
       let value;
       try {
         const r=await fetchImpl(url.toString(),{signal:AbortSignal.timeout(3500),redirect:"error",
           headers:{authorization:"Bearer "+cloudToken,accept:"application/json"}});
         if(!r.ok)throw Error("archive");
         const body=await r.json();
+        // Older Workers ignore priority=1 and still return the sparse archive.
+        const minute=fast||(zec&&body.intervalMs===60000);
+        const horizon=minute?HORIZON:ROTATION_HORIZON,limit=minute?361:8;
+        mode=minute?"minute":"rotation";
         if(body.version!==1||body.venue!==venue||body.product!==product||!Array.isArray(body.rows)||body.rows.length>limit||
-          (fast?body.intervalMs!==60000:body.mode!=="rotation"||body.intervalMs!==null||body.horizonMs!==horizon))
+          (minute?body.intervalMs!==60000:body.mode!=="rotation"||body.intervalMs!==null||body.horizonMs!==horizon))
           throw Error("archive");
         const rows=trim(body.rows,now(),limit,horizon);
         value={status:rows.length?"ok":"warming",rows,lastReadAt:now(),mode};
       } catch {
-        const rows=trim(previous?.rows,now(),limit,horizon);
+        mode=previous?.mode??mode;
+        const rows=trim(previous?.rows,now(),mode==="minute"?361:8,mode==="minute"?HORIZON:ROTATION_HORIZON);
         value={status:rows.length?"stale":"unavailable",rows,lastReadAt:previous?.lastReadAt??null,mode};
       }
       value.at=now();

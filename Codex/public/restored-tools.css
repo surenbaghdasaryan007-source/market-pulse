@@ -897,3 +897,19 @@
 .practice-panel button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
 .practice-panel [id="practiceTools"] button {min-height:36px}
 @media (pointer:coarse){.practice-panel button {min-height:44px}}
+
+.missed-event {
+  display: grid;
+  gap: .3rem;
+  padding: .8rem 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.missed-event time { font-size: .85em; }
+.missed-event:focus-visible, .missed-event:hover { text-decoration: underline; }
+
+@media (max-width: 700px) {
+  html:has(#marketDigest, #tradeCheckForm) { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+}

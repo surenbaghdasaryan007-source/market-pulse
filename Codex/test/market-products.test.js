@@ -80,3 +80,35 @@ test("private account store loads from another browser and confirms a save only 
   assert.equal((await call("GET","other_owner")).data.profile,null);
   available=false;await assert.rejects(call("POST","private_owner"),{status:503});
 });
+test("digest scans only completed minutes since the visit and returns the newest three across the saved pairs",async()=>{
+  const {digest}=require("../market-history"), end=Date.UTC(2026,11,10,12);
+  const s={...defaults,bases:["ZEC","BTC"]},calls=[];
+  const load=async(sel,base,minutes,until,withDepth)=>{
+    calls.push({base,minutes,until,withDepth});
+    const times=base==="ZEC"?[1,4]:[2,3];
+    return {...sel,base,sourceProduct:base+"USDT",eligible:minutes,sourceCoverage:{},targetCoverage:{count:minutes},
+      events:times.map(n=>({time:end-n*minute,ratio:4,reaction:[]}))};
+  };
+  const d=await digest(s,end-5*minute,end+30000,load);
+  assert.deepEqual(d.events.map(e=>[e.base,e.time]),[["ZEC",end-minute],["BTC",end-2*minute],["BTC",end-3*minute]]);
+  assert.ok(calls.every(c=>c.minutes===5&&c.until===end&&c.withDepth===false));
+  assert.equal(d.incomplete,false);
+  const prior=await digest(s,end-1441*minute,end,load);
+  assert.equal(prior.nextBefore,end-1440*minute);
+  assert.equal((await digest(s,end-1441*minute,end,load,prior.nextBefore)).nextBefore,null);
+  assert.deepEqual((await digest(s,end,end,()=>assert.fail())).events,[]);
+  await assert.rejects(digest(s,end+minute,end,load),{status:400});
+});
+test("event chart requests the exact historical minute, discards duplicates and out-of-window bars",async t=>{
+  const {eventChart}=require("../market-history"), time=Date.UTC(2026,11,10,10);
+  const row=ms=>[ms,10,12,9,11,5,0,55];
+  t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(new URL(url).searchParams.get("symbol"),"ZEC-USDT");
+    return Response.json({code:0,data:[row(time+minute),row(time),row(time+minute),row(time-29*minute),row(time-minute)]});
+  });
+  const {candles}=await eventChart("bingx:spot","ZEC-USDT",time,time+4*minute);
+  assert.deepEqual(candles.map(c=>c.time),[(time-minute)/1000,time/1000]);
+  assert.equal(candles[1].volume,5);
+  await assert.rejects(eventChart("bingx:spot","ZECUSDT",time,time+minute),{status:400});
+  await assert.rejects(eventChart("binance:spot","ZECUSDT",time,time),{status:400});
+});

@@ -1,5 +1,6 @@
 "use strict";
 const CLOUD_MARKETS=Object.freeze([Object.freeze(["hyperliquid:perp","BTC"]),Object.freeze(["kraken:spot","STRKEUR"])]);
+const ZEC_MARKETS=Object.freeze([Object.freeze(["binance:spot","ZECUSDT"]),Object.freeze(["bingx:spot","ZEC-USDT"])]);
 const levels = (rows,descending) => {
   if(!Array.isArray(rows)) return [];
   return rows.filter(x=>Number.isFinite(x?.price)&&x.price>0&&Number.isFinite(x?.size)&&x.size>0)
@@ -30,4 +31,4 @@ async function sample(venue,product,{fetchImpl=fetch,now=Date.now}={}) {
   if(!result)throw Error("Invalid book");
   return result;
 }
-module.exports={snapshot,sample,CLOUD_MARKETS};
+module.exports={snapshot,sample,CLOUD_MARKETS,ZEC_MARKETS};

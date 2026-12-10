@@ -1,6 +1,6 @@
 "use strict";
 const {createHmac}=require("node:crypto");
-const {selection,history,minute,scan,decode,pageUrl,names,bases}=require("./market-history");
+const {selection,history,digest,eventChart,minute,scan,decode,pageUrl,names,bases}=require("./market-history");
 const {sameOrigin}=require("./planner-access");
 const sample=require("./data/zec-spike.json");
 const material="zec-20261209";
@@ -53,7 +53,11 @@ async function route(req,url,readBody,access){
     const q=url.searchParams,s=selection({source:q.get("source"),target:q.get("target"),bases:[q.get("base")],threshold:3});
     return {data:await history(s,s.bases[0],60)};
   }
-  if(!["profile","history"].includes(action))throw failure(404,"Раздел не найден.");
+  if(action==="event-chart"&&get){
+    const q=url.searchParams;
+    return {data:await eventChart(q.get("venue"),q.get("product"),Number(q.get("time")))};
+  }
+  if(!["profile","history","digest"].includes(action))throw failure(404,"Раздел не найден.");
   const subject=access.session(req);
   if(!subject)throw failure(403,"Для «Моих рынков» войди по приглашению Pro.");
   if(action==="profile"&&req.method==="POST"){
@@ -63,8 +67,12 @@ async function route(req,url,readBody,access){
   }
   if(!get)throw failure(405,"Метод не поддерживается.");
   const saved=await profile(req,subject);
-  if(action==="profile")return saved;
+  if(action==="profile")return {data:{...saved.data,visitScope:profileKey(subject),asOf:Math.floor(Date.now()/minute)*minute}};
   const s=saved.data.profile;
+  if(action==="digest"){
+    if(!s)throw failure(409,"Сначала сохрани связку.");
+    return {data:await digest(s,Number(url.searchParams.get("since")),Date.now(),undefined,url.searchParams.has("before")?Number(url.searchParams.get("before")):null)};
+  }
   return {data:{markets:s?await Promise.all(s.bases.map(base=>history(s,base,1440))):[]}};
 }
 module.exports={route,report,products,material};

@@ -1023,6 +1023,9 @@
         }
         return result.toDataURL("image/png");
       },
+      markVolumeEvent(time) {
+        series().setMarkers([{time,position:"aboveBar",color:"#A78BFA",shape:"arrowDown",text:"Объём"}]);
+      },
       syncRange(range) {
         if (range && candles.length) chart.timeScale().setVisibleRange(range);
       },

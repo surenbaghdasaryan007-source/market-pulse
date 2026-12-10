@@ -95,6 +95,10 @@ const route = location.pathname.slice(1),
 const pageName=item?.[1] || ({"my-markets":"Мои рынки","spike-review":"Разбор всплеска"})[route] || "Инструменты";
 document.title = pageName + " — Market Pulse";
 $("#pageTitle").textContent = pageName;
+if(route==="my-markets"){
+  $("#sectionDescription").textContent="Всплески объёма и реакция цены по твоим парам.";
+  $("#contextControls").closest(".context-card").hidden=true;
+}
 const capabilities = {
   radar: ["kraken", "binance", "bybit", "hyperliquid"],
   structure: ["kraken", "binance", "bybit"],
@@ -152,7 +156,7 @@ if(!qualified)store.set("recent-assets", [ctx.asset, ...history].slice(0, 12));
 // Related tools remain separate routes to avoid starting multiple feeds at once.
 const family = MPNav.familyFor(route);
 if (family.length) {
-  const names = {practice:"Слепой график",workspace:"Workspace",multichart:"Multichart",watchlists:"Watchlist",favorites:"Избранное",funding:"Funding", "open-interest":"Open Interest",derivatives:"Обзор Hyperliquid",strength:"Relative Strength",correlation:"Корреляции",structure:"Smart Money", "multi-timeframe":"Multi-Timeframe",risk:"Риск и позиция","trade-check":"Проверка сделки",replay:"Market Replay",backtest:"Backtesting",paper:"Paper Trading",settings:"Настройки","data-health":"Data Health"};
+  const names = {practice:"Слепой график",workspace:"Workspace",multichart:"Multichart",watchlists:"Watchlist",favorites:"Избранное",funding:"Funding", "open-interest":"Open Interest",derivatives:"Обзор Hyperliquid",strength:"Relative Strength",correlation:"Корреляции",structure:"Smart Money", "multi-timeframe":"Multi-Timeframe",risk:"Риск и позиция","trade-check":"Стоимость входа сейчас",replay:"Market Replay",backtest:"Backtesting",paper:"Paper Trading",settings:"Настройки","data-health":"Data Health"};
   const tabs = document.createElement("nav");
   tabs.className = "asset-actions";
   tabs.setAttribute("aria-label", "Инструменты раздела");

@@ -3,7 +3,7 @@ import {api,content,esc,fmt,store} from "/workbench.js";
 const root="/api/lab/trade-planner/products/";
 const names={"binance:spot":"Binance Spot","bingx:spot":"BingX Spot"};
 const date=t=>new Date(t).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
-const pct=n=>n==null?"нет свечи":(n>0?"+":"")+fmt(n,2)+"%";
+const pct=n=>n==null?"нет данных":(n>0?"+":"")+fmt(n,2)+"%";
 const $=id=>document.getElementById(id);
 const opts=(items,current)=>items.map(([v,text])=>`<option value="${esc(v)}" ${v===current?"selected":""}>${esc(text)}</option>`).join("");
 const jsonPost=body=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -15,10 +15,11 @@ function pairSelectors(form){
     form.elements[other].value=Object.keys(names).find(v=>v!==form.elements[k].value);
   };
 }
-function links(m){
+function links(m,time){
   const a=new URLSearchParams({venue:m.source,product:m.sourceProduct,timeframe:"1m"});
+  if(time)a.set("eventTime",time);
   const b=new URLSearchParams({venue:m.source,product:m.sourceProduct,compareVenue:m.target,compareProduct:m.targetProduct});
-  return `<div class="tool-toolbar"><a href="/charts?${esc(a)}">Открыть график</a><a class="btn" href="/trade-check?${esc(b)}">Сравнить стоимость входа</a></div><small>Расчёт по текущим стаканам.</small>`;
+  return `<div class="tool-toolbar"><a href="/charts?${esc(a)}">Открыть график</a><a class="btn" href="/trade-check?${esc(b)}">Стоимость входа сейчас</a></div><small>Расчёт по текущим стаканам.</small>`;
 }
 function coverage(c,total){
   const age=c.last?Math.max(0,Math.floor((Date.now()-c.last-60000)/60000)):null;
@@ -26,13 +27,13 @@ function coverage(c,total){
     age===null?"нет свечей":age>=3?"данные устарели · "+age+" мин":"последнее закрытие "+age+" мин назад"].filter(Boolean).join(" · ");
 }
 function eventLine(e,m,books){
-  const outcomes=e.reaction.map(h=>h.minutes+" мин: "+(h.status==="ok"?pct(h.change):h.status==="pending"?"окно ещё открыто":"пропуск")).join(" · ");
+  const outcomes=e.reaction.map(h=>h.minutes+" мин: "+(h.status==="ok"?pct(h.change):h.status==="pending"?(h.minutes===1?"1 минута ещё не прошла":h.minutes+" минут ещё не прошло"):"нет данных")).join(" · ");
   const labels={missing:"нет снимка",unknown:"архив недоступен",observed:"есть снимок"};
   return `<article class="tool-panel"><strong>${date(e.time)} · ${names[m.source]}</strong>
     <p>${fmt(e.volume,0)} USDT · ${fmt(e.ratio,1)}× обычного объёма · цена ${pct(e.change)}</p>
     <p>${names[m.target]} за ту же минуту: ${pct(e.peerChange)}. После закрытия минуты всплеска: ${outcomes}.</p>
     ${books?`<p>Стаканы в минуту всплеска: ${names[m.source]} — ${labels[e.books[0]]}, ${names[m.target]} — ${labels[e.books[1]]}.</p>`:""}
-    ${links(m)}</article>`;
+    ${links(m,e.time)}</article>`;
 }
 function result(m,day){
   const events=day?m.events:m.events.slice(0,1);
@@ -69,7 +70,7 @@ export async function signIn(reload){
   $("productLogin").innerHTML=`<details ${token?"open":""}><summary>Вход по личному приглашению</summary>
     <form id="productCode" class="tool-toolbar"><label>Личный код <input name="token" type="password" required maxlength="400" autocomplete="off"></label><button>Войти</button></form></details><p role="status" id="loginMessage"></p>`;
   const login=async value=>{
-    try{await api("/api/lab/trade-planner/access",jsonPost({token:value}));$("productCode").reset();$("loginMessage").textContent="Вход выполнен.";await reload();}
+    try{await api("/api/lab/trade-planner/access",jsonPost({token:value}));$("productCode").reset();$("productCode").closest("details").open=false;$("loginMessage").textContent="Вход выполнен.";await reload();}
     catch(err){$("loginMessage").textContent=err.message;}
   };
   $("productCode").onsubmit=e=>{e.preventDefault();login(e.currentTarget.elements.token.value);};
@@ -80,17 +81,82 @@ export async function signIn(reload){
   if(token)await login(token);else await reload();
 }
 export async function markets(){
-  content.innerHTML='<section class="tool-panel"><p>Выбери пары для проверки за последние 24 часа. История восстанавливается по закрытым минутным свечам, когда ты открываешь страницу.</p><div id="productLogin"></div><div id="marketForm"></div><p id="marketStatus" role="status"></p></section><div id="marketHistory"></div>';
+  content.innerHTML=`<section class="tool-panel" aria-labelledby="missedTitle"><h2 id="missedTitle">Что я пропустил?</h2>
+    <div id="marketDigest">Загружаем сохранённые пары…</div></section>
+    <section class="tool-panel"><div id="productLogin"></div><div id="marketForm"></div><p id="marketStatus" role="status"></p></section>
+    <details id="marketDay" class="tool-panel" hidden><summary>История за 24 часа</summary><div id="marketHistory"></div></details>`;
   const draft=new URLSearchParams(location.search);
-  let generation=0;
+  let generation=0,historyLoaded=false;
+  const day=$("marketDay"),digest=$("marketDigest");
   async function showHistory(){
-    const seq=++generation;$("marketHistory").replaceChildren();$("marketStatus").textContent="Загружаем историю…";
-    try{const data=await api(root+"history");if(seq!==generation)return;
-      $("marketHistory").innerHTML=data.markets.map(m=>result(m,true)).join("");$("marketStatus").textContent="";
-    }catch(e){if(seq===generation)$("marketStatus").textContent=e.message;}
+    if(!day.open||historyLoaded)return;
+    historyLoaded=true;
+    const seq=generation;
+    $("marketHistory").textContent="Загружаем историю…";
+    try{
+      const data=await api(root+"history");
+      if(seq===generation)$("marketHistory").innerHTML=data.markets.map(m=>result(m,true)).join("");
+    }catch(e){
+      if(seq===generation){historyLoaded=false;$("marketHistory").textContent=e.message;}
+    }
+  }
+  day.ontoggle=showHistory;
+  async function showDigest(saved){
+    const seq=++generation,s=saved.profile;
+    day.open=false;day.hidden=!s;historyLoaded=false;$("marketHistory").replaceChildren();
+    if(!s){digest.textContent="Сохрани связку, чтобы при следующем визите увидеть события по своим парам.";return;}
+    const key=["visit",saved.visitScope,s.source,s.target,[...s.bases].sort().join(","),s.threshold].join("/");
+    const since=store.get(key,null);
+    function remember(at){
+      try{store.set(key,Math.max(store.get(key,0)||0,at));return true;}catch{return false;}
+    }
+    if(!Number.isSafeInteger(since)||since<=0||since>saved.asOf){
+      digest.textContent=remember(saved.asOf)?"Начинаем наблюдение. Здесь появятся всплески после этого визита.":"Браузер не сохраняет время визита. История за сутки доступна ниже.";
+      return;
+    }
+    async function refresh(){
+      digest.textContent="Проверяем закрытые минуты с прошлого визита…";
+      try{
+        const d={events:[],incomplete:false,failed:false};
+        let before=null;
+        do{
+          const params=new URLSearchParams({since});
+          if(before)params.set("before",before);
+          const page=await api(root+"digest?"+params);
+          if(seq!==generation)return;
+          d.end??=page.end;
+          d.events.push(...page.events.slice(0,3-d.events.length));
+          d.incomplete||=page.incomplete;d.failed||=page.failed;
+          before=page.nextBefore;
+          if(before&&d.events.length<3&&!d.failed)
+            digest.textContent="Проверяем более ранние минуты до "+date(before)+"…";
+        }while(before&&d.events.length<3&&!d.failed);
+        const cards=d.events.map(e=>{
+          const href="/charts?"+new URLSearchParams({venue:e.source,product:e.sourceProduct,timeframe:"1m",eventTime:e.time});
+          const horizons=e.reaction.map(h=>{
+            if(h.status==="pending")return h.minutes===1?"1 минута ещё не прошла":h.minutes+" минут ещё не прошло";
+            return h.minutes+" мин · "+(h.status==="ok"?pct(h.change):"нет данных");
+          });
+          return `<a class="missed-event" href="${esc(href)}"><strong>${esc(e.base)}/USDT · ${names[e.source]}</strong>
+            <time datetime="${new Date(e.time).toISOString()}">${date(e.time)}</time>
+            <span>Объём ${fmt(e.ratio,1)}× медианы предыдущих 20 минут</span>
+            <span>${names[e.target]} после закрытия минуты</span><b>${horizons.join(" · ")}</b></a>`;
+        });
+        digest.innerHTML=`<p>С ${date(since)} · время на этом устройстве</p>`+cards.join("")+
+          (cards.length?"":`<p>${d.failed?"Биржа не ответила полностью.":d.incomplete?"В доступных минутах событий нет.":"Новых всплесков по сохранённым парам нет."}</p>`)+
+          (d.incomplete?"<p>Часть минут · нет данных.</p>":"")+'<button type="button">Обновить</button>';
+        if(!d.failed&&!remember(d.end))digest.insertAdjacentText("beforeend"," Браузер не сохранил время визита.");
+      }catch(e){
+        if(seq!==generation)return;
+        digest.textContent=e.message+" ";
+        digest.append(document.createElement("button"));digest.lastChild.textContent="Повторить";
+      }
+      digest.querySelector("button").onclick=refresh;
+    }
+    await refresh();
   }
   await signIn(async()=>{
-    generation++;$("marketForm").replaceChildren();$("marketHistory").replaceChildren();
+    generation++;day.hidden=true;digest.textContent="Загружаем сохранённые пары…";$("marketForm").replaceChildren();$("marketHistory").replaceChildren();
     try{
       const [catalog,saved]=await Promise.all([api(root+"catalog"),api(root+"profile")]);
       const source=draft.get("source"),target=draft.get("target"),base=draft.get("base");
@@ -113,10 +179,10 @@ export async function markets(){
           history.replaceState(null,"","/my-markets");
           $("draftMarket")?.remove();
           for(const k of ["source","target","base"])draft.delete(k);
-          await showHistory();}
+          await showDigest(await api(root+"profile"));}
         catch(err){$("marketStatus").textContent=err.message;}finally{button.disabled=false;}
       };
-      if(saved.profile&&!fromCheck)await showHistory();
-    }catch(e){$("marketStatus").textContent=e.message;}
+      await showDigest(saved);
+    }catch(e){digest.textContent="Для персональной истории войди по приглашению."; $("marketStatus").textContent=e.message;}
   });
 }

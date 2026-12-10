@@ -20,11 +20,15 @@ const assert = require("node:assert/strict");
     page.setDefaultTimeout(120000);
     const wall=Date.now(),start=performance.now();
     await page.goto(url.href,{waitUntil:"domcontentloaded",timeout:120000});
-    await page.getByRole("link",{name:"Найти объём",exact:true}).click();
+    const home=page.getByRole("link",{name:"Найти объём",exact:true});
+    await home.waitFor();
+    const mainReadyMs=Math.round(performance.now()-start);
+    const homeTiming=await page.evaluate(()=>({origin:performance.timeOrigin,ttfb:performance.getEntriesByType("navigation")[0].responseStart}));
+    await home.click();
     await page.locator('#quickForm select[name="base"]').selectOption("ZEC");
     await page.locator('#quickForm select[name="source"]').selectOption("binance:spot");
     await page.locator("#quickForm button").click();
-    const link=page.getByRole("link",{name:"Сравнить стоимость входа",exact:true}).first();
+    const link=page.getByRole("link",{name:"Стоимость входа сейчас",exact:true}).first();
     await link.waitFor();
     const bridgeMs=Math.round(performance.now()-start);
     await link.click();
@@ -32,8 +36,13 @@ const assert = require("node:assert/strict");
     assert.deepEqual(["venue","product","compareVenue","compareProduct"].map(k=>exact.get(k)),
       ["binance:spot","ZECUSDT","bingx:spot","ZEC-USDT"]);
     await page.locator('#tradeCheckForm [name="notional"]').fill("1000");
+    const booksStart=performance.now();
     await page.locator("#tradeCheckForm button").click();
-    await page.locator("#tradeCheckResult section").first().waitFor();
+    await page.waitForFunction(()=>{
+      const status=document.getElementById("tradeCheckStatus");
+      return document.querySelector("#tradeCheckResult[data-compared]")||
+        (document.querySelector("#tradeCheckResult button")&&status&&!status.textContent.startsWith("Ждём"));
+    });
     const totalMs=Math.round(performance.now()-start);
     const status=await page.locator("#tradeCheckStatus").innerText();
     const boot=await page.evaluate(async()=>{
@@ -41,7 +50,10 @@ const assert = require("node:assert/strict");
       return (await r.json()).boot;
     });
     console.log(JSON.stringify({mode:device?"connected-device":"touch-emulation",bridgeMs,totalMs,
-      serverBootRelativeToOpenMs:boot-wall,bothBooks:status.includes("Расчёт по снимкам стакана"),status},null,2));
+      siteResponseMs:Math.round(homeTiming.origin-wall+homeTiming.ttfb),
+      homeUIAfterResponseMs:Math.max(0,Math.round(mainReadyMs-(homeTiming.origin-wall+homeTiming.ttfb))),
+      exchangeWaitMs:totalMs-Math.round(booksStart-start), tradeCheckTiming:await page.locator("#tradeCheckStatus + p").innerText(),
+      serverBootRelativeToOpenMs:boot-wall,bothBooks:await page.locator("#tradeCheckResult[data-compared]").count()===1,status},null,2));
   }finally{
     await page.close();
     if(!device)await context.close();
