@@ -5,7 +5,7 @@ const nav = require("../public/navigation");
 const {marketRelevantNews} = require("../news-relevance");
 test("consolidated menus keep all approved trading tools accessible", () => {
   const menu = nav.menuItems.map(x=>x[0]);
-  for(const [parent,...children] of [["workspace","multichart"],["watchlists","favorites"],["funding","open-interest","derivatives"],["strength","correlation"],["structure","multi-timeframe"],["risk","trade-check"],["replay","backtest","paper"],["settings","data-health"]]){
+  for(const [parent,...children] of [["workspace","multichart"],["watchlists","favorites"],["funding","open-interest","derivatives"],["strength","correlation"],["structure","multi-timeframe"],["risk","trade-check"],["practice","replay","backtest","paper"],["settings","data-health"]]){
     assert(menu.includes(parent),parent);
     for(const child of children){assert(!menu.includes(child),child);assert(nav.familyFor(child).some(x=>x[0]===parent));assert(nav.items.some(x=>x[0]===child));}
   }

@@ -626,7 +626,7 @@
   const drawingExtra = document.createElement("div");
   drawingExtra.className = "tool-toolbar";
   drawingExtra.innerHTML =
-    '<button data-tool="vertical">Вертикаль</button><button data-tool="ray">Луч</button><button data-tool="rectangle">Зона</button><button data-tool="fibonacci">Fibonacci</button><button data-tool="edit">Редактировать точки</button><button id="drawingRedo">Redo</button><label><input id="drawingMagnet" type="checkbox">Magnet OHLC</label>';
+    '<button data-tool="long">Лонг</button><button data-tool="short">Шорт</button><button data-tool="vertical">Вертикаль</button><button data-tool="ray">Луч</button><button data-tool="rectangle">Зона</button><button data-tool="fibonacci">Fibonacci</button><button data-tool="edit">Редактировать точки</button><button id="drawingRedo">Redo</button><label><input id="drawingMagnet" type="checkbox">Magnet OHLC</label>';
   $("#chartToolsDetails .analysis-controls").append(drawingExtra);
   const selection=document.createElement("fieldset");
   selection.className="tool-toolbar"; selection.disabled=true;
@@ -937,7 +937,7 @@
         ? ""
         : value === "horizontal"
           ? "Уровень: нажмите на нужную цену на графике."
-          : "Выберите две точки на графике.",
+          : ["long","short"].includes(value) ? "Нажмите на цену входа. Тяните точки цели и стопа или всю позицию." : "Выберите две точки на графике.",
     );
   }
   document

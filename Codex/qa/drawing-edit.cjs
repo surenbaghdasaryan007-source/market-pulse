@@ -46,6 +46,16 @@ async function check(browser,width) {
   await page.reload();
   await plot.locator('svg [data-index="0"]').first().waitFor({state:"attached"});
   assert.deepEqual(await read(),saved);
+
+  if(!await page.locator("#chartToolsDetails").evaluate(d=>d.open))await page.locator("#chartToolsDetails > summary").click();
+  await page.locator("[data-tool=short]").click();
+  await plot.scrollIntoViewIfNeeded();
+  await plot.click({position:{x:(box.width-72)*.45,y:(box.height-24)*.52}});
+  const position=(await read()).find(d=>d.type==="short");
+  assert.equal(position.points.length,3);
+  assert.ok(position.points[1].price<position.points[0].price && position.points[2].price>position.points[0].price);
+  await page.reload();await plot.locator('svg text').filter({hasText:'Шорт'}).first().waitFor();
+  assert.deepEqual((await read()).find(d=>d.type==="short"),position);
   assert.deepEqual(errors,[]);
   await page.close();
 }

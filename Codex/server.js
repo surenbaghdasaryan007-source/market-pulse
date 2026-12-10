@@ -319,7 +319,7 @@ const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; char
   '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.png':'image/png', '.webp':'image/webp', '.ico':'image/x-icon', '.json':'application/json; charset=utf-8', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8' };
 const routes = { '/':'index.html', '/news':'news.html', '/liquidity':'liquidity.html' };
 routes['/charts'] = 'charts.html';
-for(const route of ['algo-radar','volume-bridge','my-markets','spike-review','pro','trade-check','trade-planner','unlocks','data-health','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
+for(const route of ['algo-radar','volume-bridge','my-markets','spike-review','pro','trade-check','trade-planner','unlocks','data-health','practice','workspace','watchlists','risk','replay','backtest','paper','correlation','strength','sessions','funding','open-interest','volatility','multi-timeframe'])routes['/'+route]='workbench.html';
 routes['/chart-license.txt'] = 'third-party.txt';
 for (const name of ['radar','structure','liquidations','whales','multichart','arbitrage','orderflow','alerts','journal','intelligence','settings']) routes['/' + name] = 'workbench.html';
 const baseHeaders = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'strict-origin-when-cross-origin', 'X-Frame-Options':'SAMEORIGIN' };
@@ -425,7 +425,8 @@ const server = http.createServer(async (req, res) => {
         if (p === '/api/lab/stream') return hub.sse(req, res, url);
         if (p === '/api/lab/stream-batch') return hub.sseBatch(req,res,url);
         let data;
-        if (p === '/api/lab/universe') {
+        if (p === '/api/lab/practice') data=require('./practice-cases').practice(url.searchParams);
+        else if (p === '/api/lab/universe') {
           const u=require('./exchanges/universe'),key=url.searchParams.get('venue')||'kraken:spot';
           await u.refresh(key); data=u.page(key,url.searchParams);
         } else if (p === '/api/lab/algo') data=await require('./exchanges/radar').snapshot(url.searchParams.get('venue')||'kraken:spot',url.searchParams.get('product'));

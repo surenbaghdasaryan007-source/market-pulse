@@ -37,6 +37,7 @@
       });
     return loading;
   }
+  const isPosition = type => type === "long" || type === "short";
   function create(
     host,
     {
@@ -44,6 +45,7 @@
       overview = false,
       storageKey = "",
       legacyKeys = [],
+      training = false,
       onHover = () => {},
     } = {},
   ) {
@@ -61,7 +63,7 @@
     let candles = [],
       mode = area ? "line" : "candles",
       tool = "cursor",
-      draft = [],
+      draft = [], preview = null,
       drawings = [],
       pastDrawings = [],
       futureDrawings = [],
@@ -106,6 +108,12 @@
         pinch: true,
       },
     };
+    if (training) {
+      const barLabel = time => "№" + Math.round(time / 3600);
+      baseOptions.localization.timeFormatter = barLabel;
+      baseOptions.timeScale.tickMarkFormatter = barLabel;
+      baseOptions.timeScale.rightOffset = 12;
+    }
     const chart = LightweightCharts.createChart(main, baseOptions);
     const priceFormat = { type: "price", precision: 2, minMove: 0.01 };
     const candleSeries = chart.addCandlestickSeries({
@@ -184,11 +192,11 @@
                   "ray",
                   "rectangle",
                   "fibonacci",
-                  "measure",
+                  "measure", "long", "short",
                 ].includes(v?.type) &&
                 Array.isArray(v.points) &&
                 v.points.length > 0 &&
-                v.points.length <= 2 &&
+                (isPosition(v.type) ? v.points.length === 3 : v.points.length <= 2) &&
                 v.points.every(
                   (p) =>
                     Number.isFinite(p?.time) &&
@@ -283,9 +291,24 @@
           (a, b) => Math.abs(a - price) - Math.abs(b - price),
         )[0];
       if (!Number.isFinite(price) || price <= 0) return;
+      if (isPosition(tool)) {
+        const step = candles[1]?.time - candles[0]?.time || 3600;
+        const right = p.time + step * 12;
+        const sign = tool === "long" ? 1 : -1;
+        const distance = Math.min(price * 0.2, Math.abs(series().coordinateToPrice(p.point.y + 30) - price)) || price * 0.01;
+        checkpoint();
+        const drawing = {type:tool,points:[
+          {time:p.time,price}, {time:right,price:price + sign * 1.5 * distance}, {time:right,price:price - sign * distance},
+        ]};
+        drawings.push(drawing);
+        selectDrawing(drawing); draw(); changed();
+        host.dispatchEvent(new CustomEvent("drawingcomplete"));
+        return;
+      }
       draft.push({ time: p.time, price });
+      preview=null; scheduleSMC();
       if (["horizontal", "vertical"].includes(tool) || draft.length === 2) {
-        if (draft.length === 2 && draft[0].time === draft[1].time) {
+        if (draft.length === 2 && draft[0].time === draft[1].time && tool !== "trend") {
           draft = [];
           return;
         }
@@ -519,27 +542,65 @@
       } : null}));
       scheduleSMC();
     }
+    // Keep SVG targets mounted while dragging so pointer events and labels stay stable.
+    const attributes = new WeakMap();
     function renderDrawings(w,h) {
       if (!handles) return;
-      if (!drawings.length && !handles.childElementCount) return;
+      if (!drawings.length && !draft.length && !handles.childElementCount) return;
       handles.style.width=w+"px"; handles.style.height=h+"px";
       handles.setAttribute("width", w);
       handles.setAttribute("height", h);
-      const fragment = document.createDocumentFragment();
-      function shape(tag, attrs, index, anchor, interactive) {
-        const node = document.createElementNS(svgNS, tag);
-        for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
+      let slot = 0;
+      function shape(tag, attrs, index, anchor, interactive, label) {
+        let node = handles.children[slot++];
+        if (node?.localName !== tag) {
+          const next = document.createElementNS(svgNS,tag);
+          if (node) node.replaceWith(next); else handles.append(next);
+          node = next;
+        }
         if (interactive && ["cursor","edit"].includes(tool)) {
-          node.dataset.index = index; node.dataset.anchor = anchor;
-          node.style.pointerEvents = tag === "circle" ? "all" : "stroke";
+          Object.assign(attrs,{"data-index":index,"data-anchor":anchor,"pointer-events":tag==="circle"||tag==="rect"&&isPosition(drawings[index].type)?"all":"stroke"});
           node.style.touchAction = "none";
         }
-        fragment.append(node);
+        const previous = attributes.get(node) || {};
+        for (const key in previous) if (!(key in attrs)) node.removeAttribute(key);
+        for (const key in attrs) if (attrs[key] !== previous[key]) node.setAttribute(key,attrs[key]);
+        if (label !== undefined && node.textContent !== label) node.textContent = label;
+        attributes.set(node,attrs);
+      }
+      const grips=[];
+      function handle(cx,cy,i,anchor,color,visible){
+        grips.push({cx,cy,i,anchor,color,visible});
+      }
+      function paintGrip({cx,cy,i,anchor,color,visible}){
+        if(visible)shape("circle",{cx,cy,r:4.5,stroke:color,fill:colors.bg},i,anchor,false);
+        shape("circle",{cx,cy,r:14,fill:"transparent",stroke:"none"},i,anchor,true);
       }
       drawings.forEach((d,i) => {
         const pts = d.points.map(p => [xAt(p.time), series().priceToCoordinate(p.price)]);
         if (!pts.flat().every(Number.isFinite)) return;
         const [x,y] = pts[0], [bx,by] = pts[1] || pts[0];
+        if(isPosition(d.type)){
+          const [entry,target,stop]=d.points;
+          const sy=pts[2][1], color=d.color||colors.accent;
+          const ratio=Math.abs((target.price-entry.price)/(entry.price-stop.price));
+          for(const [end,tint] of [[by,colors.up],[sy,colors.down]]){
+            shape("rect",{x,y:Math.min(y,end),width:Math.max(1,bx-x),height:Math.abs(end-y),
+              fill:tint,"fill-opacity":0.16,stroke:tint,"stroke-opacity":0.72},i,-1,true);
+          }
+          shape("line",{x1:x,y1:y,x2:bx,y2:y,stroke:color,"stroke-width":d.width||2,"stroke-dasharray":({dash:"8 5",dot:"2 4"})[d.dash]||"none"},i,-1,false);
+          const labelX=Math.max(3,Math.min(w-112,x+6));
+          if(bx>0 && x<w){
+            const lines=[[by,"Цель "+fmt(target.price),colors.up],[sy,"Стоп "+fmt(stop.price),colors.down],
+              [y,(d.type==="long"?"Лонг ":"Шорт ")+fmt(entry.price)+" · "+fmt(ratio)+"R",color]];
+            for(const [py,label,fill] of lines)shape("text",{x:labelX,y:py-4,fill,stroke:colors.bg,
+              "stroke-width":2.5,"paint-order":"stroke","font-size":11,"font-weight":600},i,-1,false,label);
+          }
+          handle(x,y,i,0,color,selected===d);
+          handle(bx,by,i,1,colors.up,selected===d);
+          handle(bx,sy,i,2,colors.down,selected===d);
+          return;
+        }
         let tag="line", coords={x1:x,y1:y,x2:bx,y2:by};
         if (d.type==="vertical") coords={x1:x,x2:x,y1:0,y2:h};
         if (d.type==="horizontal") coords={x1:0,x2:w,y1:y,y2:y};
@@ -548,17 +609,33 @@
         const color=d.color || colors.accent;
         if(editable.has(d.type)) shape(tag,{...coords,stroke:color,fill:tag==="rect"?color:"none","fill-opacity":0.08,"stroke-width":d.width||2,"stroke-dasharray":({dash:"8 5",dot:"2 4"})[d.dash]||"none"},i,-1,false);
         shape(tag,{...coords,fill:"none",stroke:"transparent","stroke-width":22},i,-1,true);
-        if (selected===d) pts.forEach(([cx,cy],j)=>{
-          shape("circle",{cx,cy,r:5,stroke:color,fill:colors.bg},i,j,false);
-          shape("circle",{cx,cy,r:16,fill:"transparent",stroke:"none"},i,j,true);
-        });
+        if (selected===d || d.type==="trend" || d.type==="ray")
+          pts.forEach(([cx,cy],j)=>handle(cx,cy,i,j,color,selected===d));
       });
-      handles.replaceChildren(fragment);
+      for(const grip of grips.filter(g=>!g.visible))paintGrip(grip);
+      for(const grip of grips.filter(g=>g.visible))paintGrip(grip);
+      if(draft.length===1){
+        const x=xAt(draft[0].time),y=series().priceToCoordinate(draft[0].price);
+        if(preview){
+          const bx=xAt(preview.time),by=series().priceToCoordinate(preview.price);
+          const style={stroke:colors.accent,"stroke-width":1.5,"stroke-dasharray":"4 4",fill:"none"};
+          if(tool==="rectangle")shape("rect",{x:Math.min(x,bx),y:Math.min(y,by),width:Math.abs(bx-x),height:Math.abs(by-y),...style},-1,-1,false);
+          else shape("line",{x1:x,y1:y,x2:bx,y2:by,...style},-1,-1,false);
+        }
+        shape("circle",{cx:x,cy:y,r:4,stroke:colors.accent,fill:colors.bg},-1,-1,false);
+      }
+      while(handles.childElementCount>slot)handles.lastElementChild.remove();
     }
     let drag;
     function anchorAt(e,snap) {
       const r=main.getBoundingClientRect();
-      const time=chart.timeScale().coordinateToTime(e.clientX-r.left);
+      const scale=chart.timeScale(), x=e.clientX-r.left;
+      let time=scale.coordinateToTime(x);
+      if(time===null && candles.length>1){
+        const logical=scale.coordinateToLogical(x), last=candles.at(-1);
+        if(Number.isFinite(logical) && logical>candles.length-1)
+          time=last.time+Math.round(logical-candles.length+1)*(last.time-candles.at(-2).time);
+      }
       let price=series().coordinateToPrice(e.clientY-r.top);
       if (typeof time!=="number" || !(price>0)) return null;
       const c=snap && magnet && candles.find(v=>v.time===time);
@@ -571,7 +648,7 @@
       else if (drag.moved) {
         pastDrawings.push(drag.before); pastDrawings=pastDrawings.slice(-40); futureDrawings=[]; changed();
       }
-      drag=null; scheduleSMC(); e.stopPropagation();
+      drag=null; if(selected?.type==="measure")draw(); else scheduleSMC(); e.stopPropagation();
     }
     main.addEventListener("pointerdown",e=>{
       if (!handles || !handles.contains(e.target) || e.target.dataset.index===undefined || drag) return;
@@ -583,13 +660,23 @@
       main.setPointerCapture(e.pointerId);e.stopPropagation();e.preventDefault();
     },true);
     main.addEventListener("pointermove",e=>{
-      if (!drag || drag.id!==e.pointerId || !selected) return;
+      if (!drag){
+        if(draft.length===1){preview=anchorAt(e,true);scheduleSMC();}
+        return;
+      }
+      if (drag.id!==e.pointerId || !selected) return;
       if (!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4) return;
       const dest=anchorAt(e,true); if (!dest) return;
       const next=drag.points.map((p,i)=>drag.anchor===i?dest:drag.anchor>=0?p:{
         time:p.time+dest.time-drag.start.time,price:p.price+dest.price-drag.start.price
       });
-      if(next.some(p=>p.price<=0||p.time<=0)||(next.length===2&&next[0].time===next[1].time)) return;
+      if(isPosition(selected.type)){
+        if(drag.anchor===1)next[2]={...next[2],time:dest.time};
+        if(drag.anchor===2)next[1]={...next[1],time:dest.time};
+        const [entry,target,stop]=next, sign=selected.type==="long"?1:-1;
+        if(target.time<=entry.time || sign*(target.price-entry.price)<=0 || sign*(entry.price-stop.price)<=0)return;
+      }
+      if(next.some(p=>p.price<=0||p.time<=0)||(next.length===2&&selected.type!=="trend"&&next[0].time===next[1].time)) return;
       selected.points=next;drag.moved=true;scheduleSMC();e.stopPropagation();
     },true);
     main.addEventListener("pointerup",e=>finishDrag(e),true);
@@ -652,6 +739,7 @@
               : 0;
       return scale.logicalToCoordinate(logical);
     }
+    let hadCanvasInk=false;
     function paintStructures() {
       smcFrame = 0;
       if (destroyed) return;
@@ -659,6 +747,9 @@
         h = main.clientHeight - 24,
         dpr = devicePixelRatio || 1;
       renderDrawings(w,h);
+      const needsInk=lastStructures.length>0||drawings.some(d=>d.type==="vertical"||d.type==="fibonacci");
+      if(!needsInk&&!hadCanvasInk)return;
+      hadCanvasInk=needsInk;
       const width=Math.max(1, Math.round(main.clientWidth * dpr)), height=Math.max(1, Math.round(main.clientHeight * dpr));
       if(overlay.width!==width) overlay.width=width;
       if(overlay.height!==height) overlay.height=height;
@@ -949,11 +1040,30 @@
         else chart.clearCrosshairPosition?.();
       },
       setData,
+      startPractice(data) {
+        if(!training)return;
+        drag=null; draft=[]; preview=null; selected=null; drawings=[]; pastDrawings=[]; futureDrawings=[];
+        first=true;
+        setData(data.slice());
+        chart.timeScale().setVisibleLogicalRange({from:Math.max(0,data.length-(main.clientWidth<500?40:72)),to:data.length+11});
+      },
+      appendPractice(data) {
+        if(!training || !data.length)return;
+        const range=chart.timeScale().getVisibleLogicalRange();
+        for(const bar of data){
+          candles.push(bar);
+          candleSeries.update(bar);
+          areaSeries.update({time:bar.time,value:bar.close});
+          volume.update({time:bar.time,value:bar.volume,color:alpha(bar.close>=bar.open?colors.up:colors.down,0.22)});
+        }
+        if(range)chart.timeScale().setVisibleLogicalRange({from:range.from+data.length,to:range.to+data.length});
+        scheduleSMC();
+      },
       setMode,
       indicators,
       setTool(next) {
         tool = next;
-        draft = [];
+        draft = []; preview = null;
         scheduleSMC();
         main.style.cursor = next === "cursor" ? "crosshair" : "cell";
         chart.applyOptions({
