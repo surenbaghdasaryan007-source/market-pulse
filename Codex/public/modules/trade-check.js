@@ -62,7 +62,7 @@ export async function mount() {
   const saveHref=saveBase?"/my-markets?"+new URLSearchParams({source:pair.venue,target:peer.venue,base:saveBase}):null;
   const spot=pair.venue.endsWith(":spot");
   const quotePrompt=comparison?"Одинаковый номинал на каждой бирже":"Размер позиции в валюте котировки";
-  content.innerHTML=`<section class="tool-panel"><h2>${comparison?"Сравнение стоимости сделки":esc(marketName(pair)+" · "+pair.product)}</h2>
+  content.innerHTML=`<section class="tool-panel"><h2>${comparison?"Два стакана":esc(marketName(pair)+" · "+pair.product)}</h2>
     ${comparison?`<p>${esc(marketName(pair)+" · "+pair.product+" / "+marketName(peer)+" · "+peer.product)}</p>`:""}
     <p class="tool-note">Расчёт по видимой глубине стакана. Заявки не отправляются. Это не рекомендация открывать сделку.</p>
     <form id="tradeCheckForm" class="tool-toolbar">
@@ -82,52 +82,100 @@ export async function mount() {
   <p class="tool-note">Модель: рыночный вход и немедленный обратный выход для того же количества на одном снимке. Реальное исполнение может отличаться. Шаги, минимальный ордер, funding, заём, налоги и ликвидации не включены.</p>`;
   const form=content.querySelector("#tradeCheckForm"),reply=content.querySelector("#tradeCheckResult");
   const status=content.querySelector("#tradeCheckStatus"),btn=form.querySelector("button[type=submit]");
-  let request=0,expires;
-  function clear(message) {clearTimeout(expires);reply.replaceChildren();status.textContent=message;}
-  form.addEventListener("input",()=>{
-    request++;btn.disabled=false;clear("Параметры изменены. Запустите расчёт снова.");
-  });
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    const ticket=++request,inputs=new FormData(form);
-    const fee=k=>inputs.get(k)===""||inputs.get(k)===null?null:Number(inputs.get(k));
-    const common={side:inputs.get("side"),notional:Number(inputs.get("notional"))};
-    const markets=comparison?[pair,peer]:[pair];
-    clear(comparison?"Загружаем стаканы двух бирж…":"Загружаем снимок выбранной пары…");btn.disabled=true;
-    try {
-      const books=await Promise.allSettled(markets.map(m=>api("/api/lab/depth?"+new URLSearchParams(m))));
-      if(ticket!==request)return;
-      const now=Date.now();
-      const results=books.map((value,i)=>{
-        const args={...common,pair:markets[i],now,feePct:fee(i?"feePeer":"fee")};
-        return {pair:markets[i],book:value.value,out:value.status==="fulfilled"?TradeCheckCore.estimate(value.value,args):{ok:false,code:"FETCH"}};
-      });
-      let summary="";
+  const markets=comparison?[pair,peer]:[pair];
+  const nav=performance.getEntriesByType("navigation")[0];
+  const ready=performance.now();
+  form.dataset.readyMs=String(Math.round(ready));
+  let measure=params.get("measure")==="1";
+  try{
+    const started=Number(sessionStorage.getItem("mp-route-start"));
+    measure ||= started>0&&Date.now()-started<3600000;
+  }catch{}
+  const timing=document.createElement("p");
+  timing.className="tool-note";timing.hidden=!measure;status.after(timing);
+  let generation=0,timer,active=null;
+  function showTiming(sides=[]){
+    if(!measure||!nav)return;
+    const ms=n=>Math.round(n)+" мс";
+    const parts=["Ответ сайта "+ms(nav.responseStart),"Интерфейс после ответа "+ms(ready-nav.responseStart)];
+    for(const side of sides)if(side.elapsed!=null)parts.push(marketName(side.pair)+" "+ms(side.elapsed));
+    timing.textContent=parts.join(" · ");
+  }
+  function reset(message){
+    generation++;active=null;clearTimeout(timer);btn.disabled=false;
+    reply.replaceChildren();status.textContent=message;showTiming();
+  }
+  function refreshStatus(run){
+    if(run!==active)return;
+    clearTimeout(timer);
+    const now=Date.now(),{sides,summary}=run;
+    const expiry=[];
+    for(const side of sides){
+      if(side.out?.ok){
+        const ttl=side.out.stamp+TradeCheckCore.MAX_AGE_MS-now;
+        if(ttl>0)expiry.push(ttl);
+        else{side.out={ok:false,code:"STALE"};renderSide(side);}
+      }
+    }
+    if(expiry.length)timer=setTimeout(()=>refreshStatus(run),Math.min(...expiry));
+    const pending=sides.filter(s=>s.pending);
+    btn.disabled=pending.length===sides.length;
+    summary.hidden=true;delete reply.dataset.compared;
+    if(pending.length){
+      status.textContent="Ждём "+pending.map(s=>marketName(s.pair)).join(", ")+"…";
+    }else if(sides.every(s=>s.out?.ok)){
+      status.textContent="Расчёт по снимкам стакана.";
       if(comparison){
-        const x=TradeCheckCore.compare(...results,{now});
+        const x=TradeCheckCore.compare(...sides,{now});
         if(x.ok){
           const costs=x.allIn?"с указанными комиссиями":"без комиссий";
-          summary=x.winner===null?`По этим снимкам стоимость одинакова (${costs}).`:
+          summary.innerHTML=x.winner===null?`По этим снимкам стоимость одинакова (${costs}).`:
             `По этим снимкам издержки на ${esc(marketName(markets[x.winner]))} меньше примерно на ${unit(x.delta,x.quote)} (${costs}).`;
-        } else summary=errors[x.code]||errors.COMPARE_DATA;
+          summary.hidden=false;reply.dataset.compared="true";
+        }else status.textContent=errors[x.code]||errors.COMPARE_DATA;
       }
-      if(!comparison&&!results[0].out.ok){clear(errors[results[0].out.code]||errors.BOOK);return;}
-      reply.innerHTML=(summary?`<section class="tool-panel"><strong>${summary}</strong></section>`:"")+
-        `<div class="${comparison?"tool-grid":""}">${results.map(r=>singleCard(r,comparison)).join("")}</div>`;
-      status.textContent=results.every(r=>r.out.ok)?"Расчёт по снимкам стакана.":"Данные одного из рынков недоступны или неполны.";
-      if(comparison&&results.every(r=>r.out.ok)){
-        try{
-          const started=Number(sessionStorage.getItem("mp-route-start")),elapsed=Date.now()-started;
-          if(started>0&&elapsed>=0&&elapsed<3600000){
-            status.textContent+=" С начала загрузки главной страницы (без заставки Render): "+(elapsed/1000).toFixed(1)+" с.";
-            sessionStorage.removeItem("mp-route-start");
-          }
-        }catch{}
-      }
-      const stamps=results.filter(r=>r.out.ok).map(r=>r.out.stamp);
-      if(stamps.length)expires=setTimeout(()=>clear("Снимки устарели. Обновите расчёт."),Math.max(0,Math.min(...stamps)+TradeCheckCore.MAX_AGE_MS-Date.now()));
-    }catch{if(ticket===request)clear("Не удалось показать расчёт. Попробуйте обновить снимки.");}
-    finally{if(ticket===request)btn.disabled=false;}
+    }else status.textContent="Доступные результаты показаны. Можно повторить запрос к отдельной бирже.";
+    showTiming(sides);
+  }
+  function renderSide(side){
+    const name=marketName(side.pair);
+    side.node.innerHTML=side.pending?`<p>${esc(name)} · ждём стакан…</p>`:
+      singleCard(side,comparison)+`<button type="button" data-retry="${side.index}">${side.out.ok?"Обновить":"Повторить"} · ${esc(name)}</button>`;
+  }
+  async function loadSide(run,side){
+    if(side.pending)return;
+    side.pending=true;side.out=null;side.elapsed=null;
+    renderSide(side);refreshStatus(run);
+    const start=performance.now();
+    try{
+      side.book=await api("/api/lab/depth?"+new URLSearchParams(side.pair));
+      side.out=TradeCheckCore.estimate(side.book,side.args);
+    }catch{side.out={ok:false,code:"FETCH"};}
+    if(run!==active||run.generation!==generation)return;
+    side.elapsed=performance.now()-start;side.pending=false;
+    renderSide(side);refreshStatus(run);
+  }
+  reply.onclick=e=>{
+    const retry=e.target.closest("[data-retry]");
+    if(retry&&active)loadSide(active,active.sides[Number(retry.dataset.retry)]);
   };
-  addEventListener("pagehide",()=>{request++;btn.disabled=false;clear("Запустите новый расчёт для свежего снимка.");});
+  form.addEventListener("input",()=>reset("Параметры изменены. Запустите расчёт снова."));
+  form.onsubmit=e=>{
+    e.preventDefault();clearTimeout(timer);
+    const inputs=new FormData(form);
+    reply.innerHTML='<section class="tool-panel" hidden></section><div></div>';
+    const grid=reply.lastElementChild;
+    if(comparison)grid.className="tool-grid";
+    const sides=markets.map((pair,index)=>{
+      const fee=inputs.get(index?"feePeer":"fee"),node=document.createElement("div");
+      grid.append(node);
+      return {pair,index,node,pending:false,args:{pair,side:inputs.get("side"),notional:Number(inputs.get("notional")),feePct:fee?Number(fee):null}};
+    });
+    const run={generation:++generation,sides,summary:reply.firstElementChild};
+    active=run;
+    for(const side of sides)loadSide(run,side);
+  };
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&active)refreshStatus(active);});
+  addEventListener("pagehide",()=>reset("Запустите новый расчёт для свежего снимка."));
+  showTiming();
 }

@@ -44,3 +44,18 @@ instrument, overwritten only by newer valid snapshots. The archive shows only
 snapshots actually collected in the last 48 hours, not a 48-hour replay.
 It does not imply each pair already has a sample: exchanges may deny requests,
 publish no usable order book, or be temporarily offline.
+
+### Targeted ZEC/USDT collection
+
+With rotation enabled, Binance Spot ZECUSDT and BingX Spot ZEC-USDT use
+minute slots in the existing depth table. At the default budget, two of the
+twelve rotating requests are reserved for ZEC. Lower budgets of one or two
+retain catalog turns. The two control markets keep their original cadence.
+The Render reader accepts both the prior sparse response and the new priority
+response, so the services can roll out independently. The Worker uses the same
+D1 binding, cron and read token. A Render deployment alone updates only the reader.
+
+Run `node qa/depth-six-hours.cjs` from Codex to check confirmed Cloudflare rows
+for all four instruments. The maximum interval includes each edge of the window.
+An unavailable archive yields an unknown count. An empty successful response
+has a six-hour gap. GitHub and runtime samples are excluded.

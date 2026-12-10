@@ -1,5 +1,5 @@
 "use strict";
-const {snapshot,sample}=require("./depth-sample");
+const {snapshot,sample,ZEC_MARKETS}=require("./depth-sample");
 const VENUES=["binance:spot","binance:perp","bybit:spot","bybit:perp","bingx:spot","bingx:perp",
   "okx:spot","okx:perp","gate:spot","gate:perp","mexc:spot","mexc:perp","bitget:spot","bitget:perp",
   "kraken:spot","hyperliquid:perp"];
@@ -46,9 +46,18 @@ function parse(venue,product,multiplier,p,receivedAt) {
 async function sampleMarket(venue,product,multiplier,{fetchImpl=fetch,now=Date.now}={}) {
   const url=source(venue,product);
   if(!url)return sample(venue,product,{fetchImpl,now});
-  const r=await fetchImpl(url,{signal:AbortSignal.timeout(5000),redirect:"error",headers:{accept:"application/json"}});
+  const tracked=ZEC_MARKETS.some(([v,p])=>venue===v&&product===p);
+  const r=await fetchImpl(url,{signal:AbortSignal.timeout(5000),redirect:"error",...(tracked?{cache:"no-store"}:{}),headers:{accept:"application/json"}});
   if(!r.ok)throw Error("Source HTTP "+r.status);
-  const d=await r.json(), s=parse(venue,product,multiplier,d,now());
+  const d=await r.json(),received=now();
+  const responseDate=Date.parse(r.headers?.get("date"));
+  if(tracked&&(Number(r.headers?.get("age"))>30||responseDate<received-31000))throw Error("Stale HTTP response");
+  if(venue==="bingx:spot"&&product==="ZEC-USDT"){
+    const stamp=Number(d?.data?.ts);
+    if(!Number.isSafeInteger(stamp)||stamp<received-30000||stamp>received+1000)
+      throw Error("Missing or stale BingX snapshot timestamp");
+  }
+  const s=parse(venue,product,multiplier,d,received);
   if(!s)throw Error("Invalid or stale depth");
   return s;
 }

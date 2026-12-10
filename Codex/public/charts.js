@@ -825,6 +825,26 @@
       engine.setMode(state.type);
       engine.indicators(effectiveIndicators());
       engine.setTool(tool);
+      if(catalog && query.has("eventTime") && state.timeframe==="1m"){
+        const time=query.get("eventTime"),params=new URLSearchParams({venue,product,time});
+        const response=await fetch("/api/lab/trade-planner/products/event-chart?"+params,{signal:AbortSignal.timeout(18000)});
+        const data=await response.json();
+        if(token!==generation)return;
+        host.setAttribute("aria-busy","false");
+        if(!response.ok||!data.candles?.some(c=>c.time===Number(time)/1000)){
+          $("#chartFeedStatus").textContent="Минута события · нет данных";
+          message(data.error||"Биржа не вернула свечу на время события.");return;
+        }
+        const bars=data.candles;
+        liveRows=bars;engine.setData(bars);drawStructures();
+        engine.markVolumeEvent(Number(time)/1000);
+        if(bars.length>1)engine.syncRange({from:bars[0].time,to:bars.at(-1).time});
+        const live=new URL(location.href);live.searchParams.delete("eventTime");
+        const link=document.createElement("a");link.href=live;link.textContent="К текущей цене";
+        $("#chartFeedStatus").textContent="Минута всплеска · "+new Date(Number(time)).toLocaleString("ru-RU")+" · ";
+        $("#chartFeedStatus").append(link);
+        return;
+      }
       feed = (catalog ? MPCatalogFeed : MPFeed).start({
         venue,product,onEvents(rows){if(token!==generation)return;algoEvents=rows;smcCacheKey="";drawStructures();
           const event=eventId && rows.find(e=>e.id===eventId);

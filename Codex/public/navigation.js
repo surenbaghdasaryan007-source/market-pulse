@@ -53,7 +53,7 @@
         ["journal", "Торговый журнал", "/journal"],
         ...[
           ["risk", "Риск-менеджмент"],
-          ["trade-check", "Проверка сделки"],
+          ["trade-check", "Стоимость входа сейчас"],
           ["practice", "Тестирование стратегий"],
           ["replay", "Market Replay"],
           ["backtest", "Backtesting"],

@@ -29,7 +29,7 @@ export function select(rowset,venue,last,limit) {
   while(pos<rowset.rows.length&&chosen.length<limit){
     const [raw,multiplier]=rowset.rows[pos++];
     if(!validProduct(raw)||raw<=last||(pos-1>lo&&raw<=rowset.rows[pos-2]?.[0]))throw Error("Catalog order invalid");
-    if(!isPilot(venue,raw))chosen.push([raw,multiplier]);
+    if(!isPilot(venue,raw)&&!base.ZEC_MARKETS.some(([v,p])=>v===venue&&p===raw))chosen.push([raw,multiplier]);
   }
   return {chosen,after:pos>=rowset.rows.length?null:rowset.rows[pos-1][0]};
 }

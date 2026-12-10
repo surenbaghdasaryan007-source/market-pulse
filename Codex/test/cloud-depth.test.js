@@ -65,3 +65,23 @@ test("exchange sample rejects crossed, stale and wrong instrument observations",
   await assert.rejects(sample("hyperliquid:perp","BTC",options({coin:"BTC",time:t-31000,levels})));
   await assert.rejects(sample("hyperliquid:perp","BTC",options({coin:"BTC",time:t,levels:[...levels].reverse()})));
 });
+test("ZEC uses the existing budget, writes once per minute and reads the exact priority archive",async()=>{
+  const {allocation,collect,read}=await import("../cloudflare/depth/worker.mjs");
+  const markets=require("../exchanges/depth-sample").ZEC_MARKETS,DB=db();
+  for(const budget of [1,2,12]){
+    const turns=[0,1,2].map(n=>allocation(budget,t+n*60000));
+    assert.ok(turns.every(x=>x.zec.length+x.rotation===budget));
+    assert.equal(new Set(turns.flatMap(x=>x.zec.map(([v])=>v))).size,2);
+    assert.ok(turns.some(x=>x.rotation>0));
+  }
+  const options={markets,now:()=>t,observe:async()=>book(t)};
+  assert.equal(await collect(DB,t,options),2);
+  assert.equal(await collect(DB,t,options),0);
+  for(const [venue,product] of markets){
+    const q=new URLSearchParams({venue,product,priority:"1"});
+    const req=new Request("https://example.test/v1/depth?"+q,{headers:{Authorization:"Bearer test"}});
+    const body=await (await read(req,{DB,ARCHIVE_READ_TOKEN:"test",ROTATION_ENABLED:"1"},()=>t)).json();
+    assert.deepEqual(body.rows,[book(t)]);
+    assert.equal(body.intervalMs,60000);
+  }
+});
