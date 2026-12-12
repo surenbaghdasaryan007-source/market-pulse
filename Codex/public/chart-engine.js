@@ -21,6 +21,16 @@
           maximumFractionDigits: n < 1 ? 7 : 2,
         }).format(n)
       : "—";
+  const pricePrecision = (value) => value > 0 && value < 1
+    ? Math.min(9, Math.max(4, Math.ceil(-Math.log10(value)) + 3)) : 2;
+  const priceFormatters = new Map();
+  function formatPrice(value, reference = value) {
+    if (!Number.isFinite(value)) return "—";
+    const precision = pricePrecision(reference);
+    if (!priceFormatters.has(precision))
+      priceFormatters.set(precision, new Intl.NumberFormat("en-US", { maximumFractionDigits: precision }));
+    return priceFormatters.get(precision).format(value);
+  }
   function load() {
     if (window.LightweightCharts) return Promise.resolve();
     if (!loading)
@@ -46,6 +56,7 @@
       storageKey = "",
       legacyKeys = [],
       training = false,
+      terminalView = false,
       onHover = () => {},
     } = {},
   ) {
@@ -74,6 +85,10 @@
       panes = [],
       destroyed = false,
       syncing = false;
+    const gridColors = () => terminalView
+      ? { vertical: alpha(colors.strong || "#999999", 0.045), horizontal: alpha(colors.strong || "#999999", 0.065) }
+      : { vertical: colors.line, horizontal: colors.line };
+    const grid = gridColors();
     const baseOptions = {
       layout: {
         background: { type: "solid", color: colors.bg },
@@ -82,11 +97,11 @@
           getComputedStyle(document.documentElement)
             .getPropertyValue("--font")
             .trim() || "Inter,sans-serif",
-        fontSize: 11,
+        fontSize: terminalView ? 12 : 11,
       },
       grid: {
-        vertLines: { color: colors.line },
-        horzLines: { color: colors.line },
+        vertLines: { color: grid.vertical },
+        horzLines: { color: grid.horizontal },
       },
       rightPriceScale: { borderColor: colors.line, minimumWidth: 72 },
       timeScale: {
@@ -467,15 +482,22 @@
         syncing = false;
       }
     }
+    function showLatest() {
+      if (!candles.length || destroyed) return;
+      const scale = chart.timeScale();
+      const visibleBars = terminalView
+        ? Math.max(24, Math.min(130, Math.floor((main.clientWidth - 76) / 5.5))) : 130;
+      if (terminalView) chart.priceScale("right").applyOptions({ autoScale: true });
+      scale.setVisibleLogicalRange({
+        from: Math.max(0, candles.length - (overview ? candles.length : visibleBars)),
+        to: candles.length + (terminalView && visibleBars < 75 ? 2 : 3),
+      });
+    }
     let first = true;
     function setData(data) {
       if (destroyed) return;
       candles = data;
-      const value = data.at(-1)?.close || 1,
-        precision =
-          value < 1
-            ? Math.min(9, Math.max(4, Math.ceil(-Math.log10(value)) + 3))
-            : 2;
+      const precision = pricePrecision(data.at(-1)?.close);
       for (const s of [candleSeries, areaSeries])
         s.applyOptions({
           priceFormat: { type: "price", precision, minMove: 10 ** -precision },
@@ -495,10 +517,7 @@
       );
       if (first && data.length) {
         first = false;
-        chart.timeScale().setVisibleLogicalRange({
-          from: Math.max(0, data.length - (overview ? data.length : 130)),
-          to: data.length + 3,
-        });
+        showLatest();
       }
       refreshIndicators();
       syncing = false;
@@ -969,8 +988,9 @@
       colors = themeColors();
       baseOptions.layout.background.color = colors.bg;
       baseOptions.layout.textColor = colors.text;
-      baseOptions.grid.vertLines.color = baseOptions.grid.horzLines.color =
-        colors.line;
+      const grid = gridColors();
+      baseOptions.grid.vertLines.color = grid.vertical;
+      baseOptions.grid.horzLines.color = grid.horizontal;
       baseOptions.rightPriceScale.borderColor =
         baseOptions.timeScale.borderColor = colors.line;
       chart.applyOptions(baseOptions);
@@ -1104,6 +1124,7 @@
       fit() {
         chart.timeScale().fitContent();
       },
+      latest: showLatest,
       destroy() {
         destroyed = true;
         window.removeEventListener("mp:toolthemechange", onThemeChange);
@@ -1119,5 +1140,5 @@
       },
     };
   }
-  window.MPChart = { load, create, fmt };
+  window.MPChart = { load, create, fmt, formatPrice };
 })();
