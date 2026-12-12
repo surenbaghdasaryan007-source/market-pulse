@@ -613,6 +613,8 @@
     $("#pulseTools").hidden = state.engine !== "pulse";
     updatePlannerStatus();
     $("#chartFit").hidden = state.engine !== "pulse";
+    $("#chartLatest").hidden = state.engine !== "pulse";
+    $("#ohlcReadout").hidden = state.engine !== "pulse";
     $("#chartMethod").textContent = catalog ? venue+" · "+product+" · REST OHLCV · UTC" :
       state.engine === "pulse"
         ? "Spot · объём в базовом активе · UTC · последняя свеча не завершена"
@@ -713,10 +715,17 @@
     a.click();
   };
   const price = MPChart.fmt;
+  const candleFields = [...document.querySelectorAll("[data-candle-field]")];
+  const candleValues = candleFields.map((field) => field.lastElementChild);
   function readout(c) {
-    if (!c) return;
-    $("#ohlcReadout").textContent =
-      `O ${price(c.open)}  H ${price(c.high)}  L ${price(c.low)}  C ${price(c.close)}  V ${price(c.volume)}`;
+    candleFields.forEach((field, i) => {
+      const raw = c?.[field.dataset.candleField];
+      const value = c ? (i < 4 ? MPChart.formatPrice(raw, c.close) : price(raw)) : "—";
+      if (candleValues[i].textContent !== value) candleValues[i].textContent = value;
+    });
+    const direction = !c || c.close === c.open ? "" : c.close > c.open ? "up" : "down";
+    if (candleFields[3].dataset.direction !== direction) candleFields[3].dataset.direction = direction;
+    $("#chartLatest").disabled = !c;
   }
   async function mount() {
     const token = ++generation;
@@ -735,7 +744,7 @@
     message("");
     ui();
     save();
-    $("#ohlcReadout").textContent = "";
+    readout();
     $("#chartFeedStatus").textContent = "Загрузка…";
     host.setAttribute("aria-busy", "true");
     if (state.engine === "tradingview") {
@@ -799,6 +808,7 @@
           return keys;
         }),
         onHover: readout,
+        terminalView: true,
       });
       engine.magnet($("#drawingMagnet").checked);
       engine.structureStyle({
@@ -968,6 +978,7 @@
   );
   $("#drawingUndo").addEventListener("click", () => engine?.undo());
   $("#chartFit").addEventListener("click", () => engine?.fit());
+  $("#chartLatest").addEventListener("click", () => engine?.latest());
   $("#chartRetry").addEventListener("click", () => {
     if (feed) feed.refresh();
     else mount();

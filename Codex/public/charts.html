@@ -352,9 +352,18 @@
             <div class="chart-readout">
               <div>
                 <strong id="readoutSymbol">BTC / USD</strong
-                ><span id="ohlcReadout">Ожидание данных</span>
+                ><span id="ohlcReadout" aria-label="Данные свечи">
+                  <span data-candle-field="open" title="Открытие"><b>O</b> <span>—</span></span>
+                  <span data-candle-field="high" title="Максимум"><b>H</b> <span>—</span></span>
+                  <span data-candle-field="low" title="Минимум"><b>L</b> <span>—</span></span>
+                  <span data-candle-field="close" title="Закрытие"><b>C</b> <span>—</span></span>
+                  <span data-candle-field="volume" title="Объём"><b>V</b> <span>—</span></span>
+                </span>
               </div>
-              <span id="chartFeedStatus" role="status">Подключение</span>
+              <div class="chart-readout-actions">
+                <span id="chartFeedStatus" role="status">Подключение</span>
+                <button id="chartLatest" type="button" disabled title="Последние свечи и сброс шкалы цены">К последним</button>
+              </div>
             </div>
             <div
               class="chart-message"
